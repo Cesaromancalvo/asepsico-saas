@@ -22,8 +22,8 @@ h1,h2,h3{color:var(--ink);font-weight:600}
   display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;
   border-radius:12px;font-family:inherit;font-size:var(--fs-md);font-weight:600;line-height:1.2;letter-spacing:0;
   white-space:nowrap;cursor:pointer;transition:background .15s ease,box-shadow .15s ease,transform .15s ease,border-color .15s ease}
-.button,.primary-action,.small-primary{border:1px solid var(--violet);background:var(--violet);color:#fff;box-shadow:0 1px 2px rgba(79,68,173,.2),0 6px 16px rgba(112,100,210,.22)}
-.button:hover,.primary-action:hover,.small-primary:hover{background:var(--violet-dark);border-color:var(--violet-dark);box-shadow:0 2px 4px rgba(79,68,173,.2),0 10px 24px rgba(112,100,210,.28)}
+.button,.primary-action,.small-primary{border:1px solid var(--violet);background:var(--violet);color:#fff;box-shadow:0 1px 2px rgba(43,41,56,.08)}
+.button:hover,.primary-action:hover,.small-primary:hover{background:var(--violet-dark);border-color:var(--violet-dark);box-shadow:0 1px 2px rgba(43,41,56,.12)}
 .button.secondary,.secondary,.search-action,.small-secondary,.agenda-navigation-button{border:1px solid var(--border-strong);background:var(--surface);color:var(--violet-ink);box-shadow:var(--shadow-sm)}
 .button.secondary:hover,.search-action:hover,.small-secondary:hover,.agenda-navigation-button:hover{border-color:var(--violet);background:var(--tint);color:var(--violet-dark)}
 .button:disabled,.primary-action:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
@@ -290,7 +290,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .patient-next-action span{font-size:var(--fs-xs);font-weight:600;letter-spacing:.08em;opacity:.9}
 .patient-next-action h2{margin:6px 0;color:#fff;font-size:var(--fs-2xl);font-weight:600}
 .patient-next-action p{font-size:var(--fs-md);opacity:.92}
-.patient-next-action .button{border-color:#fff;background:#fff;color:var(--violet-dark);box-shadow:0 10px 22px rgba(43,31,101,.2)}
+.patient-next-action .button{border-color:#fff;background:#fff;color:var(--violet-dark);box-shadow:none}
 .patient-record-summary-grid{gap:16px;margin-bottom:24px}
 .patient-summary-card{position:relative;min-height:118px;gap:6px;padding:20px 22px;overflow:hidden}
 .patient-summary-card::before{position:absolute;inset:0 auto 0 0;width:4px;background:var(--mauve);content:""}
@@ -789,6 +789,10 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 
 /* C2 · Barra inferior del móvil: el contorno va por dentro para que overflow:hidden no lo recorte */
 @media(max-width:700px){.sidebar-nav .sidebar-link:focus-visible{outline-offset:-3px}}
+
+/* R2 · Agenda: «50 min» no se parte; si no cabe junto a la hora, baja entero */
+.agenda-session-time{flex-wrap:wrap;row-gap:2px}
+.agenda-session-time span{white-space:nowrap}
 
 /* R3 · Escalas usables con teclado (WCAG 2.1.1): el radio sigue oculto pero se puede enfocar
    y las flechas cambian la opción. La tarjeta muestra el foco con label:has(input:focus-visible). */
