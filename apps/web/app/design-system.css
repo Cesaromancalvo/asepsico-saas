@@ -258,6 +258,12 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .agenda-session-patient strong{color:var(--ink);font-size:var(--fs-sm);font-weight:600;white-space:normal;line-height:1.3}
 .agenda-session-patient small{color:var(--text-light);font-size:var(--fs-xs)}
 .agenda-status-chip{min-height:22px;padding:0 8px;font-size:var(--fs-xs)}
+/* El chip nunca sobresale de la tarjeta: se limita al ancho disponible y, si aun así no cabe,
+   el texto se corta con elipsis (la letra se queda en el suelo de 13 px). */
+.agenda-session-patient>div{flex:1 1 auto;min-width:0;grid-template-columns:minmax(0,1fr)}
+.agenda-status-chip{max-width:100%;min-width:0;padding:0 7px;gap:5px;overflow:hidden}
+.agenda-status-chip::before{flex:0 0 6px}
+.agenda-status-chip-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .agenda-status-chip.status-scheduled{background:var(--tint-2);color:var(--violet-ink)}
 .agenda-status-chip.status-completed{background:var(--success-soft);color:var(--success)}
 .agenda-status-chip.status-cancelled,.agenda-status-chip.status-no_show{background:#F0EFF5;color:var(--text-soft)}
@@ -803,3 +809,12 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
    la columna de la línea temporal ya no impone un mínimo de anchura (fit-content en vez de max-content). */
 .patient-plan-layout>*,.patient-plan-column,.patient-plan-column>.patient-record-card{min-width:0}
 .timeline-filters button{white-space:nowrap}
+
+/* Agenda semanal en columnas estrechas (p. ej. 1280 px): tarjeta y chip más compactos; el color
+   del chip ya indica el estado, así que el punto sobra. Va al final para ganar a la sección 15. */
+.agenda-day-content{container:agenda-dia/inline-size}
+@container agenda-dia (max-width:140px){
+  .agenda-session{padding:10px 6px 10px 7px}
+  .agenda-status-chip{padding:0 5px;font-weight:500}
+  .agenda-status-chip::before{display:none}
+}

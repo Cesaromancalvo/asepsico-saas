@@ -1156,12 +1156,17 @@ export default function AgendaPage() {
                                   ]
                                 }
                               </small>
-                              <span className={`ui-chip agenda-status-chip status-${session.status.toLowerCase()}`}>
-                                {
-                                  STATUS_LABELS[
-                                    session.status
-                                  ]
-                                }
+                              <span
+                                className={`ui-chip agenda-status-chip status-${session.status.toLowerCase()}`}
+                                title={STATUS_LABELS[session.status]}
+                              >
+                                <span className="agenda-status-chip-label">
+                                  {
+                                    STATUS_LABELS[
+                                      session.status
+                                    ]
+                                  }
+                                </span>
                               </span>
                             </div>
                           </div>
