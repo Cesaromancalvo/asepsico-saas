@@ -62,7 +62,6 @@
 .wl-chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 14px;border:1px solid var(--border-strong);border-radius:999px;background:var(--surface);color:var(--text);font-family:inherit;font-size:var(--fs-sm);font-weight:500;cursor:pointer;transition:border-color .15s ease,background .15s ease,color .15s ease}
 .wl-chip:hover{border-color:var(--violet);color:var(--violet-ink)}
 .wl-chip[aria-pressed="true"]{border-color:var(--violet);background:var(--tint-2);color:var(--violet-ink);font-weight:600}
-.wl-chip:focus-visible{outline:none;box-shadow:var(--focus)}
 .wl-week-filter{min-width:min(240px,100%);margin-left:auto}
 
 .wl-table-wrap{position:relative;overflow-x:auto;border:1px solid var(--border);border-radius:var(--r-md)}
@@ -103,17 +102,15 @@ td.wl-person>span{display:block}
 .wl-actions{padding-right:8px!important;text-align:right;white-space:nowrap}
 .wl-suppress{min-height:36px;padding:0 10px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--danger);font-family:inherit;font-size:var(--fs-sm);font-weight:600;cursor:pointer;transition:background .15s ease,border-color .15s ease}
 .wl-suppress:hover{border-color:#F2C9CE;background:var(--danger-soft)}
-.wl-suppress:focus-visible{outline:none;box-shadow:var(--focus)}
 /* Teléfono: enlace tel: (un toque abre el marcador en el móvil) y borrado solo del teléfono. */
 .wl-phone{display:inline-flex;align-items:center;gap:6px;min-height:32px;color:var(--violet-ink);font-weight:600;font-variant-numeric:tabular-nums;text-decoration:none;white-space:nowrap;border-radius:8px}
 .wl-phone:hover{text-decoration:underline;text-underline-offset:3px}
-.wl-phone:focus-visible{outline:none;box-shadow:var(--focus)}
 .wl-phone .ui-icon{flex:none}
 .wl-phone-cell>*{display:flex;width:max-content;max-width:100%}
 .wl-no-phone{font-size:var(--fs-sm)}
 .wl-delete-phone{min-height:32px;margin-top:2px;padding:0;border:0;background:none;color:var(--text-soft);font-family:inherit;font-size:var(--fs-xs);font-weight:500;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .wl-delete-phone:hover{color:var(--danger)}
-.wl-delete-phone:focus-visible{outline:none;box-shadow:var(--focus);border-radius:6px}
+.wl-delete-phone:focus-visible{border-radius:6px}
 .wl-card-phone{margin-top:10px}
 .wl-phone-prominent{min-height:44px;padding:0 14px;border:1px solid var(--border-strong);border-radius:12px;background:var(--tint);font-size:var(--fs-md)}
 .wl-phone-prominent:hover{text-decoration:none;border-color:var(--violet)}

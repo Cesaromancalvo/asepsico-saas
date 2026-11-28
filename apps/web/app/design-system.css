@@ -746,7 +746,7 @@ body{font-family:var(--font);font-size:var(--fs-base);line-height:var(--lh-base)
 /* 2.2 Campos: contorno visible (WCAG 1.4.11, >= 3:1), placeholder legible (1.4.3) y foco real (2.4.7).
    Selector amplio: cubre todos los campos de la app; border-color no tiene efecto si el campo no tiene borde. */
 :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),select,textarea){border-color:var(--color-border-input)}
-:is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),select,textarea):hover:not(:disabled):not([readonly]){border-color:var(--color-text-tertiary)}
+:is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),select,textarea):hover:not(:disabled):not([readonly]):not(:focus){border-color:var(--color-text-tertiary)}
 :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),select,textarea):focus{border-color:var(--color-primary)}
 :where(input,textarea)::placeholder{color:var(--color-text-placeholder);opacity:1}
 /* Foco de 2 px #5A4EC0 en campos y en cualquier control. Sustituye a los outline:none + halo al 16 %.
@@ -779,3 +779,18 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
    de las reglas de origen). Solo cambian color, fondo, borde y sombra. Sin animación de entrada. */
 :where(.button,.primary-action,.small-primary,.small-secondary,.search-action,.banner-primary,.banner-secondary,.metric-card,.session-row,.agenda-session,.sidebar-link,.quick-grid a,.quick-grid button,.notification-action,.agenda-navigation-button):hover{transform:none}
 .dashboard-header,.next-session,.dashboard-grid{animation:none}
+
+/* ==========================================================================
+   Revisión visual de Atelier (fase 1, 28/11/2026)
+   ========================================================================== */
+
+/* C1 · Foco visible sobre los banners violeta: contorno blanco sobre #4F44AD (7,6:1) */
+.next-session,.patient-next-action,.portal-header,.agenda-day.is-today .agenda-day-header{--focus-color:#fff}
+
+/* C2 · Barra inferior del móvil: el contorno va por dentro para que overflow:hidden no lo recorte */
+@media(max-width:700px){.sidebar-nav .sidebar-link:focus-visible{outline-offset:-3px}}
+
+/* R3 · Escalas usables con teclado (WCAG 2.1.1): el radio sigue oculto pero se puede enfocar
+   y las flechas cambian la opción. La tarjeta muestra el foco con label:has(input:focus-visible). */
+.assessment-questions label{position:relative}
+.assessment-questions input{display:block;position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}

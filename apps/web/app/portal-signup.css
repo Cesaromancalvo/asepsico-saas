@@ -13,7 +13,6 @@
 .ps-toolbar{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:0 0 16px}
 .ps-filter{display:grid;gap:6px;min-width:min(280px,100%);color:var(--text-soft);font-size:var(--fs-sm);font-weight:500}
 .ps-filter select{min-height:44px;padding:0 12px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;font-size:var(--fs-md)}
-.ps-filter select:focus-visible{outline:none;box-shadow:var(--focus)}
 
 /* ---------- Bandeja ---------- */
 .ps-bulkbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;min-height:56px;margin:0 0 14px;padding:10px 16px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface)}
@@ -61,7 +60,7 @@
 .ps-handoff-warning{margin:0;padding:10px 12px;border-radius:var(--r-sm);background:var(--info-soft);color:var(--info);font-size:var(--fs-sm);font-weight:500}
 .ps-details{font-size:var(--fs-sm)}
 .ps-details summary{width:max-content;color:var(--violet-ink);font-weight:600;cursor:pointer}
-.ps-details summary:focus-visible{outline:none;box-shadow:var(--focus);border-radius:4px}
+.ps-details summary:focus-visible{border-radius:4px}
 .ps-details p,.ps-details ul{margin:8px 0 0}
 .ps-url{padding:8px 10px;border-radius:var(--r-sm);background:var(--surface-soft);color:var(--ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--fs-xs);overflow-wrap:anywhere}
 

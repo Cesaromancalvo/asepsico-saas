@@ -12,12 +12,11 @@
 .xa-option:hover{border-color:var(--violet)}
 .xa-option.is-selected{border-color:var(--violet);background:var(--tint)}
 .xa-option input{flex:none;width:18px;height:18px;margin:2px 0 0;accent-color:var(--violet)}
-.xa-option input:focus-visible{outline:none;box-shadow:var(--focus)}
 .xa-option span{display:grid;gap:2px;color:var(--ink)}
 .xa-option small{color:var(--text-soft);font-size:var(--fs-xs)}
 .xa-help{margin:8px 0 0;padding:10px 12px;border-radius:var(--r-sm);background:var(--info-soft);color:var(--info);font-size:var(--fs-sm)}
 .xa-link{margin-top:10px;padding:4px 0;border:0;background:none;color:var(--violet-ink);font:inherit;font-size:var(--fs-sm);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-.xa-link:focus-visible{outline:none;box-shadow:var(--focus);border-radius:4px}
+.xa-link:focus-visible{border-radius:4px}
 .xa-miss{margin:6px 0 0;color:var(--text);font-size:var(--fs-sm);font-weight:600}
 .xa-field{margin-bottom:8px}
 .xa-hint{display:grid;gap:6px;color:var(--text-soft);font-size:var(--fs-sm)}
