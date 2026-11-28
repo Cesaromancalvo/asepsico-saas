@@ -452,7 +452,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .therapy-progress i{background:var(--violet);border-radius:inherit}
 
 /* Pestañas tipo segmento */
-.timeline-filters,.document-tabs{display:flex;flex-wrap:wrap;gap:4px;width:max-content;max-width:100%;padding:4px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
+.timeline-filters,.document-tabs{display:flex;flex-wrap:wrap;gap:4px;width:fit-content;max-width:100%;padding:4px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
 .timeline-filters button,.document-tabs button{min-height:36px;padding:0 14px;border:0;border-radius:10px;background:transparent;color:var(--text-soft);font-family:inherit;font-size:var(--fs-sm);font-weight:500;cursor:pointer}
 .timeline-filters button:hover,.document-tabs button:hover{background:var(--tint);color:var(--ink)}
 .timeline-filters button.active,.document-tabs button.active{background:var(--tint-2);color:var(--violet-ink);font-weight:600}
@@ -798,3 +798,8 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
    y las flechas cambian la opción. La tarjeta muestra el foco con label:has(input:focus-visible). */
 .assessment-questions label{position:relative}
 .assessment-questions input{display:block;position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
+
+/* QA de Quima (28/11/2026) · «Plan y evolución» de 1280 a 1600 px: los filtros saltan de línea y
+   la columna de la línea temporal ya no impone un mínimo de anchura (fit-content en vez de max-content). */
+.patient-plan-layout>*,.patient-plan-column,.patient-plan-column>.patient-record-card{min-width:0}
+.timeline-filters button{white-space:nowrap}
