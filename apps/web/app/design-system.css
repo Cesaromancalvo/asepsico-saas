@@ -6,66 +6,8 @@
    --background (anotados junto a cada color de texto).
    ========================================================================== */
 
-/* Poppins autoalojada (SIL Open Font License 1.1, ver /fonts/OFL.txt). Sin peticiones a terceros. */
-@font-face{font-family:'Poppins';font-style:normal;font-weight:400;font-display:swap;src:url('/fonts/poppins-regular-latin.woff2') format('woff2')}
-@font-face{font-family:'Poppins';font-style:normal;font-weight:500;font-display:swap;src:url('/fonts/poppins-medium-latin.woff2') format('woff2')}
-@font-face{font-family:'Poppins';font-style:normal;font-weight:600;font-display:swap;src:url('/fonts/poppins-semibold-latin.woff2') format('woff2')}
-@font-face{font-family:'Poppins';font-style:normal;font-weight:700;font-display:swap;src:url('/fonts/poppins-bold-latin.woff2') format('woff2')}
-
-/* ---------- 1. Tokens ---------- */
-:root{
-  /* Marca */
-  --violet:#7064D2;        /* blanco sobre violeta 4,7:1 (AA) */
-  --violet-ink:#5A4EC0;    /* texto violeta sobre claro >= 5,5:1 */
-  --violet-dark:#4F44AD;   /* hover */
-  --mauve:#B7AEEA;         /* decorativo */
-  --ink:#2B2938;           /* titulares 14:1 */
-  --anthracite:#3D3D47;    /* texto 11:1 */
-
-  /* Superficies */
-  --background:#F7F6FD;
-  --surface:#FFFFFF;
-  --surface-soft:#FBFAFF;
-  --tint:#F3F1FD;
-  --tint-2:#ECE9FB;
-  --border:#E8E5F3;
-  --border-strong:#D6D1EC;
-
-  /* Texto */
-  --text:#3D3D47;
-  --text-soft:#5B5B68;     /* 6,6:1 sobre blanco, 6,1:1 sobre --background */
-  --text-light:#6B6A78;    /* 5,3:1 sobre blanco, 4,9:1 sobre --background */
-
-  /* Estados (texto sobre su fondo, todos >= 5:1) */
-  --success:#1F7A4D;  --success-soft:#E3F4EA;
-  --warning:#8A5A00;  --warning-soft:#FDF1D8;
-  --info:#2F5DA8;     --info-soft:#E6EEFB;
-  --danger:#A8323E;   --danger-soft:#FCE9EB;
-
-  /* Compatibilidad con los nombres de globals.css */
-  --primary:var(--violet);
-  --primary-dark:var(--violet-dark);
-  --primary-soft:var(--tint-2);
-  --surface-purple:var(--tint);
-  --sidebar:#FFFFFF;
-  --sidebar-hover:var(--tint);
-
-  /* Forma y profundidad */
-  --r-sm:10px; --r-md:14px; --r-lg:20px; --r-xl:24px;
-  --shadow-sm:0 1px 2px rgba(43,41,56,.04),0 4px 14px rgba(43,41,56,.05);
-  --shadow-md:0 2px 6px rgba(43,41,56,.05),0 14px 36px rgba(79,68,173,.10);
-  --shadow-lg:0 2px 6px rgba(43,41,56,.06),0 30px 70px rgba(79,68,173,.18);
-  --focus:0 0 0 3px #fff,0 0 0 5px var(--violet-ink);
-
-  /* Tipografía: escala 12 · 13 · 14 · 15 · 17 · 20 · 24 · 32 */
-  --font:'Poppins',system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif;
-  --fs-xs:12px; --fs-sm:13px; --fs-md:14px; --fs-base:15px; --fs-lg:17px; --fs-xl:20px; --fs-2xl:24px; --fs-3xl:32px;
-
-  /* Espaciado */
-  --space-page:clamp(20px,3.4vw,48px);
-  --gap:20px;
-  color-scheme:light;
-}
+/* Poppins autoalojada (SIL OFL 1.1, ver /fonts/OFL.txt): se carga con next/font/local en layout.tsx
+   (precarga y respaldo ajustado). Los tokens viven en el único :root, al principio de globals.css. */
 
 /* ---------- 2. Base ---------- */
 html,body{background:var(--background)}
@@ -81,9 +23,9 @@ h1,h2,h3{color:var(--ink);font-weight:600}
   border-radius:12px;font-family:inherit;font-size:var(--fs-md);font-weight:600;line-height:1.2;letter-spacing:0;
   white-space:nowrap;cursor:pointer;transition:background .15s ease,box-shadow .15s ease,transform .15s ease,border-color .15s ease}
 .button,.primary-action,.small-primary{border:1px solid var(--violet);background:var(--violet);color:#fff;box-shadow:0 1px 2px rgba(79,68,173,.2),0 6px 16px rgba(112,100,210,.22)}
-.button:hover,.primary-action:hover,.small-primary:hover{background:var(--violet-dark);border-color:var(--violet-dark);transform:translateY(-1px);box-shadow:0 2px 4px rgba(79,68,173,.2),0 10px 24px rgba(112,100,210,.28)}
+.button:hover,.primary-action:hover,.small-primary:hover{background:var(--violet-dark);border-color:var(--violet-dark);box-shadow:0 2px 4px rgba(79,68,173,.2),0 10px 24px rgba(112,100,210,.28)}
 .button.secondary,.secondary,.search-action,.small-secondary,.agenda-navigation-button{border:1px solid var(--border-strong);background:var(--surface);color:var(--violet-ink);box-shadow:var(--shadow-sm)}
-.button.secondary:hover,.search-action:hover,.small-secondary:hover,.agenda-navigation-button:hover{border-color:var(--violet);background:var(--tint);color:var(--violet-dark);transform:translateY(-1px)}
+.button.secondary:hover,.search-action:hover,.small-secondary:hover,.agenda-navigation-button:hover{border-color:var(--violet);background:var(--tint);color:var(--violet-dark)}
 .button:disabled,.primary-action:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
 .small-primary,.small-secondary{min-height:38px;padding:0 14px;font-size:var(--fs-sm);border-radius:10px}
 .search-action{min-width:0}
@@ -96,8 +38,8 @@ h1,h2,h3{color:var(--ink);font-weight:600}
   min-height:48px;padding:12px 14px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);
   color:var(--text);font-family:inherit;font-size:var(--fs-base);line-height:1.5;transition:border-color .15s ease,box-shadow .15s ease}
 .field textarea,.patient-field textarea{min-height:120px}
-.field input::placeholder,.field textarea::placeholder,.patient-field textarea::placeholder{color:#8A8996}
-.field input:hover,.field textarea:hover,.field select:hover,.patient-field textarea:hover{border-color:#BDB5E6}
+.field input::placeholder,.field textarea::placeholder,.patient-field textarea::placeholder{color:var(--color-text-placeholder)}
+.field input:hover,.field textarea:hover,.field select:hover,.patient-field textarea:hover{border-color:var(--color-text-tertiary)}
 .field input:focus,.field textarea:focus,.field select:focus,.patient-field textarea:focus,.portal-login input:focus{
   border-color:var(--violet);background:#fff;box-shadow:0 0 0 4px rgba(112,100,210,.16);outline:none}
 .patient-field>span{color:var(--ink);font-size:var(--fs-md);font-weight:500}
@@ -109,11 +51,11 @@ h1,h2,h3{color:var(--ink);font-weight:600}
   width:100%;min-width:0;min-height:48px;padding:12px 14px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);
   color:var(--text);font-family:inherit;font-size:var(--fs-base);line-height:1.5;transition:border-color .15s ease,box-shadow .15s ease}
 .agenda-form textarea{min-height:96px;resize:vertical}
-.agenda-form input::placeholder,.agenda-form textarea::placeholder{color:#8A8996}
-.agenda-form input:hover,.agenda-form textarea:hover,.agenda-form select:hover{border-color:#BDB5E6}
+.agenda-form input::placeholder,.agenda-form textarea::placeholder{color:var(--color-text-placeholder)}
+.agenda-form input:hover,.agenda-form textarea:hover,.agenda-form select:hover{border-color:var(--color-text-tertiary)}
 .agenda-form input:focus,.agenda-form textarea:focus,.agenda-form select:focus{border-color:var(--violet);background:#fff;box-shadow:0 0 0 4px rgba(112,100,210,.16);outline:none}
 .agenda-form input[readonly]{background:var(--surface-soft,#F6F5FB);color:var(--text-soft);cursor:default}
-.agenda-form input[readonly]:hover{border-color:var(--border-strong)}
+.agenda-form input[readonly]:hover{border-color:var(--color-border-input)}
 .agenda-form-notes{grid-column:1/-1;margin-bottom:14px}
 .agenda-form-actions{grid-column:1/-1;display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap;padding-top:4px}
 .agenda-form-actions .small-secondary,.agenda-form-actions .primary-action{min-height:44px;padding:0 18px;font-size:var(--fs-sm)}
@@ -134,7 +76,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 
 /* ---------- 6. Estados vacíos ---------- */
 .ui-empty{display:grid;justify-items:center;gap:6px;padding:36px 16px;text-align:center;color:var(--text-soft)}
-.ui-empty-icon{display:grid;width:56px;height:56px;margin-bottom:6px;place-items:center;border-radius:18px;background:linear-gradient(145deg,var(--tint-2),#F7F4FF);color:var(--violet-ink);box-shadow:inset 0 0 0 1px rgba(112,100,210,.12)}
+.ui-empty-icon{display:grid;width:56px;height:56px;margin-bottom:6px;place-items:center;border-radius:18px;background:var(--tint-2);color:var(--violet-ink);box-shadow:inset 0 0 0 1px rgba(112,100,210,.12)}
 .ui-empty strong{color:var(--ink);font-size:var(--fs-base);font-weight:600}
 .ui-empty p{max-width:34ch;margin:0;font-size:var(--fs-md);line-height:1.5}
 .ui-empty.is-compact{padding:20px 8px}
@@ -151,13 +93,13 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .demo-banner a{color:var(--violet-ink);font-weight:600;text-decoration:underline;text-underline-offset:2px}
 .demo-banner a:focus-visible{outline:2px solid var(--violet-ink)}
 .demo-banner-icon{display:none}
-@media(max-width:700px){.demo-banner{padding-top:6px;padding-bottom:6px;font-size:11.5px;line-height:1.4}}
+@media(max-width:700px){.demo-banner{padding-top:6px;padding-bottom:6px;font-size:var(--fs-xs);line-height:1.4}}
 
 /* ---------- 8. Barra lateral clara ---------- */
 .app-layout{padding-left:264px}
 .sidebar{width:264px;padding:22px 16px 18px;background:var(--surface);color:var(--text);border-right:1px solid var(--border);box-shadow:none}
 .sidebar-brand{gap:12px;padding:4px 10px}
-.brand-mark{width:40px;height:40px;flex-basis:40px;border-radius:12px;background:linear-gradient(145deg,#8478E0,var(--violet) 55%,var(--violet-dark));font-size:18px;font-weight:700;box-shadow:0 8px 20px rgba(112,100,210,.30)}
+.brand-mark{width:40px;height:40px;flex-basis:40px;border-radius:12px;background:var(--violet);font-size:18px;font-weight:700;box-shadow:none}
 .sidebar-brand strong{color:var(--ink);font-size:17px;font-weight:600;letter-spacing:-.01em}
 .sidebar-brand span{color:var(--text-light);font-size:var(--fs-xs)}
 .sidebar-nav{gap:2px;margin-top:28px}
@@ -190,7 +132,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
   .app-layout{padding-left:0}
   .sidebar{top:auto;width:100%;height:72px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--border);border-right:0;background:rgba(255,255,255,.96);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 -8px 24px rgba(43,41,56,.06);overflow:hidden}
   .sidebar-nav{grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
-  .sidebar-link,.sidebar-link:not(.active),.sidebar-link.active{min-height:58px;gap:3px;padding:6px 2px;border-radius:14px;font-size:11px;font-weight:500;box-shadow:none}
+  .sidebar-link,.sidebar-link:not(.active),.sidebar-link.active{min-height:58px;gap:3px;padding:6px 2px;border-radius:14px;font-size:12px;font-weight:500;box-shadow:none}
   .sidebar-link.active{background:var(--tint-2);font-weight:600}
 }
 
@@ -211,12 +153,12 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .card-heading .eyebrow,.patient-unified-card-heading>div>span{color:var(--text-light);font-size:var(--fs-xs);font-weight:600;letter-spacing:.08em}
 
 /* ---------- 11. Mi jornada ---------- */
-.onboarding-card{padding:28px;border-color:#E3DEF8;background:linear-gradient(135deg,#FFFFFF 0%,#F6F3FF 100%)}
+.onboarding-card{padding:28px;border-color:#E3DEF8;background:var(--surface)}
 .onboarding-copy h2,.empty-next-session h2{color:var(--ink);font-size:var(--fs-xl);font-weight:600}
 .onboarding-copy p,.empty-next-session p{color:var(--text-soft);font-size:var(--fs-md)}
 .onboarding-copy small{font-size:var(--fs-sm)}
 .onboarding-progress{height:8px;background:var(--tint-2)}
-.onboarding-progress span{background:linear-gradient(90deg,var(--violet),#9A8EEB)}
+.onboarding-progress span{background:var(--violet)}
 .onboarding-list{gap:8px}
 .onboarding-list a{grid-template-columns:24px 1fr 18px;min-height:48px;padding:10px 14px;border-color:var(--border);border-radius:12px;font-size:var(--fs-md);color:var(--ink)}
 .onboarding-list a:hover{border-color:var(--border-strong);box-shadow:var(--shadow-sm)}
@@ -228,8 +170,8 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .onboarding-list button{min-height:36px;color:var(--text-soft);font-size:var(--fs-sm);font-weight:500}
 .empty-next-session{gap:20px;padding:24px 28px}
 .empty-next-session>div{flex:1}
-.empty-next-icon{display:grid;width:56px;height:56px;flex:none;place-items:center;border-radius:18px;background:linear-gradient(145deg,#FFF4D9,#FDE9C4);color:#9A6400}
-.next-session{min-height:170px;padding:30px 32px;border-radius:var(--r-xl);background:radial-gradient(circle at 88% 10%,rgba(255,255,255,.22),transparent 30%),linear-gradient(125deg,#7C70DC 0%,var(--violet) 45%,var(--violet-dark) 100%);box-shadow:0 20px 44px rgba(79,68,173,.24)}
+.empty-next-icon{display:grid;width:56px;height:56px;flex:none;place-items:center;border-radius:18px;background:var(--warning-soft);color:#9A6400}
+.next-session{min-height:170px;padding:30px 32px;border-radius:var(--r-xl);background:var(--color-primary-hover);box-shadow:var(--shadow-sm)}
 .next-session-label{gap:6px;min-height:28px;padding:0 12px;font-size:var(--fs-xs);font-weight:600;letter-spacing:0;color:#fff}
 .next-session h2{margin:14px 0 6px;color:#fff;font-size:28px;font-weight:600;letter-spacing:-.02em}
 .next-session p{color:rgba(255,255,255,.88);font-size:var(--fs-md)}
@@ -237,7 +179,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .banner-secondary{color:#fff}
 .dashboard-metrics{gap:16px;margin-bottom:24px}
 .metric-card{gap:14px;padding:18px 20px;transition:transform .15s ease,box-shadow .15s ease}
-.metric-card:hover{transform:translateY(-2px);box-shadow:var(--shadow-md)}
+.metric-card:hover{box-shadow:var(--shadow-md)}
 .metric-card>span{width:46px;height:46px;flex:none;border-radius:14px;background:var(--tint-2);color:var(--violet-ink)}
 .metric-card.metric-green>span{background:var(--success-soft);color:var(--success)}
 .metric-card.metric-blue>span{background:var(--info-soft);color:var(--info)}
@@ -297,25 +239,25 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .agenda-day-header>div{display:flex;align-items:baseline;gap:6px}
 .agenda-day-header span{color:var(--text-light);font-size:var(--fs-xs);font-weight:600;letter-spacing:.06em}
 .agenda-day-header strong{color:var(--ink);font-size:22px;font-weight:600}
-.agenda-day-header small{padding:2px 8px;border-radius:999px;background:var(--tint);color:var(--text-soft);font-size:11.5px;font-weight:500;white-space:nowrap}
-.agenda-day.is-today .agenda-day-header{background:linear-gradient(135deg,var(--violet),var(--violet-dark))}
+.agenda-day-header small{padding:2px 8px;border-radius:999px;background:var(--tint);color:var(--text-soft);font-size:var(--fs-xs);font-weight:500;white-space:nowrap}
+.agenda-day.is-today .agenda-day-header{background:var(--color-primary-hover)}
 .agenda-day.is-today .agenda-day-header span,.agenda-day.is-today .agenda-day-header strong{color:#fff}
 .agenda-day.is-today .agenda-day-header small{background:rgba(255,255,255,.2);color:#fff}
 .agenda-day-content{gap:10px;padding:10px}
 .agenda-empty{margin:28px 0;color:var(--text-light);font-size:var(--fs-sm)}
 .agenda-session{padding:12px;border:1px solid var(--border);border-left:4px solid var(--violet);border-radius:14px;background:#fff;box-shadow:0 1px 2px rgba(43,41,56,.04);transition:box-shadow .15s ease,transform .15s ease}
-.agenda-session:hover{box-shadow:var(--shadow-md);transform:translateY(-1px)}
+.agenda-session:hover{box-shadow:var(--shadow-md)}
 .agenda-session-completed{border-left-color:var(--success);background:#fff}
 .agenda-session-cancelled,.agenda-session-no_show{border-left-color:#B9B6C6;background:#FAFAFC;opacity:.85}
 .agenda-session-time{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
 .agenda-session-time strong{color:var(--ink);font-size:var(--fs-base);font-weight:600}
 .agenda-session-time span{color:var(--text-light);font-size:var(--fs-xs);font-weight:500}
 .agenda-session-patient{align-items:flex-start;gap:10px}
-.agenda-session-avatar{width:32px;height:32px;flex-basis:32px;background:var(--tint-2);color:var(--violet-ink);font-size:11px;font-weight:600}
+.agenda-session-avatar{width:32px;height:32px;flex-basis:32px;background:var(--tint-2);color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600}
 .agenda-session-patient>div{gap:3px}
 .agenda-session-patient strong{color:var(--ink);font-size:var(--fs-sm);font-weight:600;white-space:normal;line-height:1.3}
 .agenda-session-patient small{color:var(--text-light);font-size:var(--fs-xs)}
-.agenda-status-chip{min-height:22px;padding:0 8px;font-size:11px}
+.agenda-status-chip{min-height:22px;padding:0 8px;font-size:var(--fs-xs)}
 .agenda-status-chip.status-scheduled{background:var(--tint-2);color:var(--violet-ink)}
 .agenda-status-chip.status-completed{background:var(--success-soft);color:var(--success)}
 .agenda-status-chip.status-cancelled,.agenda-status-chip.status-no_show{background:#F0EFF5;color:var(--text-soft)}
@@ -336,7 +278,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 }
 
 /* ---------- 13. Ficha del paciente y proceso ---------- */
-.patient-record-avatar{width:64px;height:64px;flex-basis:64px;border-radius:20px;background:linear-gradient(145deg,#8478E0,var(--violet) 55%,var(--violet-dark));font-size:22px;font-weight:600;box-shadow:0 12px 28px rgba(112,100,210,.28)}
+.patient-record-avatar{width:64px;height:64px;flex-basis:64px;border-radius:20px;background:var(--violet);font-size:22px;font-weight:600;box-shadow:none}
 .patient-record-title-row{gap:18px}
 .patient-record-meta{gap:10px;margin-top:10px;color:var(--text-soft);font-size:var(--fs-sm)}
 .patient-record-actions{gap:10px}
@@ -344,7 +286,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .patient-unified-tabs button{min-height:40px;padding:0 16px;border:0;border-radius:10px;color:var(--text-soft);font-family:inherit;font-size:var(--fs-md);font-weight:500}
 .patient-unified-tabs button:hover{color:var(--ink);background:var(--tint)}
 .patient-unified-tabs button.active{background:var(--tint-2);color:var(--violet-ink);font-weight:600;border-bottom:0}
-.patient-next-action{gap:24px;padding:26px 30px;border-radius:var(--r-xl);background:radial-gradient(circle at 92% 0%,rgba(255,255,255,.2),transparent 32%),linear-gradient(125deg,#7C70DC 0%,var(--violet) 45%,var(--violet-dark) 100%);box-shadow:0 20px 44px rgba(79,68,173,.22);margin-bottom:24px}
+.patient-next-action{gap:24px;padding:26px 30px;border-radius:var(--r-xl);background:var(--color-primary-hover);box-shadow:var(--shadow-sm);margin-bottom:24px}
 .patient-next-action span{font-size:var(--fs-xs);font-weight:600;letter-spacing:.08em;opacity:.9}
 .patient-next-action h2{margin:6px 0;color:#fff;font-size:var(--fs-2xl);font-weight:600}
 .patient-next-action p{font-size:var(--fs-md);opacity:.92}
@@ -386,7 +328,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .patient-card-heading p,.patient-form-footer{color:var(--text-soft);font-size:var(--fs-sm)}
 .patient-save-state{border-radius:12px;font-size:var(--fs-sm);font-weight:500}
 .e1-notice{gap:12px;padding:16px 18px;border-radius:16px;font-size:var(--fs-md)}
-.e1-notice.info{border-color:#DCD6FA;background:linear-gradient(135deg,var(--tint),#F8F6FF);color:#3F348F}
+.e1-notice.info{border-color:#DCD6FA;background:var(--tint);color:#3F348F}
 .e1-notice.info::before{display:grid;width:36px;height:36px;flex:none;place-items:center;border-radius:12px;background:#fff;color:var(--violet-ink);font-weight:700;content:"i";box-shadow:var(--shadow-sm)}
 .e1-row{padding:16px 18px;border-radius:16px;background:var(--surface-soft)}
 .e1-row strong{color:var(--ink);font-weight:600}
@@ -411,7 +353,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 
 /* ---------- 14. Portal del paciente ---------- */
 .portal-shell{max-width:1120px;margin:0 auto;padding:32px var(--space-page) 48px;background:transparent}
-.portal-header{align-items:center;padding:28px;border-radius:var(--r-xl);background:radial-gradient(circle at 92% 0%,rgba(255,255,255,.22),transparent 34%),linear-gradient(125deg,#7C70DC 0%,var(--violet) 50%,var(--violet-dark) 100%);color:#fff;box-shadow:0 20px 44px rgba(79,68,173,.22)}
+.portal-header{align-items:center;padding:28px;border-radius:var(--r-xl);background:var(--color-primary-hover);color:#fff;box-shadow:var(--shadow-sm)}
 .portal-shell>header.portal-header{margin-bottom:20px}
 .portal-header .eyebrow{color:rgba(255,255,255,.9)}
 .portal-shell .portal-header h1{margin:6px 0;color:#fff;font-size:30px;font-weight:600;letter-spacing:-.02em}
@@ -429,7 +371,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .portal-item span,.portal-item small{color:var(--text-soft);font-size:var(--fs-md)}
 .portal-item a{color:var(--violet-ink);font-size:var(--fs-md);font-weight:600}
 .portal-task{position:relative;gap:8px}
-.portal-task.portal-task-open{margin:12px 0 4px;padding:18px;border:1px solid #E1DCF8;border-radius:18px;background:linear-gradient(180deg,#FBFAFF,#fff)}
+.portal-task.portal-task-open{margin:12px 0 4px;padding:18px;border:1px solid #E1DCF8;border-radius:18px;background:var(--surface-soft)}
 .portal-task>.ui-chip{margin-bottom:2px}
 .portal-task>.ui-chip,.portal-item>.ui-chip{color:inherit}
 .portal-item>.ui-chip.chip-violet{color:var(--violet-ink)}.portal-item>.ui-chip.chip-blue{color:var(--info)}.portal-item>.ui-chip.chip-green{color:var(--success)}.portal-item>.ui-chip.chip-amber{color:var(--warning)}
@@ -440,7 +382,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .portal-task .patient-record-actions .button{width:100%;white-space:normal;text-align:center}
 .portal-shell .patient-save-state{margin:0 0 16px;padding:12px 14px;border-color:#CDE8D8;background:var(--success-soft);color:var(--success)}
 .message-bubble{border-radius:18px}
-.portal-login{background:radial-gradient(circle at 50% 0%,#ECE9FB,var(--background) 55%)}
+.portal-login{background:var(--background)}
 .portal-login section{border-color:var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-lg)}
 .portal-login h1{color:var(--ink);font-size:30px;font-weight:600}
 .portal-login label{color:var(--ink);font-size:var(--fs-md);font-weight:500}
@@ -507,7 +449,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .therapy-overview-grid strong,.assessment-summary-grid strong,.document-summary-grid strong,.billing-kpis strong{color:var(--ink);font-size:28px;font-weight:600;line-height:1.15}
 .therapy-overview-grid small,.assessment-summary-grid small,.document-summary-grid small{color:var(--text-light);font-size:var(--fs-xs)}
 .therapy-progress{height:8px;border-radius:999px;background:var(--tint-2)}
-.therapy-progress i{background:linear-gradient(90deg,var(--violet),#9A8EEB);border-radius:inherit}
+.therapy-progress i{background:var(--violet);border-radius:inherit}
 
 /* Pestañas tipo segmento */
 .timeline-filters,.document-tabs{display:flex;flex-wrap:wrap;gap:4px;width:max-content;max-width:100%;padding:4px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
@@ -551,7 +493,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 
 /* Estados vacíos sin componente: ilustración en CSS (dos formas en tonos de marca) */
 .therapy-empty,.empty-state,.dashboard-empty{position:relative;display:grid;justify-items:center;gap:6px;padding:76px 16px 30px;border:1px dashed var(--border-strong);border-radius:var(--r-lg);background:var(--surface-soft);text-align:center;color:var(--text-soft)}
-.therapy-empty::before,.empty-state::before,.dashboard-empty::before{position:absolute;top:22px;left:50%;width:44px;height:44px;margin-left:-22px;border-radius:14px;background:linear-gradient(145deg,var(--tint-2),#fff);box-shadow:inset 0 0 0 1px rgba(112,100,210,.18);content:""}
+.therapy-empty::before,.empty-state::before,.dashboard-empty::before{position:absolute;top:22px;left:50%;width:44px;height:44px;margin-left:-22px;border-radius:14px;background:var(--tint-2);box-shadow:inset 0 0 0 1px rgba(112,100,210,.18);content:""}
 .therapy-empty::after,.empty-state::after,.dashboard-empty::after{position:absolute;top:36px;left:50%;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--mauve);content:""}
 .therapy-empty strong,.empty-state strong,.dashboard-empty strong{color:var(--ink);font-size:var(--fs-base);font-weight:600}
 .therapy-empty p,.empty-state p,.dashboard-empty p{max-width:40ch;margin:0;font-size:var(--fs-sm)}
@@ -563,7 +505,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 
 /* Pantallas de acceso (login, registro, invitación, condiciones, textos legales) */
 .shell{width:min(1180px,calc(100% - 32px));padding:48px 0}
-body:has(>.shell),body:has(.shell){background:radial-gradient(circle at 50% -10%,#E6E1FB 0,var(--background) 46%) fixed}
+body:has(>.shell),body:has(.shell){background:var(--background)}
 .shell .card{padding:32px;border-radius:var(--r-xl);box-shadow:var(--shadow-lg)}
 .shell .card h1{color:var(--ink);font-size:28px;font-weight:600;letter-spacing:-.02em}
 .brand{display:inline-flex;align-items:center;gap:10px;color:var(--ink);font-size:20px;font-weight:600;letter-spacing:-.01em}
@@ -626,9 +568,9 @@ label.patient input[type=checkbox]{width:20px;height:20px;accent-color:var(--vio
 .bk-field{margin-bottom:14px}
 .bk-check{display:inline-flex;align-items:center;gap:10px;min-height:44px;color:var(--ink);font-size:var(--fs-md);cursor:pointer}
 .bk-check input{width:20px;height:20px;accent-color:var(--violet)}
-.sidebar-badge{display:inline-grid;min-width:20px;height:20px;margin-left:auto;padding:0 6px;place-items:center;border-radius:999px;background:var(--violet);color:#fff;font-size:11px;font-weight:700;line-height:1}
+.sidebar-badge{display:inline-grid;min-width:22px;height:22px;margin-left:auto;padding:0 6px;place-items:center;border-radius:999px;background:var(--violet);color:#fff;font-size:var(--fs-xs);font-weight:700;line-height:1}
 .sidebar-link{position:relative}
-@media(max-width:900px){.sidebar-badge{position:absolute;top:4px;right:4px;margin:0;min-width:16px;height:16px;font-size:10px}}
+@media(max-width:900px){.sidebar-badge{position:absolute;top:4px;right:4px;margin:0;min-width:20px;height:20px;padding:0 5px;font-size:var(--fs-xs)}}
 
 /* Portal: pedir cita */
 .bk-portal-wrap{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
@@ -654,7 +596,7 @@ label.patient input[type=checkbox]{width:20px;height:20px;accent-color:var(--vio
 .bk-time{min-height:44px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);color:var(--violet-ink);font:inherit;font-size:var(--fs-md);font-weight:600;cursor:pointer}
 .bk-time:hover{border-color:var(--violet);background:var(--tint)}
 .bk-time.is-selected{border-color:var(--violet);background:var(--violet);color:#fff}
-.bk-confirm{margin-top:16px;padding:16px;border:1px solid #DCD6FA;border-radius:16px;background:linear-gradient(180deg,#FBFAFF,#fff)}
+.bk-confirm{margin-top:16px;padding:16px;border:1px solid #DCD6FA;border-radius:16px;background:var(--surface-soft)}
 .bk-confirm p{margin:0;color:var(--ink);font-size:var(--fs-md)}
 .bk-confirm .bk-hint{margin-top:6px}
 .bk-emergency{display:flex;align-items:flex-start;gap:8px;margin:18px 0 0;color:var(--text-soft);font-size:var(--fs-sm);line-height:1.5}
@@ -791,3 +733,49 @@ label.patient input[type=checkbox]{width:20px;height:20px;accent-color:var(--vio
 /* Dentro de la línea temporal de la ficha los div van en columna: la pregunta mantiene su maquetación. */
 .patient-mini-timeline .session-outcome{display:grid;gap:8px}
 .patient-mini-timeline .session-outcome-buttons{flex-direction:row;flex-wrap:wrap;gap:6px}
+
+/* ==========================================================================
+   Tokens v1 · Base de legibilidad (Atelier, 28/11/2026 · dirección B)
+   Va al FINAL para ganar en la cascada a las reglas antiguas. Solo presentación:
+   no cambia estructura, textos, datos visibles ni comportamiento.
+   ========================================================================== */
+
+/* 2.1 Cuerpo a 16 px y fuente única (Poppins vía next/font, token --font) */
+body{font-family:var(--font);font-size:var(--fs-base);line-height:var(--lh-base);font-variant-numeric:tabular-nums}
+
+/* 2.2 Campos: contorno visible (WCAG 1.4.11, >= 3:1), placeholder legible (1.4.3) y foco real (2.4.7).
+   Selector amplio: cubre todos los campos de la app; border-color no tiene efecto si el campo no tiene borde. */
+:is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),select,textarea){border-color:var(--color-border-input)}
+:is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),select,textarea):hover:not(:disabled):not([readonly]){border-color:var(--color-text-tertiary)}
+:is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),select,textarea):focus{border-color:var(--color-primary)}
+:where(input,textarea)::placeholder{color:var(--color-text-placeholder);opacity:1}
+/* Foco de 2 px #5A4EC0 en campos y en cualquier control. Sustituye a los outline:none + halo al 16 %.
+   tabindex="-1" (títulos que reciben el foco por programa) queda fuera a propósito. */
+:is(input,select,textarea):focus-visible,
+:is(a,button,summary,[tabindex]:not([tabindex="-1"])):focus-visible{outline:var(--focus-width) solid var(--focus-color)!important;outline-offset:var(--focus-offset)}
+input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
+
+/* 2.3 Suelo de 13 px. Única excepción: etiquetas de la barra inferior del móvil (12 px, en §8). */
+.demo-banner,.agenda-day-header small,.agenda-status-chip,.agenda-session-avatar{font-size:var(--fs-xs)}
+
+/* 2.4 Grises sueltos que suspendían AA (fuera del sistema) → texto secundario */
+.assessment-summary-grid span,.assessment-summary-grid small,.assessment-result span,.assessment-questions label small{color:var(--color-text-secondary)}
+.document-summary-grid span,.document-summary-grid small,.document-list small,.document-help,.document-list p{color:var(--color-text-secondary)}
+.conversation-row span,.conversation-row small,.thread-header p,.message-bubble span,.message-bubble small{color:var(--color-text-secondary)}
+.billing-row small,.billing-row span,.billing-kpis span{color:var(--color-text-secondary)}
+
+/* 2.5 Banners sin degradado ni brillo: violeta oscuro sólido y texto blanco al 100 % (7,6:1) */
+.next-session,.patient-next-action,.portal-header,.agenda-day.is-today .agenda-day-header{background:var(--color-primary-hover)}
+.next-session::after{display:none}
+.next-session p,.next-session-label,.next-session-tags span,.patient-next-action span,.patient-next-action p,.portal-shell .portal-header p,.portal-header .eyebrow{color:var(--color-text-on-primary);opacity:1}
+
+/* 2.6 El foco no queda tapado por la barra inferior fija ni por el aviso de demo (WCAG 2.4.11) */
+@media(max-width:700px){html{scroll-padding-bottom:96px;scroll-padding-top:72px}}
+
+/* 2.7 Objetivos táctiles >= 24 px (WCAG 2.5.8) en botones de texto sin altura */
+.add-task,.onboarding-list button,.assessment-delete,.document-row-actions button,.document-list article>button,.text-link{min-height:32px;display:inline-flex;align-items:center}
+
+/* 2.8 Sin «saltitos» decorativos al pasar el ratón (red de seguridad; los transform ya se quitaron
+   de las reglas de origen). Solo cambian color, fondo, borde y sombra. Sin animación de entrada. */
+:where(.button,.primary-action,.small-primary,.small-secondary,.search-action,.banner-primary,.banner-secondary,.metric-card,.session-row,.agenda-session,.sidebar-link,.quick-grid a,.quick-grid button,.notification-action,.agenda-navigation-button):hover{transform:none}
+.dashboard-header,.next-session,.dashboard-grid{animation:none}
