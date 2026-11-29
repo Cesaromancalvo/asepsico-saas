@@ -647,7 +647,7 @@ export default function AgendaPage() {
 
   return (
     <div className="app-layout">
-      <Sidebar syncText="Agenda conectada con procesos clínicos" />
+      <Sidebar />
 
       <main className="dashboard">
         <header className="dashboard-header">

@@ -183,7 +183,7 @@ export default function LibraryPage() {
 
   return (
     <div className="app-layout">
-      <Sidebar syncText="Biblioteca conectada con el seguimiento del paciente" />
+      <Sidebar />
 
       <main className="dashboard">
         <header className="dashboard-header">

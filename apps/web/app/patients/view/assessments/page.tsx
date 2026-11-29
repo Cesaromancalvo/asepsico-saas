@@ -84,7 +84,7 @@ function AssessmentsPageContent(){
   if(loading)return <div className="app-layout"><Sidebar/><main className="assessment-page"><div className="patient-record-loading">Cargando escalas clínicas…</div></main></div>;
   if(!patient)return <div className="app-layout"><Sidebar/><main className="assessment-page"><div className="agenda-error">{error||'Paciente no encontrado'}</div></main></div>;
 
-  return <div className="app-layout"><Sidebar syncText="Seguimiento clínico"/><main className="assessment-page">
+  return <div className="app-layout"><Sidebar /><main className="assessment-page">
     <header className="patient-plan-header"><div><Link href={patientHref(patient.id)} className="patient-record-back">← Volver a la ficha clínica</Link><div className="patient-record-kicker">Ficha · Escalas clínicas</div><h1>Escalas clínicas de {patient.firstName} {patient.lastName}</h1><p>Aplicación estructurada, puntuación automática y evolución longitudinal.</p></div><div className="patient-record-actions"><Link href={patientHref(patient.id, 'plan')} className="button secondary">Plan terapéutico</Link><Link href={patientHref(patient.id, 'tasks')} className="button secondary">Tareas</Link></div></header>
     {error&&<div className="agenda-error">{error}</div>}
 

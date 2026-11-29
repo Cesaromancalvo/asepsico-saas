@@ -49,7 +49,7 @@ export default function TasksToReviewPage() {
 
   return (
     <div className="app-layout">
-      <Sidebar syncText="Trabajo entre sesiones" />
+      <Sidebar />
       <main className="patient-record-page">
         <header className="patient-record-header">
           <div>

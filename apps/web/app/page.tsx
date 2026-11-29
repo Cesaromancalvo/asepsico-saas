@@ -98,7 +98,7 @@ export default function Home() {
   }
 
   if (!viewer.isClinician) {
-    return <div className="app-layout"><Sidebar syncText="Información actualizada" /><AdminDayView viewer={viewer} /></div>;
+    return <div className="app-layout"><Sidebar /><AdminDayView viewer={viewer} /></div>;
   }
 
   return <ClinicalHome viewer={viewer} />;
@@ -161,7 +161,7 @@ function ClinicalHome({ viewer }: { viewer: Viewer }) {
 
   return (
     <div className="app-layout">
-      <Sidebar syncText="Información actualizada" />
+      <Sidebar />
       <main className="dashboard">
         <header className="dashboard-header">
           <div>

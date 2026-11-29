@@ -111,10 +111,6 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .sidebar-link.active{background:var(--tint-2);color:var(--violet-ink);font-weight:600;box-shadow:none}
 .sidebar-link.active .sidebar-icon,.sidebar-link.active>span:first-child{color:var(--violet)}
 .sidebar-bottom{gap:12px;padding-top:24px}
-.sync-status{margin:0 4px;padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-soft)}
-.sync-status strong{color:var(--ink);font-size:var(--fs-xs);font-weight:600}
-.sync-status small{color:var(--text-light);font-size:var(--fs-xs)}
-.sync-dot{background:#2FB574;box-shadow:0 0 0 4px rgba(47,181,116,.14)}
 .sidebar-profile{gap:12px;padding:14px 8px 2px;border-top:1px solid var(--border)}
 .profile-avatar{width:38px;height:38px;flex-basis:38px;background:var(--tint-2);color:var(--violet-ink);font-size:var(--fs-sm);font-weight:600}
 .sidebar-profile strong{color:var(--ink);font-size:var(--fs-sm);font-weight:600}
@@ -817,4 +813,31 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
   .agenda-session{padding:10px 6px 10px 7px}
   .agenda-status-chip{padding:0 5px;font-weight:500}
   .agenda-status-chip::before{display:none}
+}
+
+/* ==========================================================================
+   Fase 2 · Menú lateral agrupado (Atelier/Vega, 28/11/2026 · dirección B)
+   224 px de ancho, elementos de 36 px y 4 grupos con etiqueta discreta (no enfocable).
+   ========================================================================== */
+@media(min-width:901px){
+  .app-layout{padding-left:224px}
+  .sidebar{width:224px;padding:20px 12px 14px}
+  .sidebar-nav{gap:0;margin-top:18px}
+  .sidebar-group{display:grid;gap:2px}
+  .sidebar-group+.sidebar-group{margin-top:14px}
+  .sidebar-group-label,.sidebar-section-label{display:block;padding:0 10px 4px;color:var(--color-text-tertiary);font-size:var(--fs-xs);font-weight:500;line-height:1.4}
+  .sidebar-link{min-height:36px;gap:12px;padding:0 10px;border-radius:var(--radius-sm);color:var(--color-text);font-size:var(--fs-md);font-weight:500}
+  .sidebar-link .sidebar-icon,.sidebar-link>span:first-child{color:var(--color-text-tertiary)}
+  .sidebar-link:hover{background:var(--color-primary-tint)}
+  .sidebar-link.active{background:var(--color-primary-subtle);color:var(--color-primary-hover);font-weight:600}
+  .sidebar-link.active .sidebar-icon,.sidebar-link.active>span:first-child{color:var(--color-primary-hover)}
+  .sidebar-badge{min-width:20px;height:20px;padding:0 7px;background:var(--color-primary-subtle);color:var(--color-primary-hover);font-weight:600}
+  .sidebar-link.active .sidebar-badge{background:var(--color-surface)}
+  .sidebar-bottom{gap:10px;padding-top:18px}
+}
+/* Barra plegada (701–900 px) y barra inferior del móvil: los grupos no cambian la maquetación de
+   siempre (los enlaces siguen siendo hijos directos de la rejilla) y la etiqueta se oculta a la vista. */
+@media(max-width:900px){
+  .sidebar-group{display:contents}
+  .sidebar-group-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 }

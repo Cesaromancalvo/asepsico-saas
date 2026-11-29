@@ -224,7 +224,7 @@ export default function PatientRecordPage(){
     return <li key={process.id} className="e1-row"><div><strong>{processTitle(process)}</strong><small>{therapistName(process.therapist)} · desde {formatDate(process.startedAt)}</small></div><div><span className={`e1-badge ${process.status==='ACTIVE'?'active':''}`}>{processLabel({status:process.status})}</span>{readOnlyRow&&<span className="e1-badge readonly">Solo lectura</span>}</div><div><Link href={processHref(patient.id, process.id)} className="button secondary" aria-label={`Abrir ${processTitle(process)}`}>Abrir</Link></div></li>;
   })}</ul></section>:null;
 
-  return <div className="app-layout"><Sidebar syncText={savedMessage||'Ficha clínica protegida'}/><main className="patient-record-page patient-unified-page">
+  return <div className="app-layout"><Sidebar /><main className="patient-record-page patient-unified-page">
     <header className="patient-record-header patient-unified-header">
       <div>
         <Link href="/patients" className="patient-record-back">← Volver a pacientes</Link>
