@@ -113,7 +113,7 @@ describe('agenda semanal: ASSISTANT con una sesión ajena', () => {
     expect(html).not.toMatch(/Proceso:/);
     const details = env.menuDetails(session).map((d) => `${d.term}=${d.value}`).join('|');
     for (const marker of Object.values(MARK)) expect(details).not.toContain(marker);
-    expect(details.split('|').map((d) => d.split('=')[0])).toEqual(['Tipo', 'Profesional', 'Ubicación']);
+    expect(details.split('|').map((d) => d.split('=')[0])).toEqual(['Tipo', 'Duración', 'Profesional', 'Ubicación']);
   });
 });
 
@@ -142,6 +142,6 @@ describe('agenda semanal: THERAPIST con una sesión ajena', () => {
     expect(html).toContain('Marcar como completada');
     expect(html).toContain('Marcar «No asistió»');
     expect(html).toContain('Cancelar sesión…');
-    expect(html).toContain('>Completar</button>');
+    expect(html).toContain('aria-label="Completar la sesión de');
   });
 });

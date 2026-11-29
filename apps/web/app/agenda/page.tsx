@@ -708,6 +708,8 @@ export default function AgendaPage() {
   function menuDetails(session: Session) {
     const details: { term: string; value: string }[] = [
       { term: 'Tipo', value: TYPE_LABELS[session.type] },
+      // En columnas estrechas con videollamada la duración no cabe en la tarjeta: aquí siempre está.
+      { term: 'Duración', value: formatDuration(session.startsAt, session.endsAt) },
     ];
     if (session.therapist) {
       details.push({ term: 'Profesional', value: `${session.therapist.firstName} ${session.therapist.lastName}` });
@@ -728,6 +730,8 @@ export default function AgendaPage() {
     const statusKey = STATUS_CLASS[session.status];
     const modality = session.clinicalProcess?.modality;
     // Ya ha terminado y sigue programada: cierre en 1 clic (A6), solo si este rol puede cerrarla.
+    // «Por cerrar»: programada y ya terminada (para todos los roles; es un estado derivado, no nuevo).
+    const overdue = session.status === 'SCHEDULED' && new Date(session.endsAt).getTime() < now.getTime();
     const canCompleteNow =
       session.status === 'SCHEDULED' &&
       new Date(session.endsAt).getTime() < now.getTime() &&
@@ -791,17 +795,20 @@ export default function AgendaPage() {
         </div>
         )}
 
-        <div className={`appt-status s-${statusKey}`}>
+        <div className={`appt-status s-${statusKey}${canCompleteNow ? ' has-complete' : ''}`}>
           <Icon name={STATUS_ICONS[session.status]} size={14} />
-          <span>{STATUS_LABELS[session.status]}</span>
+          <span className="appt-status-label">{overdue ? 'Por cerrar' : STATUS_LABELS[session.status]}</span>
           {canCompleteNow && (
+            // Versión compacta (icono) en columnas estrechas; con sitio se ve también «Completar».
             <button
               type="button"
               className="appt-complete"
               aria-label={`Completar la sesión de ${patientName}, ${time}`}
+              title="Completar"
               onClick={() => void closeSession(session.id, 'COMPLETED')}
             >
-              Completar
+              <Icon name="check" size={16} />
+              <span className="appt-complete-label" aria-hidden="true">Completar</span>
             </button>
           )}
         </div>
