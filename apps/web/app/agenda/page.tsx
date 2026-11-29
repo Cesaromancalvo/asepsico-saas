@@ -1172,7 +1172,7 @@ export default function AgendaPage() {
                           </div>
 
                           {showProcessInfo && session.clinicalProcess && (
-                            <p className="agenda-session-notes">
+                            <p className="agenda-session-meta">
                               {processLabel(
                                 session.clinicalProcess,
                               )}
@@ -1181,14 +1181,14 @@ export default function AgendaPage() {
 
                           {/* Recepción no recibe clinicalProcess ni su id: el aviso solo cuando de verdad no hay proceso. */}
                           {!session.clinicalProcess && !session.clinicalProcessId && session.hasClinicalProcess !== true && (
-                            <p className="agenda-session-notes">
+                            <p className="agenda-session-meta">
                               Sin proceso clínico
                               asociado
                             </p>
                           )}
 
                           {session.therapist && (
-                            <p className="agenda-session-notes">
+                            <p className="agenda-session-meta">
                               Terapeuta:{' '}
                               {
                                 session.therapist
@@ -1202,7 +1202,7 @@ export default function AgendaPage() {
                           )}
 
                           {session.location && (
-                            <p className="agenda-session-notes">
+                            <p className="agenda-session-meta">
                               Ubicación:{' '}
                               {session.location}
                             </p>
@@ -1211,7 +1211,7 @@ export default function AgendaPage() {
                         </button>
 
                         {session.videoCallUrl && (
-                          <p className="agenda-session-notes">
+                          <p className="agenda-session-meta">
                             <a
                               href={
                                 session.videoCallUrl

@@ -267,8 +267,8 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .agenda-status-chip.status-scheduled{background:var(--tint-2);color:var(--violet-ink)}
 .agenda-status-chip.status-completed{background:var(--success-soft);color:var(--success)}
 .agenda-status-chip.status-cancelled,.agenda-status-chip.status-no_show{background:#F0EFF5;color:var(--text-soft)}
-.agenda-session .agenda-session-notes{margin:8px 0 0;color:var(--text-soft);font-size:var(--fs-xs);line-height:1.45}
-.agenda-session .agenda-session-notes a{color:var(--violet-ink);font-weight:600}
+.agenda-session .agenda-session-meta{margin:8px 0 0;color:var(--text-soft);font-size:var(--fs-xs);line-height:1.45}
+.agenda-session .agenda-session-meta a{color:var(--violet-ink);font-weight:600}
 .agenda-session-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
 .agenda-session-actions button{flex:1 1 auto;min-height:32px;padding:0 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface-soft);color:var(--text-soft);font-family:inherit;font-size:var(--fs-xs);font-weight:500}
 .agenda-session-actions button:hover{border-color:var(--violet);background:var(--tint);color:var(--violet-ink)}
