@@ -173,6 +173,40 @@ describe('Recepción (ASSISTANT): ningún endpoint de sesión devuelve clinicalP
 });
 
 // -----------------------------------------------------------------------------------------------
+// E2 de la fase 2 de la agenda (pedido por Argos, 29/11): la agenda semanal ya no pinta notas, pero
+// la garantía es de la API. GET /sessions como OWNER y como THERAPIST, con sesiones que SÍ tienen
+// notes e internalSummary ficticios en la BD, no devuelve esas claves en ningún elemento.
+describe('GET /sessions (OWNER y THERAPIST): el listado nunca lleva notes ni internalSummary', () => {
+  const SUMMARY = 'MARK-RESUMEN-INTERNO-SESION';
+
+  function seedWithClinicalContent() {
+    const prisma: any = seed();
+    for (const row of prisma.__store.session) {
+      row.notes = encryptField(MARK.notes);
+      row.internalSummary = encryptField(SUMMARY);
+    }
+    return prisma;
+  }
+
+  it.each([
+    ['OWNER', () => actor('owner', 'OWNER')],
+    ['THERAPIST', () => actor('t-a', 'THERAPIST')],
+  ] as const)('%s', async (_role, who) => {
+    const result: any = await controller(seedWithClinicalContent()).list(who(), {} as any);
+    expect(result.data.map((row: any) => row.id).sort()).toEqual(['ses-1', 'ses-close', 'ses-free', 'ses-old']);
+    for (const row of result.data) {
+      expect(row).not.toHaveProperty('notes');
+      expect(row).not.toHaveProperty('internalSummary');
+    }
+    const out = JSON.stringify(result);
+    expect(out).not.toContain('"notes"');
+    expect(out).not.toContain('"internalSummary"');
+    for (const marker of [MARK.notes, SUMMARY]) expect(out).not.toContain(marker);
+    expect(out).not.toMatch(/enc:v[12]:/);
+  });
+});
+
+// -----------------------------------------------------------------------------------------------
 describe('Rol desconocido (FOO): falla en cerrado, nunca recibe el proceso clínico', () => {
   const foo = () => actor('foo', 'FOO');
 
