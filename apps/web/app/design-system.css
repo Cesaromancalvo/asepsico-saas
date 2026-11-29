@@ -236,9 +236,6 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .agenda-day-header span{color:var(--text-light);font-size:var(--fs-xs);font-weight:600;letter-spacing:.06em}
 .agenda-day-header strong{color:var(--ink);font-size:22px;font-weight:600}
 .agenda-day-header small{padding:2px 8px;border-radius:999px;background:var(--tint);color:var(--text-soft);font-size:var(--fs-xs);font-weight:500;white-space:nowrap}
-.agenda-day.is-today .agenda-day-header{background:var(--color-primary-hover)}
-.agenda-day.is-today .agenda-day-header span,.agenda-day.is-today .agenda-day-header strong{color:#fff}
-.agenda-day.is-today .agenda-day-header small{background:rgba(255,255,255,.2);color:#fff}
 .agenda-day-content{gap:10px;padding:10px}
 .agenda-empty{margin:28px 0;color:var(--text-light);font-size:var(--fs-sm)}
 .agenda-session{padding:12px;border:1px solid var(--border);border-left:4px solid var(--violet);border-radius:14px;background:#fff;box-shadow:0 1px 2px rgba(43,41,56,.04);transition:box-shadow .15s ease,transform .15s ease}
@@ -767,7 +764,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 .billing-row small,.billing-row span,.billing-kpis span{color:var(--color-text-secondary)}
 
 /* 2.5 Banners sin degradado ni brillo: violeta oscuro sólido y texto blanco al 100 % (7,6:1) */
-.next-session,.patient-next-action,.portal-header,.agenda-day.is-today .agenda-day-header{background:var(--color-primary-hover)}
+.next-session,.patient-next-action,.portal-header{background:var(--color-primary-hover)}
 .next-session::after{display:none}
 .next-session p,.next-session-label,.next-session-tags span,.patient-next-action span,.patient-next-action p,.portal-shell .portal-header p,.portal-header .eyebrow{color:var(--color-text-on-primary);opacity:1}
 
@@ -787,7 +784,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
    ========================================================================== */
 
 /* C1 · Foco visible sobre los banners violeta: contorno blanco sobre #4F44AD (7,6:1) */
-.next-session,.patient-next-action,.portal-header,.agenda-day.is-today .agenda-day-header{--focus-color:#fff}
+.next-session,.patient-next-action,.portal-header{--focus-color:#fff}
 
 /* C2 · Barra inferior del móvil: el contorno va por dentro para que overflow:hidden no lo recorte */
 @media(max-width:700px){.sidebar-nav .sidebar-link:focus-visible{outline-offset:-3px}}
@@ -840,4 +837,108 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 @media(max-width:900px){
   .sidebar-group{display:contents}
   .sidebar-group-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+}
+
+/* ==========================================================================
+   Fase 2 · Agenda semanal (boceto de Atelier, 28/11/2026 · dirección B)
+   Un único panel de 7 columnas, tarjeta de 4 líneas (≤ 110 px), hoy destacado y menú «⋯».
+   ========================================================================== */
+.agenda-head{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
+.agenda-head h1{margin:0;color:var(--color-text-strong);font-size:28px;font-weight:600;line-height:1.2;letter-spacing:-.01em}
+.agenda-head-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:auto}
+.btn-ghost{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:var(--radius-sm);color:var(--color-primary-text);font-size:var(--fs-md);font-weight:500}
+.btn-ghost:hover{background:var(--color-primary-tint)}
+.agenda-head-actions .primary-action{min-height:40px}
+.agenda-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:20px 0 16px}
+.week-nav{display:inline-flex;align-items:stretch;overflow:hidden;border:1px solid var(--color-border-strong);border-radius:var(--radius-sm);background:var(--color-surface)}
+.week-nav button{display:grid;min-width:40px;height:40px;place-items:center;padding:0 12px;border:0;background:transparent;color:var(--color-text);font:inherit;font-size:var(--fs-sm);font-weight:600;cursor:pointer}
+.week-nav button+button{border-left:1px solid var(--color-border)}
+.week-nav button:hover{background:var(--color-primary-tint)}
+.week-nav button:focus-visible{outline-offset:-3px}
+.week-label{margin:0;color:var(--color-text-strong);font-size:var(--fs-lg);font-weight:600}
+.week-sum{margin:0 0 0 auto;color:var(--color-text-secondary);font-size:var(--fs-sm)}
+.agenda-retry{margin-left:12px}
+
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface)}
+.day{position:relative;display:flex;min-width:0;min-height:520px;flex-direction:column;border-left:1px solid var(--color-border)}
+.day:first-child{border-left:0;border-radius:var(--radius-md) 0 0 var(--radius-md)}
+.day:last-child{border-radius:0 var(--radius-md) var(--radius-md) 0}
+.day-head{padding:14px 12px 12px;border-bottom:1px solid var(--color-border)}
+.day-dow{color:var(--color-text-tertiary);font-size:var(--fs-xs);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.day-num{margin-left:4px;color:var(--color-text-strong);font-size:22px;font-weight:600;line-height:1.15}
+.day-head small{display:block;margin-top:2px;color:var(--color-text-tertiary);font-size:var(--fs-xs)}
+.day-body{display:flex;flex-direction:column;gap:8px;padding:10px 6px}
+.day-slot{display:contents}
+/* Hoy: fondo, filete superior de 3 px y etiqueta «Hoy» (se distingue también en escala de grises). */
+.day.is-today{border-left-color:var(--color-border-strong);background:var(--color-primary-tint)}
+.day.is-today+.day{border-left-color:var(--color-border-strong)}
+.day.is-today::before{content:"";position:absolute;top:0;right:0;left:0;height:3px;background:var(--color-primary)}
+.day.is-today .day-dow,.day.is-today .day-num{color:var(--color-primary-hover)}
+.today-pill{display:inline-block;margin-left:6px;padding:0 8px;border-radius:var(--radius-pill);background:var(--color-primary-hover);color:var(--color-text-on-primary);font-size:var(--fs-xs);font-weight:600;line-height:20px;vertical-align:4px}
+.now-line{display:flex;align-items:center;gap:6px;margin:-2px 0;color:var(--color-primary-hover);font-size:var(--fs-xs);font-weight:600}
+.now-line::after{content:"";flex:1;height:2px;border-radius:2px;background:var(--color-primary)}
+
+/* Tarjeta de cita: hora, paciente, modalidad y estado. Barra de 3 px decorativa por estado. */
+.appt{position:relative;padding:7px 6px 7px 12px;border:1px solid var(--color-border);border-radius:var(--radius-sm);background:var(--color-surface);box-shadow:0 1px 2px rgba(43,41,56,.06)}
+.appt::before{content:"";position:absolute;top:8px;bottom:8px;left:4px;width:3px;border-radius:3px;background:var(--bar)}
+.appt:hover{border-color:var(--color-border-strong)}
+.appt:has(.appt-name:focus-visible){outline:var(--focus-width) solid var(--focus-color);outline-offset:var(--focus-offset)}
+.appt--scheduled{--bar:var(--status-scheduled)}
+.appt--done{--bar:var(--status-done)}
+.appt--noshow{--bar:var(--status-noshow)}
+.appt--cancelled{--bar:var(--status-cancelled);background:var(--color-surface-muted);box-shadow:none}
+.appt.is-moved{border-color:var(--color-primary);box-shadow:0 0 0 3px rgba(112,100,210,.22)}
+.appt-top{display:flex;align-items:center;gap:6px;height:24px}
+.appt-time{color:var(--color-text-strong);font-size:var(--fs-base);font-weight:600}
+.appt-dur{color:var(--color-text-tertiary);font-size:var(--fs-xs);white-space:nowrap}
+.appt-tools{display:flex;gap:2px;margin-left:auto}
+.appt-tool{position:relative;z-index:2;display:grid;width:28px;height:28px;place-items:center;padding:0;border:0;border-radius:8px;background:transparent;color:var(--color-text-secondary);cursor:pointer}
+.appt-tool:hover,.appt-tool[aria-expanded=true]{background:var(--color-primary-subtle);color:var(--color-primary-hover)}
+.appt-tool.is-video{color:var(--color-primary-text)}
+.appt-name{display:block;overflow:hidden;margin-top:2px;color:var(--color-text-strong);font-size:var(--fs-md);font-weight:600;line-height:20px;text-overflow:ellipsis;white-space:nowrap}
+.appt-name::after{content:"";position:absolute;inset:0;z-index:1;border-radius:inherit}
+.appt-name:focus-visible{outline:none!important}
+.appt--cancelled .appt-time,.appt--cancelled .appt-name{color:var(--color-text-secondary)}
+.appt-meta{display:flex;align-items:center;gap:6px;min-height:20px;margin-top:2px;color:var(--color-text-secondary);font-size:var(--fs-xs);line-height:20px}
+.appt-meta-text{display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.appt-meta-text .ui-icon{flex:none}
+.appt-who{flex:none;margin-left:auto;padding:0 6px;border:1px solid var(--color-border);border-radius:var(--radius-pill);background:var(--color-bg);color:var(--color-text-secondary);font-size:var(--fs-xs);font-weight:600;line-height:18px}
+.appt-status{display:flex;align-items:center;gap:6px;min-height:20px;margin-top:2px;font-size:var(--fs-xs);font-weight:500;line-height:20px}
+.appt-status .ui-icon{flex:none;stroke-width:2.2}
+.s-scheduled{color:var(--color-primary-text)}
+.s-done{color:var(--color-success)}
+.s-noshow{color:var(--color-warning)}
+.s-cancelled{color:var(--color-danger)}
+.appt-complete{position:relative;z-index:2;min-height:24px;margin-left:auto;padding:0 10px;border:1px solid var(--color-primary);border-radius:8px;background:var(--color-primary);color:var(--color-text-on-primary);font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:22px;cursor:pointer}
+.appt-complete:hover{border-color:var(--color-primary-hover);background:var(--color-primary-hover)}
+
+/* Menú «⋯» */
+.session-menu-panel{position:absolute;z-index:10;top:34px;right:6px;width:248px;max-width:calc(100vw - 32px);padding:6px;border:1px solid var(--color-border-strong);border-radius:var(--radius-md);background:var(--color-surface);box-shadow:var(--shadow-menu);text-align:left}
+.day:nth-child(-n+2) .session-menu-panel{right:auto;left:6px}
+.session-menu-info{margin-bottom:6px;padding:8px 10px 10px;border-bottom:1px solid var(--color-border)}
+.session-menu-info strong{display:block;color:var(--color-text-strong);font-size:var(--fs-sm);font-weight:600}
+.session-menu-info dl{display:grid;gap:2px;margin:6px 0 0;font-size:var(--fs-xs)}
+.session-menu-info dl>div{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px}
+.session-menu-info dt{color:var(--color-text-tertiary)}
+.session-menu-info dd{margin:0;overflow-wrap:anywhere;color:var(--color-text)}
+.session-menu-item{display:flex;width:100%;min-height:36px;align-items:center;gap:10px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--color-text);font:inherit;font-size:var(--fs-sm);font-weight:500;text-align:left;cursor:pointer}
+.session-menu-item .ui-icon{flex:none;color:var(--color-text-tertiary)}
+.session-menu-item:hover,.session-menu-item:focus{background:var(--color-primary-tint)}
+.session-menu-item:focus-visible{outline-offset:-2px}
+.session-menu-item.is-danger,.session-menu-item.is-danger .ui-icon{color:var(--color-danger)}
+.session-menu-separator{margin:6px 0;border:0;border-top:1px solid var(--color-border)}
+
+/* Hasta 900 px, la semana se comporta como antes (columnas con desplazamiento horizontal).
+   La versión móvil (lista del día) va en otra spec. */
+@media(max-width:900px){
+  .week{grid-template-columns:repeat(7,minmax(150px,1fr));overflow-x:auto}
+  .day{min-height:420px}
+  .week-sum{flex-basis:100%;margin-left:0}
+}
+@media(max-width:700px){
+  .agenda-head-actions{width:100%;margin-left:0}
+  .agenda-head-actions .primary-action{flex:1}
+  .week{grid-template-columns:repeat(7,80%);scroll-snap-type:x mandatory}
+  .day{scroll-snap-align:start}
+  .day:nth-child(-n+2) .session-menu-panel{right:6px;left:auto}
 }

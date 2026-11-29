@@ -71,6 +71,10 @@
   /* --- Capas --- */
   --z-sidebar:50; --z-panel:40; --z-toast:100; --z-modal:200;
 
+  /* --- Fase 2 · barras de estado de la agenda (decorativas: el estado va siempre también en texto) --- */
+  --status-scheduled:#7064D2; --status-done:#8CCBA6; --status-noshow:#E0A93B; --status-cancelled:#D98A93;
+  --shadow-menu:0 4px 12px rgba(43,41,56,.10),0 12px 32px rgba(43,41,56,.12);
+
   color-scheme:light;
 
   /* ======================================================================

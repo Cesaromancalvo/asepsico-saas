@@ -8,17 +8,16 @@ import {
   useState,
 } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import Sidebar from '../../components/Sidebar';
-import Icon from '../../components/Icon';
+import Icon, { IconName } from '../../components/Icon';
 import { api } from '@/lib/api';
 import { isStaffWithProcessAccess, processLabel, useViewer } from '@/lib/clinical';
 import { queryId, sessionHref } from '@/lib/routes';
 import RescheduleSessionForm from '@/components/RescheduleSessionForm';
 import { canRescheduleSession, PENDING_REQUESTS_NOTICE, rescheduleNoticeDate } from '@/lib/reschedule';
 import { AGENDA_FOCUS_EVENT, takeAgendaFocus } from '@/lib/agenda-focus';
-import SessionOutcomePrompt from '@/components/SessionOutcomePrompt';
-import { isAwaitingOutcome, isOwnSession, outcomeContext, outcomeNotice, shouldAskOutcome } from '@/lib/session-outcome';
+import SessionMenu, { SessionMenuItem } from '@/components/SessionMenu';
+import { canCloseSession, isOwnSession, outcomeNotice } from '@/lib/session-outcome';
 
 type TherapyModality =
   | 'IN_PERSON'
@@ -201,8 +200,46 @@ function formatDuration(startsAt: string, endsAt: string) {
   return `${minutes} min`;
 }
 
+const STATUS_CLASS: Record<SessionStatus, string> = {
+  SCHEDULED: 'scheduled',
+  COMPLETED: 'done',
+  NO_SHOW: 'noshow',
+  CANCELLED: 'cancelled',
+};
+
+// El estado nunca depende solo del color: siempre icono + texto (A8).
+const STATUS_ICONS: Record<SessionStatus, IconName> = {
+  SCHEDULED: 'clock',
+  COMPLETED: 'check',
+  NO_SHOW: 'alert',
+  CANCELLED: 'close',
+};
+
+const MODALITY_ICONS: Record<TherapyModality, IconName> = {
+  IN_PERSON: 'pin',
+  ONLINE: 'video',
+  HYBRID: 'hybrid',
+};
+
+/** «23 – 29 de noviembre de 2026» (o «30 de noviembre – 6 de diciembre de 2026»). */
+function formatWeekLabel(start: Date) {
+  const end = addDays(start, 6);
+  const month = (date: Date) => date.toLocaleDateString('es-ES', { month: 'long' });
+  const tail = `${end.getDate()} de ${month(end)} de ${end.getFullYear()}`;
+  if (start.getMonth() === end.getMonth()) return `${start.getDate()} – ${tail}`;
+  if (start.getFullYear() === end.getFullYear()) return `${start.getDate()} de ${month(start)} – ${tail}`;
+  return `${start.getDate()} de ${month(start)} de ${start.getFullYear()} – ${tail}`;
+}
+
+function personInitials(person: { firstName: string; lastName: string }) {
+  return `${person.firstName.charAt(0)}${person.lastName.charAt(0)}`.toUpperCase();
+}
+
+function plural(count: number, singular: string, pluralForm: string) {
+  return `${count} ${count === 1 ? singular : pluralForm}`;
+}
+
 export default function AgendaPage() {
-  const router = useRouter();
 
   // Las notas de sesión son contenido clínico: solo las escribe el profesional de la sesión,
   // que además trata al paciente (proceso ACTIVO). A cualquier otro la API le respondería 403 y
@@ -239,6 +276,16 @@ export default function AgendaPage() {
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] =
     useState('');
+  // La carga de la semana falló (distinto de un error al guardar): las columnas no dicen «Sin sesiones».
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  // Hora del cliente para «Hoy», la línea de la hora actual, «Completar» y «pendientes hoy».
+  // Se refresca cada 30 s; la API sigue validando cada cierre.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const weekEnd = useMemo(
     () => addDays(weekStart, 7),
@@ -272,6 +319,7 @@ export default function AgendaPage() {
     try {
       setLoading(true);
       setError('');
+      setLoadFailed(false);
 
       const [patientsPage, sessionsPage] =
         await Promise.all([
@@ -286,6 +334,7 @@ export default function AgendaPage() {
       setPatients(patientsPage.data);
       setSessions(sessionsPage.data);
     } catch (loadError) {
+      setLoadFailed(true);
       setError(
         loadError instanceof Error
           ? loadError.message
@@ -383,33 +432,6 @@ export default function AgendaPage() {
     }
 
     return `${patient.firstName} ${patient.lastName}`;
-  }
-
-  function getPatientInitials(session: Session) {
-    const patient = patients.find(
-      (currentPatient) =>
-        currentPatient.id === session.patientId,
-    );
-
-    const firstName =
-      session.patient?.firstName ??
-      patient?.firstName;
-
-    const lastName =
-      session.patient?.lastName ??
-      patient?.lastName;
-
-    if (!firstName && !lastName) {
-      return 'P';
-    }
-
-    const firstInitial =
-      firstName?.charAt(0).toUpperCase() ?? '';
-
-    const lastInitial =
-      lastName?.charAt(0).toUpperCase() ?? '';
-
-    return `${firstInitial}${lastInitial}` || 'P';
   }
 
   function sessionsForDay(day: Date) {
@@ -591,8 +613,9 @@ export default function AgendaPage() {
         body: JSON.stringify({ status }),
       });
 
+      const closed = sessions.find((session) => session.id === sessionId);
       setSuccessMessage(
-        'La sesión se ha actualizado correctamente.',
+        outcomeNotice(status, closed ? isOwnSession(closed, viewer) : false),
       );
 
       await loadAgenda();
@@ -608,20 +631,172 @@ export default function AgendaPage() {
   const reschedulingSession =
     sessions.find((session) => session.id === reschedulingId) ?? null;
 
-  const weekLabel = `${weekStart.toLocaleDateString(
-    'es-ES',
-    {
-      day: 'numeric',
-      month: 'long',
-    },
-  )} – ${addDays(weekStart, 6).toLocaleDateString(
-    'es-ES',
-    {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    },
-  )}`;
+  const weekLabel = formatWeekLabel(weekStart);
+  const weekIncludesToday = now >= weekStart && now < weekEnd;
+
+  // Resumen de la semana (B6), con lo ya cargado: sin llamadas nuevas ni datos clínicos.
+  const weekCount = sessions.filter((session) => session.status !== 'CANCELLED').length;
+  const pendingToday = sessions.filter((session) =>
+    session.status === 'SCHEDULED' &&
+    sameDay(new Date(session.startsAt), now) &&
+    new Date(session.endsAt).getTime() > now.getTime(),
+  ).length;
+  const weekSummary = weekIncludesToday
+    ? `${plural(weekCount, 'sesión', 'sesiones')} · ${plural(pendingToday, 'pendiente', 'pendientes')} hoy`
+    : plural(weekCount, 'sesión', 'sesiones');
+
+  // Iniciales del profesional (D6/B7). Sin llamada nueva no se sabe cuántos profesionales tiene
+  // la consulta: se deduce de lo cargado (citas de la semana y profesional del proceso activo de
+  // cada paciente). Con uno solo no se pintan. Con varios: en las citas ajenas, y en todas para
+  // recepción. A un THERAPIST la API solo le devuelve sus citas, así que no las verá.
+  const professionalIds = new Set<string>();
+  sessions.forEach((session) => professionalIds.add(session.therapistId));
+  patients.forEach((patient) => {
+    const therapistId = patient.summary?.activeProcess?.therapist?.id;
+    if (therapistId) professionalIds.add(therapistId);
+  });
+  if (viewer?.isClinician && viewer.userId) professionalIds.add(viewer.userId);
+  const teamWorkspace = professionalIds.size > 1;
+
+  function showTherapistInitials(session: Session) {
+    if (!teamWorkspace || !session.therapist) return false;
+    return viewer?.role === 'ASSISTANT' || session.therapistId !== viewer?.userId;
+  }
+
+  function menuItems(session: Session): SessionMenuItem[] {
+    const items: SessionMenuItem[] = [
+      { key: 'open', label: 'Abrir sesión', icon: 'external', href: sessionHref(session.id) },
+    ];
+    if (session.videoCallUrl) {
+      items.push({ key: 'video', label: 'Abrir videollamada', icon: 'video', href: session.videoCallUrl, external: true });
+    }
+    if (canRescheduleSession(session, viewer, now)) {
+      items.push({
+        key: 'reschedule',
+        label: 'Cambiar fecha u hora',
+        icon: 'calendar',
+        onSelect: () => {
+          setError('');
+          setSuccessMessage('');
+          setNewSessionOpen(false);
+          setReschedulingId(session.id);
+        },
+      });
+    }
+    // Las acciones de estado, solo si la cita sigue programada y la API deja cerrarla a este rol (A9).
+    if (session.status === 'SCHEDULED' && canCloseSession(session, viewer)) {
+      items.push(
+        { key: 'complete', label: 'Marcar como completada', icon: 'check', separatorBefore: true, onSelect: () => void closeSession(session.id, 'COMPLETED') },
+        { key: 'noshow', label: 'Marcar «No asistió»', icon: 'alert', onSelect: () => void closeSession(session.id, 'NO_SHOW') },
+        { key: 'cancel', label: 'Cancelar sesión', icon: 'close', danger: true, onSelect: () => void closeSession(session.id, 'CANCELLED') },
+      );
+    }
+    return items;
+  }
+
+  function menuDetails(session: Session) {
+    const details: { term: string; value: string }[] = [
+      { term: 'Tipo', value: TYPE_LABELS[session.type] },
+    ];
+    if (session.therapist) {
+      details.push({ term: 'Profesional', value: `${session.therapist.firstName} ${session.therapist.lastName}` });
+    }
+    if (session.location) {
+      details.push({ term: 'Ubicación', value: session.location });
+    }
+    // Recepción no recibe clinicalProcess ni su id: el aviso solo cuando de verdad no hay proceso.
+    if (!session.clinicalProcess && !session.clinicalProcessId && session.hasClinicalProcess !== true) {
+      details.push({ term: 'Proceso', value: 'Sin proceso clínico asociado' });
+    }
+    return details;
+  }
+
+  function renderSession(session: Session) {
+    const patientName = getPatientName(session);
+    const time = formatTime(session.startsAt);
+    const statusKey = STATUS_CLASS[session.status];
+    const modality = session.clinicalProcess?.modality;
+    // Ya ha terminado y sigue programada: cierre en 1 clic (A6), solo si este rol puede cerrarla.
+    const canCompleteNow =
+      session.status === 'SCHEDULED' &&
+      new Date(session.endsAt).getTime() < now.getTime() &&
+      canCloseSession(session, viewer);
+    const therapistName = session.therapist ? `${session.therapist.firstName} ${session.therapist.lastName}` : '';
+
+    return (
+      <div
+        key={session.id}
+        id={`cita-${session.id}`}
+        className={`appt appt--${statusKey}${movedId === session.id ? ' is-moved' : ''}`}
+      >
+        <div className="appt-top">
+          <span className="appt-time">{time}</span>
+          <span className="appt-dur">{formatDuration(session.startsAt, session.endsAt)}</span>
+          <div className="appt-tools">
+            {session.videoCallUrl && (
+              <a
+                className="appt-tool is-video"
+                href={session.videoCallUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Abrir videollamada con ${patientName}, ${time} (se abre en otra pestaña)`}
+                title="Abrir videollamada"
+              >
+                <Icon name="video" size={18} />
+              </a>
+            )}
+            <SessionMenu
+              label={`Acciones de la sesión de ${patientName}, ${time}`}
+              title={`${patientName} · ${time}`}
+              details={menuDetails(session)}
+              items={menuItems(session)}
+            />
+          </div>
+        </div>
+
+        {/* El enlace del nombre cubre la tarjeta con ::after: cualquier zona que no sea un botón abre la sesión. */}
+        <Link className="appt-name" href={sessionHref(session.id)}>
+          {patientName}
+        </Link>
+
+        {(modality || session.type !== 'INDIVIDUAL' || showTherapistInitials(session)) && (
+        <div className="appt-meta">
+          <span className="appt-meta-text">
+            {modality && (
+              <>
+                <Icon name={MODALITY_ICONS[modality]} size={14} />
+                {MODALITY_LABELS[modality]}
+              </>
+            )}
+            {session.type !== 'INDIVIDUAL' && (
+              <>{modality ? ' · ' : ''}{TYPE_LABELS[session.type]}</>
+            )}
+          </span>
+          {showTherapistInitials(session) && session.therapist && (
+            <span className="appt-who" role="img" title={`Profesional: ${therapistName}`} aria-label={`Profesional: ${therapistName}`}>
+              {personInitials(session.therapist)}
+            </span>
+          )}
+        </div>
+        )}
+
+        <div className={`appt-status s-${statusKey}`}>
+          <Icon name={STATUS_ICONS[session.status]} size={14} />
+          <span>{STATUS_LABELS[session.status]}</span>
+          {canCompleteNow && (
+            <button
+              type="button"
+              className="appt-complete"
+              aria-label={`Completar la sesión de ${patientName}, ${time}`}
+              onClick={() => void closeSession(session.id, 'COMPLETED')}
+            >
+              Completar
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const defaultSessionDate = useMemo(() => {
     const date = new Date();
@@ -650,56 +825,11 @@ export default function AgendaPage() {
       <Sidebar />
 
       <main className="dashboard">
-        <header className="dashboard-header">
-          <div>
-            <p className="eyebrow">AGENDA</p>
-            <h1>Planificación semanal</h1>
-
-            <p className="dashboard-subtitle">
-              {weekLabel}
-            </p>
-          </div>
-
-          <div className="dashboard-actions">
-            <button
-              type="button"
-              className="agenda-navigation-button"
-              onClick={() => {
-                setSuccessMessage('');
-                setWeekStart((currentWeek) =>
-                  addDays(currentWeek, -7),
-                );
-              }}
-            >
-              <Icon name="chevronLeft" size={18} /><span className="agenda-nav-label">Semana anterior</span>
-            </button>
-
-            <button
-              type="button"
-              className="agenda-navigation-button"
-              onClick={() => {
-                setSuccessMessage('');
-                setWeekStart(
-                  startOfWeek(new Date()),
-                );
-              }}
-            >
-              Hoy
-            </button>
-
-            <button
-              type="button"
-              className="agenda-navigation-button"
-              onClick={() => {
-                setSuccessMessage('');
-                setWeekStart((currentWeek) =>
-                  addDays(currentWeek, 7),
-                );
-              }}
-            >
-              <span className="agenda-nav-label">Semana siguiente</span><Icon name="chevronRight" size={18} />
-            </button>
-
+        <header className="agenda-head">
+          <h1>Agenda</h1>
+          <div className="agenda-head-actions">
+            <Link className="btn-ghost" href="/agenda/solicitudes"><Icon name="inbox" size={18} />Solicitudes de cita</Link>
+            <Link className="btn-ghost" href="/agenda/disponibilidad"><Icon name="clock" size={18} />Mi disponibilidad</Link>
             <button
               type="button"
               className="primary-action"
@@ -715,10 +845,45 @@ export default function AgendaPage() {
           </div>
         </header>
 
-        <nav className="bk-agenda-links" aria-label="Reserva de citas desde el portal">
-          <Link href="/agenda/solicitudes"><Icon name="inbox" size={16} />Solicitudes de cita</Link>
-          <Link href="/agenda/disponibilidad"><Icon name="clock" size={16} />Mi disponibilidad</Link>
-        </nav>
+        <div className="agenda-toolbar">
+          <div className="week-nav" role="group" aria-label="Cambiar de semana">
+            <button
+              type="button"
+              aria-label="Semana anterior"
+              title="Semana anterior"
+              onClick={() => {
+                setSuccessMessage('');
+                setWeekStart((currentWeek) => addDays(currentWeek, -7));
+              }}
+            >
+              <Icon name="chevronLeft" size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSuccessMessage('');
+                setWeekStart(startOfWeek(new Date()));
+              }}
+            >
+              Hoy
+            </button>
+            <button
+              type="button"
+              aria-label="Semana siguiente"
+              title="Semana siguiente"
+              onClick={() => {
+                setSuccessMessage('');
+                setWeekStart((currentWeek) => addDays(currentWeek, 7));
+              }}
+            >
+              <Icon name="chevronRight" size={18} />
+            </button>
+          </div>
+          <h2 className="week-label">{weekLabel}</h2>
+          {!loading && !loadFailed && (
+            <p className="week-sum" aria-live="polite">{weekSummary}</p>
+          )}
+        </div>
 
         {error && (
           <div
@@ -726,6 +891,11 @@ export default function AgendaPage() {
             role="alert"
           >
             {error}
+            {loadFailed && (
+              <button type="button" className="small-secondary agenda-retry" onClick={() => void loadAgenda()}>
+                Reintentar
+              </button>
+            )}
           </div>
         )}
 
@@ -1040,264 +1210,53 @@ export default function AgendaPage() {
           </section>
         )}
 
-        <section className="agenda-week">
+        <section className="week" aria-label={`Semana del ${weekLabel}`} aria-busy={loading}>
           {days.map((day) => {
-            const daySessions =
-              sessionsForDay(day);
-
-            const isToday = sameDay(
-              day,
-              new Date(),
+            const daySessions = sessionsForDay(day);
+            const isToday = sameDay(day, now);
+            const dayStatus = loading
+              ? 'Cargando…'
+              : loadFailed
+                ? 'Sin datos'
+                : daySessions.length === 0
+                  ? 'Sin sesiones'
+                  : plural(daySessions.length, 'sesión', 'sesiones');
+            // La línea de la hora actual va antes de la primera cita que aún no ha empezado.
+            const nowIndex = isToday
+              ? daySessions.findIndex((session) => new Date(session.startsAt).getTime() > now.getTime())
+              : -2;
+            const nowLine = (
+              <div key="now" className="now-line" aria-hidden="true">
+                {now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}
+              </div>
             );
 
             return (
               <article
                 key={day.toISOString()}
-                className={`agenda-day ${
-                  isToday ? 'is-today' : ''
-                }`}
+                className={`day${isToday ? ' is-today' : ''}`}
+                aria-current={isToday ? 'date' : undefined}
               >
-                <header className="agenda-day-header">
-                  <div>
-                    <span>
-                      {day.toLocaleDateString(
-                        'es-ES',
-                        {
-                          weekday: 'short',
-                        },
-                      )}
-                    </span>
-
-                    <strong>
-                      {day.getDate()}
-                    </strong>
-                  </div>
-
-                  <small>
-                    {daySessions.length}{' '}
-                    {daySessions.length === 1
-                      ? 'sesión'
-                      : 'sesiones'}
-                  </small>
+                <header className="day-head">
+                  <span className="day-dow">
+                    {day.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')}
+                  </span>
+                  <span className="day-num">{day.getDate()}</span>
+                  {isToday && <span className="today-pill">Hoy</span>}
+                  <small>{dayStatus}</small>
                 </header>
 
-                <div className="agenda-day-content">
-                  {loading ? (
-                    <p className="agenda-empty">
-                      Cargando...
-                    </p>
-                  ) : daySessions.length === 0 ? (
-                    <p className="agenda-empty">
-                      Sin sesiones
-                    </p>
-                  ) : (
-                    daySessions.map((session) => (
-                      <div
-                        key={session.id}
-                        id={`cita-${session.id}`}
-                        className={`agenda-session agenda-session-${session.status.toLowerCase()}${
-                          movedId === session.id ? ' is-moved' : ''
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            router.push(
-                              sessionHref(session.id),
-                            )
-                          }
-                          style={{
-                            display: 'block',
-                            width: '100%',
-                            padding: 0,
-                            border: 0,
-                            background:
-                              'transparent',
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                          }}
-                          aria-label={`Abrir sesión de ${getPatientName(
-                            session,
-                          )}`}
-                        >
-                          <div className="agenda-session-time">
-                            <strong>
-                              {formatTime(
-                                session.startsAt,
-                              )}
-                            </strong>
-
-                            <span>
-                              {formatDuration(
-                                session.startsAt,
-                                session.endsAt,
-                              )}
-                            </span>
-                          </div>
-
-                          <div className="agenda-session-patient">
-                            <span className="agenda-session-avatar">
-                              {getPatientInitials(
-                                session,
-                              )}
-                            </span>
-
-                            <div>
-                              <strong>
-                                {getPatientName(
-                                  session,
-                                )}
-                              </strong>
-
-                              <small>
-                                {
-                                  TYPE_LABELS[
-                                    session.type
-                                  ]
-                                }
-                              </small>
-                              <span
-                                className={`ui-chip agenda-status-chip status-${session.status.toLowerCase()}`}
-                                title={STATUS_LABELS[session.status]}
-                              >
-                                <span className="agenda-status-chip-label">
-                                  {
-                                    STATUS_LABELS[
-                                      session.status
-                                    ]
-                                  }
-                                </span>
-                              </span>
-                            </div>
-                          </div>
-
-                          {showProcessInfo && session.clinicalProcess && (
-                            <p className="agenda-session-meta">
-                              {processLabel(
-                                session.clinicalProcess,
-                              )}
-                            </p>
-                          )}
-
-                          {/* Recepción no recibe clinicalProcess ni su id: el aviso solo cuando de verdad no hay proceso. */}
-                          {!session.clinicalProcess && !session.clinicalProcessId && session.hasClinicalProcess !== true && (
-                            <p className="agenda-session-meta">
-                              Sin proceso clínico
-                              asociado
-                            </p>
-                          )}
-
-                          {session.therapist && (
-                            <p className="agenda-session-meta">
-                              Terapeuta:{' '}
-                              {
-                                session.therapist
-                                  .firstName
-                              }{' '}
-                              {
-                                session.therapist
-                                  .lastName
-                              }
-                            </p>
-                          )}
-
-                          {session.location && (
-                            <p className="agenda-session-meta">
-                              Ubicación:{' '}
-                              {session.location}
-                            </p>
-                          )}
-
-                        </button>
-
-                        {session.videoCallUrl && (
-                          <p className="agenda-session-meta">
-                            <a
-                              href={
-                                session.videoCallUrl
-                              }
-                              target="_blank"
-                              rel="noreferrer"
-                              onClick={(event) =>
-                                event.stopPropagation()
-                              }
-                            >
-                              Abrir videollamada
-                            </a>
-                          </p>
-                        )}
-
-                        {/* Ya empezó y sigue programada: «¿Se hizo esta sesión?» a quien la API deja cerrarla. */}
-                        {shouldAskOutcome(session, viewer) && (
-                          <SessionOutcomePrompt
-                            sessionId={session.id}
-                            context={outcomeContext(getPatientName(session), session.startsAt)}
-                            onClosed={async (status) => {
-                              setError('');
-                              setSuccessMessage(outcomeNotice(status, isOwnSession(session, viewer)));
-                              await loadAgenda();
-                            }}
-                          />
-                        )}
-
-                        {session.status ===
-                          'SCHEDULED' && !isAwaitingOutcome(session) && (
-                          <div className="agenda-session-actions">
-                            {canRescheduleSession(session, viewer) && (
-                              <button
-                                type="button"
-                                className="agenda-reschedule-button"
-                                aria-label={`Cambiar fecha u hora de la cita de ${getPatientName(session)}`}
-                                onClick={() => {
-                                  setError('');
-                                  setSuccessMessage('');
-                                  setNewSessionOpen(false);
-                                  setReschedulingId(session.id);
-                                }}
-                              >
-                                Cambiar fecha u hora
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                closeSession(
-                                  session.id,
-                                  'COMPLETED',
-                                )
-                              }
-                            >
-                              Completar
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                closeSession(
-                                  session.id,
-                                  'NO_SHOW',
-                                )
-                              }
-                            >
-                              No asistió
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                closeSession(
-                                  session.id,
-                                  'CANCELLED',
-                                )
-                              }
-                            >
-                              Cancelar
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    ))
+                <div className="day-body">
+                  {!loading && !loadFailed && (
+                    <>
+                      {daySessions.map((session, index) => (
+                        <div key={session.id} className="day-slot">
+                          {index === nowIndex && nowLine}
+                          {renderSession(session)}
+                        </div>
+                      ))}
+                      {isToday && nowIndex === -1 && nowLine}
+                    </>
                   )}
                 </div>
               </article>
