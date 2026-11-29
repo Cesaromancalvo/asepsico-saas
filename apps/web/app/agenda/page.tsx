@@ -688,7 +688,18 @@ export default function AgendaPage() {
       items.push(
         { key: 'complete', label: 'Marcar como completada', icon: 'check', separatorBefore: true, onSelect: () => void closeSession(session.id, 'COMPLETED') },
         { key: 'noshow', label: 'Marcar «No asistió»', icon: 'alert', onSelect: () => void closeSession(session.id, 'NO_SHOW') },
-        { key: 'cancel', label: 'Cancelar sesión', icon: 'close', danger: true, onSelect: () => void closeSession(session.id, 'CANCELLED') },
+        {
+          key: 'cancel',
+          label: 'Cancelar sesión…',
+          icon: 'close',
+          danger: true,
+          // Única acción con consecuencias para el paciente: pide confirmación (A7), mismo patrón
+          // que Biblioteca y Mensajes. Si se rechaza, no cambia nada.
+          onSelect: () => {
+            const question = `¿Cancelar la sesión de ${getPatientName(session)} a las ${formatTime(session.startsAt)}?`;
+            if (window.confirm(question)) void closeSession(session.id, 'CANCELLED');
+          },
+        },
       );
     }
     return items;
