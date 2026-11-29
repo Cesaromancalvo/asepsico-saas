@@ -141,7 +141,7 @@ export default function SessionMenu({ label, title, details, items }: Props) {
             }
             return (
               <div key={item.key} role="none">
-                {item.separatorBefore && <hr className="session-menu-separator" />}
+                {item.separatorBefore && <hr className="session-menu-separator" role="separator" />}
                 <button
                   ref={ref}
                   type="button"

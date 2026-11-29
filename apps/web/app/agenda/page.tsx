@@ -690,6 +690,7 @@ export default function AgendaPage() {
         { key: 'noshow', label: 'Marcar «No asistió»', icon: 'alert', onSelect: () => void closeSession(session.id, 'NO_SHOW') },
         {
           key: 'cancel',
+          separatorBefore: true,
           label: 'Cancelar sesión…',
           icon: 'close',
           danger: true,
@@ -804,11 +805,10 @@ export default function AgendaPage() {
               type="button"
               className="appt-complete"
               aria-label={`Completar la sesión de ${patientName}, ${time}`}
-              title="Completar"
+              title="Marcar como completada"
               onClick={() => void closeSession(session.id, 'COMPLETED')}
             >
               <Icon name="check" size={16} />
-              <span className="appt-complete-label" aria-hidden="true">Completar</span>
             </button>
           )}
         </div>
