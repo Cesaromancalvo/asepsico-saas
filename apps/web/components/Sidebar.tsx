@@ -11,9 +11,6 @@ import { invalidateTermsStatus, useTermsStatus } from '../lib/legal';
 import { invalidatePlatformAdmin, PANEL_PATH, usePlatformAdmin } from '../lib/platform-waitlist';
 import Icon, { IconName } from './Icon';
 import { BellButton, NotificationPanel, useNotificationBell } from './NotificationBell';
-type SidebarProps = {
-  syncText?: string;
-};
 /** Tramo en que la barra lateral se pliega a iconos (design-system.css, 701–900 px). */
 export const SIDEBAR_COLLAPSED_QUERY = '(min-width: 701px) and (max-width: 900px)';
 /**
@@ -34,87 +31,52 @@ function useSidebarCollapsed(): boolean {
 }
 // adminOnly: solo OWNER/ADMIN. processAccess: roles que entran en procesos y mensajes (no ASSISTANT).
 // noAssistant: recepción no lo gestiona (el QR de alta es de cada profesional).
-const navigation: { href: string; label: string; icon: IconName; adminOnly?: boolean; processAccess?: boolean; noAssistant?: boolean; pendingBadge?: boolean }[] = [
+type NavItem = { href: string; label: string; icon: IconName; adminOnly?: boolean; processAccess?: boolean; noAssistant?: boolean; pendingBadge?: boolean };
+// Grupos (spec fase 2, D1): lo diario arriba y lo administrativo abajo. Mismos apartados, rutas y
+// visibilidad por rol que la lista plana anterior; solo cambia el orden.
+const navigationGroups: { id: string; label: string; items: NavItem[] }[] = [
   {
-    href: '/',
-    label: 'Mi jornada',
-    icon: 'home',
+    id: 'dia',
+    label: 'Día a día',
+    items: [
+      { href: '/', label: 'Mi jornada', icon: 'home' },
+      { href: '/agenda', label: 'Agenda', icon: 'calendar' },
+      { href: '/patients', label: 'Pacientes', icon: 'users' },
+      { href: '/messages', label: 'Mensajes', icon: 'message', processAccess: true },
+      { href: '/notifications', label: 'Avisos', icon: 'bell' },
+    ],
   },
   {
-    href: '/patients',
-    label: 'Pacientes',
-    icon: 'users',
+    id: 'clinica',
+    label: 'Clínica',
+    items: [
+      { href: '/follow-up', label: 'Seguimiento', icon: 'trend' },
+      { href: '/library', label: 'Biblioteca', icon: 'book' },
+    ],
   },
   {
-    href: '/follow-up',
-    label: 'Seguimiento',
-    icon: 'trend',
+    id: 'portal',
+    label: 'Portal del paciente',
+    items: [
+      { href: '/agenda/solicitudes', label: 'Solicitudes', icon: 'inbox', pendingBadge: true },
+      { href: '/portal-signups', label: 'Altas del portal', icon: 'userPlus' },
+      { href: '/settings/portal-qr', label: 'QR de alta', icon: 'qr', noAssistant: true },
+    ],
   },
   {
-    href: '/agenda',
-    label: 'Agenda',
-    icon: 'calendar',
-  },
-  {
-    href: '/agenda/solicitudes',
-    label: 'Solicitudes',
-    icon: 'inbox',
-    pendingBadge: true,
-  },
-  {
-    href: '/portal-signups',
-    label: 'Altas del portal',
-    icon: 'userPlus',
-  },
-  {
-    href: '/messages',
-    label: 'Mensajes',
-    icon: 'message',
-    processAccess: true,
-  },
-  {
-    href: '/library',
-    label: 'Biblioteca',
-    icon: 'book',
-  },
-  {
-    href: '/notifications',
-    label: 'Avisos',
-    icon: 'bell',
-  },
-  {
-    href: '/management',
-    label: 'Gestión',
-    icon: 'wallet',
-  },
-  {
-    href: '/settings/team',
-    label: 'Equipo',
-    icon: 'team',
-    adminOnly: true,
-  },
-  {
-    href: '/settings/portal-qr',
-    label: 'QR de alta',
-    icon: 'qr',
-    noAssistant: true,
-  },
-  {
-    // «Mi cuenta»: seguridad (contraseña, verificación en dos pasos) y avisos por email.
-    // El pie de los emails al equipo remite a «Mi cuenta».
-    href: '/settings/security',
-    label: 'Mi cuenta',
-    icon: 'shield',
-  },
-  {
-    href: '/settings/data',
-    label: 'Datos y piloto',
-    icon: 'database',
+    id: 'consulta',
+    label: 'Consulta',
+    items: [
+      { href: '/management', label: 'Gestión', icon: 'wallet' },
+      { href: '/settings/team', label: 'Equipo', icon: 'team', adminOnly: true },
+      // «Mi cuenta»: seguridad (contraseña, verificación en dos pasos) y avisos por email.
+      // El pie de los emails al equipo remite a «Mi cuenta».
+      { href: '/settings/security', label: 'Mi cuenta', icon: 'shield' },
+      { href: '/settings/data', label: 'Datos y piloto', icon: 'database' },
+    ],
   },
 ];
-export default function Sidebar({
-  syncText = 'Conectado con AsePsico',
-}: SidebarProps) {
+export default function Sidebar() {
   const pathname = usePathname();
   const viewer = useViewer();
   const collapsed = useSidebarCollapsed();
@@ -159,10 +121,14 @@ export default function Sidebar({
   // (barra lateral y barra superior del móvil) y un solo desplegable.
   const bell = useNotificationBell(Boolean(viewer?.role), pathname);
   const bellPanelId = 'avisos-desplegable';
-  const items = navigation.filter((item) =>
+  const canSee = (item: NavItem) =>
     (!item.adminOnly || isAdminRole(viewer?.role)) &&
     (!item.processAccess || isStaffWithProcessAccess(viewer?.role)) &&
-    (!item.noAssistant || (viewer?.role != null && viewer.role !== 'ASSISTANT')));
+    (!item.noAssistant || (viewer?.role != null && viewer.role !== 'ASSISTANT'));
+  // Un grupo sin ningún apartado visible para este rol no se pinta (ni su etiqueta).
+  const groups = navigationGroups
+    .map((group) => ({ ...group, items: group.items.filter(canSee) }))
+    .filter((group) => group.items.length > 0);
   const displayName = [viewer?.firstName, viewer?.lastName].filter(Boolean).join(' ') || 'Profesional';
   const initials = displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase();
   function isActive(href: string) {
@@ -201,23 +167,27 @@ export default function Sidebar({
         </Link>
         {viewer?.role && <BellButton bell={bell} placement="sidebar" controlsId={bellPanelId} />}
       </div>
-      <nav className="sidebar-nav">
-        {items.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={`sidebar-link ${
-              isActive(item.href) ? 'active' : ''
-            }`}
-            aria-current={isActive(item.href) ? 'page' : undefined}
-            title={tip(item.label)}
-          >
-            <span className="sidebar-icon"><Icon name={item.icon} /></span>
-            <span>{item.label}</span>
-            {item.pendingBadge && pending > 0 && (
-              <span className="sidebar-badge" role="status" aria-label={pendingLabel(pending)}>{pending > 99 ? '99+' : pending}</span>
-            )}
-          </Link>
+      <nav className="sidebar-nav" aria-label="Principal">
+        {groups.map((group) => (
+          // La etiqueta no es un enlace ni se enfoca: nombra el grupo para los lectores de pantalla.
+          <div key={group.id} className="sidebar-group" role="group" aria-labelledby={`sidebar-grupo-${group.id}`}>
+            <div className="sidebar-group-label" id={`sidebar-grupo-${group.id}`}>{group.label}</div>
+            {group.items.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`sidebar-link ${isActive(item.href) ? 'active' : ''}`}
+                aria-current={isActive(item.href) ? 'page' : undefined}
+                title={tip(item.label)}
+              >
+                <span className="sidebar-icon"><Icon name={item.icon} /></span>
+                <span>{item.label}</span>
+                {item.pendingBadge && pending > 0 && (
+                  <span className="sidebar-badge" role="status" aria-label={pendingLabel(pending)}>{pending > 99 ? '99+' : pending}</span>
+                )}
+              </Link>
+            ))}
+          </div>
         ))}
       </nav>
       {platformAdmin && (
@@ -240,13 +210,6 @@ export default function Sidebar({
             Tienes condiciones nuevas pendientes de aceptar. <Link href="/terms">Revisar y aceptar</Link>
           </p>
         )}
-        <div className="sync-status">
-          <span className="sync-dot" />
-          <div>
-            <strong>Todo sincronizado</strong>
-            <small>{syncText}</small>
-          </div>
-        </div>
         <div className="sidebar-profile" title={tip(`${displayName} · ${viewer?.role ? ROLE_LABEL[viewer.role] : 'Profesional'}`)}>
           <div className="profile-avatar" aria-hidden="true">{initials}</div>
           <div>

@@ -130,7 +130,7 @@ describe('SessionOutcomeView', () => {
 
 describe('dónde aparece', () => {
   const source = (path: string) => readFileSync(join(__dirname, '..', path), 'utf8');
-  it.each(['app/agenda/page.tsx', 'app/page.tsx', 'components/AdminDayView.tsx', 'app/patients/view/page.tsx', 'app/patients/view/plan/page.tsx'])(
+  it.each(['app/page.tsx', 'components/AdminDayView.tsx', 'app/patients/view/page.tsx', 'app/patients/view/plan/page.tsx'])(
     '%s monta la pregunta solo con shouldAskOutcome o con la lista ya filtrada',
     (path) => {
       const code = source(path);
@@ -138,6 +138,15 @@ describe('dónde aparece', () => {
       expect(code).toMatch(/shouldAskOutcome\(session, viewer\)|usePendingOutcomeSessions\(/);
     },
   );
+
+  // Fase 2 (spec 28/11): en la agenda semanal la pregunta se sustituye por «Completar» (citas ya
+  // terminadas) y por las opciones de estado del menú «⋯». Siguen limitadas a quien puede cerrar.
+  it('la agenda semanal solo ofrece cerrar una cita a quien puede cerrarla', () => {
+    const code = source('app/agenda/page.tsx');
+    expect(code).not.toContain('<SessionOutcomePrompt');
+    expect(code).toMatch(/session\.status === 'SCHEDULED' && canCloseSession\(session, viewer\)/);
+    expect(code).toMatch(/new Date\(session\.endsAt\)\.getTime\(\) < now\.getTime\(\) &&\s*canCloseSession\(session, viewer\)/);
+  });
 
   it('el portal del paciente no la usa', () => {
     expect(source('app/portal/page.tsx')).not.toContain('SessionOutcome');

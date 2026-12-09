@@ -92,7 +92,7 @@ export default function PatientPlanPage(){
   if(loading) return <div className="app-layout"><Sidebar/><main className="patient-plan-page"><div className="patient-record-loading">Cargando plan terapéutico…</div></main></div>;
   if(!patient) return <div className="app-layout"><Sidebar/><main className="patient-plan-page"><div className="agenda-error">{error||'Paciente no encontrado'}</div></main></div>;
 
-  return <div className="app-layout"><Sidebar syncText="Plan terapéutico actualizado"/><main className="patient-plan-page">
+  return <div className="app-layout"><Sidebar /><main className="patient-plan-page">
     <header className="patient-plan-header">
       <div><Link href={patientHref(patient.id)} className="patient-record-back">← Volver a la historia clínica</Link><div className="patient-record-kicker">Seguimiento clínico</div><h1>Plan terapéutico de {patient.firstName} {patient.lastName}</h1><p>{patient.summary.activeProcess?processLabel(patient.summary.activeProcess):'Sin proceso terapéutico activo'}</p></div>
       <div className="patient-record-actions"><Link href={patientHref(patient.id, 'tasks')} className="button secondary">Tareas</Link><Link href={`/agenda?patientId=${patient.id}`} className="button">Programar sesión</Link></div>

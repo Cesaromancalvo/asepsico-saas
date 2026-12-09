@@ -1,3 +1,4 @@
+import localFont from 'next/font/local';
 import './globals.css';
 import './design-system.css';
 import './exceptional-access.css';
@@ -5,6 +6,22 @@ import './portal-signup.css';
 import './platform-waitlist.css';
 import './staff-notifications.css';
 import DemoBanner from '@/components/DemoBanner';
+
+// Poppins autoalojada (SIL OFL 1.1, ver public/fonts/OFL.txt) con next/font/local: Next copia los
+// woff2 a /_next/static/media, los precarga y genera un respaldo métrico ajustado (sin salto al cargar).
+// Sin peticiones a terceros y compatible con `output: 'export'`. Expone la variable --font-sans,
+// que lee el token --font de globals.css.
+const poppins = localFont({
+  src: [
+    { path: '../public/fonts/poppins-regular-latin.woff2', weight: '400', style: 'normal' },
+    { path: '../public/fonts/poppins-medium-latin.woff2', weight: '500', style: 'normal' },
+    { path: '../public/fonts/poppins-semibold-latin.woff2', weight: '600', style: 'normal' },
+    { path: '../public/fonts/poppins-bold-latin.woff2', weight: '700', style: 'normal' },
+  ],
+  variable: '--font-sans',
+  display: 'swap',
+  adjustFontFallback: 'Arial',
+});
 
 export const metadata = {
   title: 'AsePsico',
@@ -17,7 +34,7 @@ export const metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="es">
+    <html lang="es" className={poppins.variable}>
       <body>
         {/* Aviso fijo del piloto demo: en todas las pantallas, antes del contenido. */}
         <DemoBanner />

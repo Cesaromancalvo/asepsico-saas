@@ -125,7 +125,7 @@ export default function SecurityPage() {
 
   return (
     <div className="app-layout">
-      <Sidebar syncText="Seguridad de la cuenta" />
+      <Sidebar />
       <main className="patient-record-page">
         <header className="patient-record-header">
           <div>

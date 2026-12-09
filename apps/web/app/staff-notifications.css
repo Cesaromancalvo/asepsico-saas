@@ -11,7 +11,7 @@
 .bell-button:focus-visible{outline:3px solid rgba(112,100,210,.45);outline-offset:2px}
 .bell-button[aria-expanded="true"]{background:var(--tint-2);border-color:var(--mauve);color:var(--violet-ink)}
 .bell-button.has-unread{color:var(--violet-ink)}
-.bell-badge{position:absolute;top:-6px;right:-6px;display:inline-grid;min-width:20px;height:20px;padding:0 5px;place-items:center;border:2px solid var(--surface);border-radius:999px;background:var(--violet);color:#fff;font-size:11px;font-weight:700;line-height:1}
+.bell-badge{position:absolute;top:-6px;right:-6px;display:inline-grid;min-width:20px;height:20px;padding:0 5px;place-items:center;border:2px solid var(--surface);border-radius:999px;background:var(--violet);color:#fff;font-size:var(--fs-xs);font-weight:700;line-height:1}
 @media(max-width:900px){
   .sidebar-top{flex-direction:column;gap:12px}
   .sidebar-top .sidebar-brand{flex:none}

@@ -71,7 +71,7 @@ export default function PatientDocumentsPage(){
   if(loading)return <div className="app-layout"><Sidebar/><main className="documents-page"><div className="patient-record-loading">Cargando documentos…</div></main></div>;
   if(!patient)return <div className="app-layout"><Sidebar/><main className="documents-page"><div className="agenda-error">{error||'Paciente no encontrado'}</div></main></div>;
 
-  return <div className="app-layout"><Sidebar syncText="Gestión documental"/><main className="documents-page">
+  return <div className="app-layout"><Sidebar /><main className="documents-page">
     <header className="patient-plan-header"><div><Link href={patientHref(patient.id)} className="patient-record-back">← Volver a la ficha clínica</Link><div className="patient-record-kicker">Ficha · Documentos</div><h1>Documentos e informes de {patient.firstName} {patient.lastName}</h1><p>Registro documental, consentimientos y elaboración trazable de informes clínicos.</p></div><div className="patient-record-actions"><Link href={patientHref(patient.id, 'assessments')} className="button secondary">Escalas</Link><Link href={patientHref(patient.id, 'plan')} className="button secondary">Plan</Link></div></header>
     {error&&<div className="agenda-error">{error}</div>}
 
