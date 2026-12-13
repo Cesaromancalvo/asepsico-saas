@@ -66,7 +66,7 @@ function PatientTasksPageContent(){
  const selected=templates.find(t=>t.id===selectedTemplate);
  if(loading)return <div className="app-layout"><Sidebar/><main className="patient-tasks-page"><div className="patient-record-loading">Cargando flujo de tareas…</div></main></div>;
  if(!patient)return <div className="app-layout"><Sidebar/><main className="patient-tasks-page"><div className="agenda-error">{error||'Paciente no encontrado'}</div></main></div>;
- return <div className="app-layout"><Sidebar syncText="Trabajo entre sesiones"/><main className="patient-tasks-page">
+ return <div className="app-layout"><Sidebar /><main className="patient-tasks-page">
   <header className="patient-plan-header"><div><Link href={patientHref(patient.id)} className="patient-record-back">← Volver a la ficha clínica</Link><div className="patient-record-kicker">Ficha · Tareas terapéuticas</div><h1>Tareas de {patient.firstName} {patient.lastName}</h1><p>Asigna, recibe, revisa y cierra el trabajo terapéutico entre sesiones.</p></div></header>
   {error&&<div className="agenda-error">{error}</div>}
   <section className="therapy-overview-grid"><article><span>En trabajo</span><strong>{pending}</strong><small>Asignadas o en curso</small></article><article><span>Por revisar</span><strong>{submitted}</strong><small>Entregadas por el paciente</small></article><article><span>Completadas</span><strong>{completed}</strong><small>Revisadas por el profesional</small></article><article><span>Total</span><strong>{tasks.length}</strong><small>Incluye borradores y canceladas</small></article></section>

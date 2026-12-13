@@ -453,7 +453,7 @@ export default function PatientsPage() {
 
   return (
     <div className="app-layout">
-      <Sidebar syncText="Pacientes y procesos clínicos" />
+      <Sidebar />
       <main className="patient-record-page">
         <header className="patient-record-header">
           <div><span className="eyebrow">PACIENTES</span><h1>Pacientes y procesos</h1><p>Selecciona un paciente, abre su ficha o gestiona su proceso terapéutico sin salir de la navegación principal.</p></div>

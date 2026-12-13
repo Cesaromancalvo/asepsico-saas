@@ -63,7 +63,7 @@ export default function FollowUpPage() {
 
   return (
     <div className="app-layout">
-      <Sidebar syncText="Seguimiento terapéutico conectado" />
+      <Sidebar />
       <main className="patient-record-page">
         <header className="patient-record-header">
           <div>

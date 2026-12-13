@@ -64,7 +64,7 @@ export default function EmailNotificationsPage() {
 
   return (
     <div className="app-layout">
-      <Sidebar syncText="Avisos por email" />
+      <Sidebar />
       <main className="patient-record-page">
         <header className="patient-record-header">
           <div>

@@ -183,7 +183,7 @@ export default function LibraryPage() {
 
   return (
     <div className="app-layout">
-      <Sidebar syncText="Biblioteca conectada con el seguimiento del paciente" />
+      <Sidebar />
 
       <main className="dashboard">
         <header className="dashboard-header">
@@ -334,9 +334,9 @@ export default function LibraryPage() {
                     <div className="agenda-session-patient">
                       <div>
                         <strong>{resource.title}</strong>
-                        {resource.description && <p className="agenda-session-notes">{resource.description}</p>}
+                        {resource.description && <p className="agenda-session-meta">{resource.description}</p>}
                         {resource.url && (
-                          <p className="agenda-session-notes">
+                          <p className="agenda-session-meta">
                             <a href={resource.url} target="_blank" rel="noreferrer">
                               Abrir enlace
                             </a>

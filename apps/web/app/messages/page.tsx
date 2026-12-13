@@ -168,7 +168,7 @@ export default function MessagesPage() {
 
   return (
     <div className="app-layout">
-      <Sidebar syncText="Mensajería conectada con pacientes" />
+      <Sidebar />
       <main className="messages-page">
         <header className="page-header">
           <div><span className="eyebrow">Continuidad entre sesiones</span><h1>Mensajes</h1><p>Comunicación asíncrona y estructurada. No es un canal de urgencias.</p></div>
