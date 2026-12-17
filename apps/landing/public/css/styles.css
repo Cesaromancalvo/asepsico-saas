@@ -944,3 +944,31 @@ img { max-width: 100%; height: auto; }
 /* Enlaces de la portada hacia /seguimiento-entre-sesiones/ */
 .step .story__more { margin-top: 14px; font-size: 1rem; font-weight: 600; }
 .card__link { grid-column: 2; justify-self: start; margin-top: 6px; font-size: .9375rem; font-weight: 600; }
+
+/* ------------------------------------------------------------------ */
+/* Espacio con pacientes inventados: acción secundaria (enlace de texto) */
+/* ------------------------------------------------------------------ */
+.espacio[hidden], [data-espacio][hidden], [data-pausa][hidden] { display: none; }
+.espacio { margin-top: 14px; max-width: 34em; }
+.espacio__text { margin: 0 0 2px; font-size: .9375rem; line-height: 1.5; color: var(--color-text-secondary); }
+.link-action {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+  font-size: 1rem; font-weight: 500; color: var(--color-primary-text);
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px;
+  transition: text-decoration-color .15s ease, color .15s ease;
+}
+.link-action:hover { color: var(--color-primary-hover); text-decoration-thickness: 2px; }
+.link-action .icon { width: 16px; height: 16px; }
+.espacio__note { margin: 6px 0 0; font-size: .875rem; color: var(--color-text-secondary); }
+.waitlist__intro .espacio { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--color-border); }
+.cta-final .espacio { margin: 24px auto 0; }
+.cta-final .espacio__text, .cta-final .espacio__note { color: #E4E1F5; }
+.cta-final .link-action, .cta-final .espacio__note a { color: #fff; }
+.cta-final .link-action:focus-visible { outline-color: #fff; }
+
+/* Aviso de la pausa de Navidad (solo entre ESPACIO.PAUSE_FROM y PAUSE_TO) */
+.pausa {
+  margin: 12px 0 0; padding: 10px 14px; border-left: 3px solid var(--color-border-strong);
+  background: var(--color-surface-muted); border-radius: var(--radius-sm);
+  font-size: .875rem; line-height: 1.55; color: var(--color-text-secondary);
+}

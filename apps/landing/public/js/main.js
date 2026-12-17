@@ -72,6 +72,36 @@
     }
   }
 
+  /* 2b. Espacio con pacientes inventados (ESPACIO por DM) y pausa de Navidad ---- */
+  // [data-espacio="on"] se ve solo con FEATURES.espacioDM y fuera de la pausa; [data-espacio="off"] es
+  // la versión de la lista de espera (la que se ve sin JavaScript). [data-pausa] solo dentro de la pausa.
+  // Fechas en ESPACIO.TIME_ZONE (Europe/Madrid), como texto AAAA-MM-DD, ambos días incluidos.
+  function todayIn(tz) {
+    try {
+      var parts = {};
+      new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date()).forEach(function (p) { parts[p.type] = p.value; });
+      return parts.year + '-' + parts.month + '-' + parts.day;
+    } catch (e) {
+      var d = new Date();
+      return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    }
+  }
+  function initEspacio() {
+    var e = cfg.ESPACIO || {};
+    var today = todayIn(e.TIME_ZONE || 'Europe/Madrid');
+    var paused = !!(e.PAUSE_FROM && e.PAUSE_TO && today >= e.PAUSE_FROM && today <= e.PAUSE_TO);
+    var on = features.espacioDM === true && !paused;
+    document.querySelectorAll('[data-espacio]').forEach(function (el) {
+      if ((el.getAttribute('data-espacio') === 'on') === on) el.hidden = false;
+      else el.remove();
+    });
+    document.querySelectorAll('[data-pausa]').forEach(function (el) {
+      if (paused) el.hidden = false;
+      else el.remove();
+    });
+  }
+
   /* 3. Preguntas frecuentes (acordeón) ---------------------------------- */
   function initFaq() {
     document.querySelectorAll('[data-faq] .faq__q').forEach(function (btn) {
@@ -742,6 +772,7 @@
   function init() {
     safe(applyFeatures);
     safe(applyLinks);
+    safe(initEspacio);
     safe(initFaq);
     safe(initStory);
     safe(initWaitlist);

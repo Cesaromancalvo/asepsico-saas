@@ -82,6 +82,7 @@
     <symbol id="i-return" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></g></symbol>
     <symbol id="i-split" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="7.5" height="16" rx="2"/><rect x="13.5" y="4" width="7.5" height="16" rx="2"/><path d="M6 9h1.5M16.5 9h1.5"/></g></symbol>
     <symbol id="i-puzzle" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></g></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </svg>
 
@@ -122,6 +123,11 @@
               Apúntate a la lista de espera
               <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg>
             </a>
+          </div>
+          <!-- Fase E (ESPACIO por DM, Lex §3.2): se muestra solo con JavaScript, FEATURES.espacioDM y fuera de la pausa (config.js). -->
+          <div class="espacio" data-espacio="on" hidden>
+            <p class="espacio__text">¿Pasas consulta por tu cuenta en España? Te dejo tu espacio de AsePsico montado, con pacientes inventados.</p>
+            <a class="link-action" href="https://www.instagram.com/asepsico/" target="_blank" rel="noopener noreferrer">Escríbeme ESPACIO por DM<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-external"/></svg><span class="visually-hidden"> (se abre en una pestaña nueva)</span></a>
           </div>
           <ul class="trust">
             <li><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg>Piloto gratuito</li>
@@ -618,16 +624,22 @@
         <div class="waitlist__intro">
           <span class="pilot__tag">Lista de espera</span>
           <h2 id="apuntate-titulo" class="display display--md">Apúntate a la lista de espera</h2>
-          <p class="lead">El piloto es gratuito y para un grupo reducido de psicólogos seleccionados.</p>
+          <p class="lead" data-espacio="off">El piloto es gratuito y para un grupo reducido de psicólogos seleccionados.</p>
 
           <div class="next-steps" role="group" aria-labelledby="next-steps-title">
             <h3 id="next-steps-title" class="next-steps__title">Qué pasa después de apuntarte</h3>
             <ol class="next-steps__list">
               <li>Te llamamos o te escribimos para conocer tu consulta y ver si el piloto encaja contigo. Solo te contactamos sobre tu solicitud y sobre el piloto.</li>
-              <li>Elegimos a un grupo reducido de psicólogos entre quienes se apuntan a la lista de espera.</li>
+              <li data-espacio="off">Elegimos a un grupo reducido de psicólogos entre quienes se apuntan a la lista de espera.</li>
               <li>A cambio te pedimos que lo uses de verdad y nos cuentes qué te sobra y qué te falta.</li>
             </ol>
             <p class="next-steps__free"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-check"/></svg>El piloto es gratuito: no te pedimos tarjeta ni datos de pago.</p>
+            <p class="pausa" data-pausa hidden>Del 24 de diciembre al 6 de enero no respondo mensajes; lo que me escribas esos días te lo contesto a partir del 7 de enero.</p>
+          </div>
+
+          <div class="espacio" data-espacio="on" hidden>
+            <p class="espacio__text">¿Pasas consulta por tu cuenta en España? Te dejo tu espacio de AsePsico montado, con pacientes inventados.</p>
+            <a class="link-action" href="https://www.instagram.com/asepsico/" target="_blank" rel="noopener noreferrer">Escríbeme ESPACIO por DM<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-external"/></svg><span class="visually-hidden"> (se abre en una pestaña nueva)</span></a>
           </div>
 
           <p class="small">Los campos marcados con <span aria-hidden="true">*</span><span class="visually-hidden">asterisco</span> son obligatorios.</p>
@@ -760,10 +772,11 @@
           <h2 id="quienes-titulo" class="display display--sm">Quiénes somos</h2>
           <p class="lead">Soy César Román Calvo, graduado en Psicología y fundador de AsePsico. Llevo unos meses construyéndolo.</p>
           <p class="about__quote">Hablas con quien lo construye.</p>
+          <p class="pausa" data-pausa hidden>Del 24 de diciembre al 6 de enero no respondo mensajes; lo que me escribas esos días te lo contesto a partir del 7 de enero.</p>
           <p>Entre una sesión y otra se dan tareas, llegan respuestas y quedan cosas por revisar, y todo eso puede acabar repartido entre mensajes y papeles sueltos.</p>
           <p>Lo que pasa entre sesiones también es parte del trabajo.</p>
           <p>Por eso AsePsico está pensado para el seguimiento entre sesiones: tareas que el paciente hace y entrega desde su portal, y que tú revisas y le devuelves.</p>
-          <p>Todavía no está abierto al público. Empezamos con un piloto para construir AsePsico con los psicólogos que lo usen.</p>
+          <p><span data-espacio="off">Todavía no está abierto al público. </span>Empezamos con un piloto para construir AsePsico con los psicólogos que lo usen.</p>
           <p>Si te interesa, <a data-cta href="#apuntate">apúntate a la lista de espera</a>.</p>
         </div>
       </div>
@@ -775,9 +788,16 @@
         <div class="faq" data-faq>
           <div class="faq__item">
             <h3><button type="button" class="faq__q" aria-expanded="true" aria-controls="faq-1">¿Ya puedo usar AsePsico?<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button></h3>
-            <div class="faq__a" id="faq-1"><p>Todavía no está abierto al público. Estamos construyendo AsePsico. Piloto gratuito para psicólogos. Apúntate a la lista de espera.</p></div>
+            <div class="faq__a" id="faq-1">
+              <p data-espacio="off">Todavía no está abierto al público. Estamos construyendo AsePsico. Piloto gratuito para psicólogos. Apúntate a la lista de espera.</p>
+              <p data-espacio="on" hidden>Con pacientes reales, todavía no. Si pasas consulta por tu cuenta en España, puedes pedir tu espacio, con pacientes inventados.</p>
+            </div>
           </div>
-          <div class="faq__item">
+          <div class="faq__item" data-espacio="on" hidden>
+            <h3><button type="button" class="faq__q" aria-expanded="true" aria-controls="faq-2e">¿Qué es el espacio con pacientes inventados?<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button></h3>
+            <div class="faq__a" id="faq-2e"><p>Es tu propio espacio de AsePsico, con pacientes inventados, y lo miras cuando quieras, sin llamada. Antes de empezar, te damos por escrito las condiciones del piloto demo. Si pasas consulta por tu cuenta en España, <a href="https://www.instagram.com/asepsico/" target="_blank" rel="noopener noreferrer">escríbeme ESPACIO por DM<span class="visually-hidden"> (se abre en una pestaña nueva)</span></a>.</p></div>
+          </div>
+          <div class="faq__item" data-espacio="off">
             <h3><button type="button" class="faq__q" aria-expanded="true" aria-controls="faq-2">¿Cuándo empieza el piloto?<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button></h3>
             <div class="faq__a" id="faq-2"><p>Estamos construyendo AsePsico. Piloto gratuito para psicólogos. Apúntate a la lista de espera.</p></div>
           </div>
@@ -787,12 +807,13 @@
           </div>
           <div class="faq__item">
             <h3><button type="button" class="faq__q" aria-expanded="true" aria-controls="faq-4">¿Usa inteligencia artificial?<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button></h3>
-            <div class="faq__a" id="faq-4"><p>Hoy AsePsico no incluye ninguna función de inteligencia artificial. La IA llegará más adelante y será opcional.</p></div>
+            <div class="faq__a" id="faq-4"><p>Hoy AsePsico no incluye ninguna función de inteligencia artificial.</p></div>
           </div>
           <div class="faq__item">
             <h3><button type="button" class="faq__q" aria-expanded="true" aria-controls="faq-5">¿Y la privacidad de mis datos y los de mis pacientes?<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></button></h3>
             <div class="faq__a" id="faq-5">
               <p>Para apuntarte a la lista de espera solo te pedimos los datos del formulario, que tiene su propia política de privacidad. <a data-form-privacy href="/privacidad-lista-espera/">Leer la política de privacidad del formulario</a></p>
+              <p data-espacio="on" hidden>Si me escribes por DM, tus datos se tratan según nuestra <a href="/privacidad/">política de privacidad</a> y la de Instagram.</p>
               <p>Esta web no usa cookies.</p>
             </div>
           </div>
@@ -823,6 +844,11 @@
           Apúntate a la lista de espera
           <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg>
         </a>
+        <div class="espacio" data-espacio="on" hidden>
+          <p class="espacio__text">¿Pasas consulta por tu cuenta en España? Te dejo tu espacio montado, con pacientes inventados.</p>
+          <a class="link-action" href="https://www.instagram.com/asepsico/" target="_blank" rel="noopener noreferrer">Escríbeme ESPACIO por DM<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-external"/></svg><span class="visually-hidden"> (se abre en una pestaña nueva)</span></a>
+          <p class="espacio__note">Si me escribes por DM, tus datos se tratan según nuestra <a href="/privacidad/">política de privacidad</a> y la de Instagram.</p>
+        </div>
         <p class="small">El formulario tiene su propia política de privacidad. <a data-form-privacy href="/privacidad-lista-espera/">Leer la política de privacidad del formulario</a></p>
       </div>
     </section>

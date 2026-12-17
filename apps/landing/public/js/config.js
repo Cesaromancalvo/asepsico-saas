@@ -65,6 +65,19 @@ window.ASEPSICO_CONFIG = Object.freeze({
     ]),
     }),
 
+  // Espacio con pacientes inventados (fase E, opción DM de Lex, landing-v2-textos §3.2): el enlace
+  // «Escríbeme ESPACIO por DM» (a Instagram, enlace normal) debajo de los botones del hero, de la lista de
+  // espera y de la llamada final, y las respuestas 1, 2 y 5 del FAQ en su versión E. Se oculta solo en la
+  // pausa de Navidad: del PAUSE_FROM al PAUSE_TO, ambos incluidos, con la fecha de TIME_ZONE. En la pausa
+  // aparece además el aviso «Del 24 de diciembre al 6 de enero no respondo mensajes…» (Texto C).
+  // Sin JavaScript no aparece nada de esto: se ve la versión de la lista de espera, segura en cualquier fecha.
+  // Lex (§3.5) proponía empezar la pausa el 23/12; Vega y Atelier, el 24/12. Si cambia, basta con PAUSE_FROM.
+  ESPACIO: Object.freeze({
+    TIME_ZONE: 'Europe/Madrid',
+    PAUSE_FROM: '2026-12-24',
+    PAUSE_TO: '2027-01-06',
+  }),
+
   // El NIF y el domicilio del titular NO están en el código: aviso-legal/ y privacidad/ llevan
   // marcadores NIF y DOMICILIO entre dobles corchetes, que rellena apps/landing/build.mjs al publicar.
 
@@ -89,6 +102,12 @@ window.ASEPSICO_CONFIG = Object.freeze({
     // euros si se escribe el valor de la hora y el reparto en %. Sin ahorro ni precios. Todo en el navegador.
     // ENCENDIDA.
     savingsCalculator: true,
+
+    // Enlace «Escríbeme ESPACIO por DM» y FAQ en versión E (ver ESPACIO arriba). ENCENDIDO.
+    // Requisitos de Lex antes de publicarlo (landing-v2-textos §3.1): condiciones demo en producción con
+    // fin el 30/06/2027, db:purge-workspace en marcha, C3-a publicada en /privacidad y el Jefe puede
+    // contestar en 2 días laborables. Si falta alguno, apagarlo: la web vuelve a la lista de espera.
+    espacioDM: true,
 
     // Desplegable "Precios" en la tarjeta del piloto. APAGADO: sin precios en la web.
     pricingDetails: false,
