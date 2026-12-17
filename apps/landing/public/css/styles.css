@@ -879,7 +879,8 @@ img { max-width: 100%; height: auto; }
   .topbar__login { border-color: transparent; background: none; padding: .45rem .4rem; text-decoration: underline; text-underline-offset: 3px; }
   .topbar .btn--sm { padding: .45rem .85rem; white-space: nowrap; }
 }
-@media (max-width: 374px) {
+/* Hasta 419 px el nombre no cabe junto a «Lista de espera» y «Acceder» (a 375 px se montaba): solo el logotipo. */
+@media (max-width: 419px) {
   .brand__name { display: none; }
 }
 
