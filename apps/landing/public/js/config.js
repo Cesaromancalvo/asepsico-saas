@@ -34,9 +34,6 @@ window.ASEPSICO_CONFIG = Object.freeze({
   // Email de contacto del pie y de las páginas legales.
   CONTACT_EMAIL: 'asepsico1@gmail.com',
 
-  // Título del aviso al entrar. Si se deja vacío, el aviso no se muestra.
-  POPUP_TITLE: 'Sé de los primeros en probar AsePsico',
-
   // Texto del desplegable "Precios" (sin uso: FEATURES.pricingDetails está apagado).
   // Solo se muestra si FEATURES.pricingDetails es true y este texto no está vacío.
   PRICING_TEXT: '',
@@ -92,11 +89,6 @@ window.ASEPSICO_CONFIG = Object.freeze({
     // euros si se escribe el valor de la hora y el reparto en %. Sin ahorro ni precios. Todo en el navegador.
     // ENCENDIDA.
     savingsCalculator: true,
-
-    // Aviso de la lista de espera (título en POPUP_TITLE). Sale solo al pasar el 50 % del scroll (sin
-    // temporizador, para no tapar el contenido al entrar: criterio de intersticial intrusivo de Google);
-    // en móvil es una barra pequeña abajo. Solo lleva al formulario; no recoge ni guarda nada.
-    leadPopup: true,
 
     // Desplegable "Precios" en la tarjeta del piloto. APAGADO: sin precios en la web.
     pricingDetails: false,

@@ -891,45 +891,6 @@ img { max-width: 100%; height: auto; }
 .disclosure__body { padding: 0 16px 14px; }
 .disclosure__body p { margin: 0; color: var(--ink-soft); }
 
-/* Aviso al entrar: tarjeta flotante abajo (sin fondo oscuro; el contenido sigue visible) */
-.leadpop { position: fixed; inset: auto 16px 16px 16px; z-index: 60; display: flex; justify-content: flex-end; pointer-events: none; }
-.leadpop[hidden] { display: none; }
-/* Se aparta mientras la calculadora está en pantalla (main.js), para no tapar cifras ni salvedades. */
-.leadpop.is-away { visibility: hidden; }
-.leadpop__card {
-  pointer-events: auto; position: relative; width: 100%; max-width: 400px;
-  background: #fff; color: var(--ink); border: 1px solid var(--line); border-top: 4px solid var(--violet);
-  border-radius: var(--radius); padding: 20px 20px 18px; box-shadow: 0 18px 48px rgba(61, 61, 71, .22);
-}
-.leadpop__card:focus { outline: none; }
-.leadpop__card:focus-visible { outline: 3px solid var(--violet-ink); outline-offset: 3px; }
-.leadpop__title { font-family: var(--sans); font-weight: 600; letter-spacing: -.01em; font-size: 1.25rem; margin: 0 36px 8px 0; }
-.leadpop__text { margin: 0 0 16px; color: var(--ink-soft); font-size: .9375rem; }
-.leadpop__actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.leadpop__x {
-  position: absolute; top: 8px; right: 8px; width: 40px; height: 40px; border: 0; border-radius: 50%;
-  background: transparent; color: var(--ink); display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
-}
-.leadpop__x:hover { background: var(--tint-2); }
-.btn--ghost { background: transparent; color: var(--ink); border-color: #8E8AA8; }
-.btn--ghost:hover { background: var(--tint); color: var(--ink); }
-/* Móvil: barra pequeña pegada abajo (una línea de título + "Apuntarme" + cerrar), sin texto extra. */
-@media (max-width: 599px) {
-  .leadpop { inset: auto 0 0 0; justify-content: stretch; }
-  .leadpop__card {
-    max-width: none; display: flex; align-items: center; gap: 8px;
-    border-radius: 16px 16px 0 0; border-width: 1px 0 0; border-top: 3px solid var(--violet);
-    padding: 8px 4px calc(8px + env(safe-area-inset-bottom, 0px)) 14px;
-  }
-  .leadpop__title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: .9375rem; line-height: 1.3; }
-  .leadpop__text, .leadpop__later { display: none; }
-  .leadpop__actions { flex: none; }
-  .leadpop__actions .btn { min-height: 44px; padding: .5rem 1rem; font-size: .9375rem; }
-  .leadpop__x { position: static; order: 3; flex: none; width: 44px; height: 44px; }
-  /* Espacio al final para que la barra no tape el pie. */
-  body.has-leadbar { padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
-}
-@keyframes lead-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 
 /* ------------------------------------------------------------------ */
 /* Movimiento (solo sin "reducir movimiento")                          */
@@ -937,7 +898,6 @@ img { max-width: 100%; height: auto; }
 @media (prefers-reduced-motion: no-preference) {
   /* Entrada del hero: solo desplazamiento (nunca opacidad sobre el titular, para no retrasar el LCP). */
   .hero__art { animation: art-in .9s var(--ease-out) both .1s; }
-  .leadpop:not([hidden]) .leadpop__card { animation: lead-in .35s ease both; }
 
   /* Aparición progresiva de secciones. main.js pone .js-reveal en <html> solo si hay
      IntersectionObserver; sin JavaScript todo se ve desde el principio. */
@@ -960,7 +920,7 @@ img { max-width: 100%; height: auto; }
 
 @media print {
   .reveal { opacity: 1 !important; transform: none !important; }
-  .topbar, .leadpop, .grain::before { display: none; }
+  .topbar, .grain::before { display: none; }
 }
 
 /* Acceso a la herramienta (cabecera): enlace secundario, el botón principal sigue siendo la lista de espera */
