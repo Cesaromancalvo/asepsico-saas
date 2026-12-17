@@ -109,6 +109,15 @@ window.ASEPSICO_CONFIG = Object.freeze({
     // contestar en 2 días laborables. Si falta alguno, apagarlo: la web vuelve a la lista de espera.
     espacioDM: true,
 
+    // Sección del fundador con la foto F1 y «Te contesto yo» con su avatar (plantillas tpl-fundador y
+    // tpl-fundador-avatar de index.html). APAGADA hasta tener la foto en /img/fundador/ (sin EXIF).
+    fundadorFoto: false,
+
+    // Captura real C1 / C1-m en el hero, en lugar del dibujo (plantilla tpl-captura-hero). APAGADA hasta
+    // tener las capturas en /img/capturas/, revisadas por Argos, con el alt de Mou. En el mismo despliegue
+    // hay que cambiar en /aviso-legal/ la frase de «diseños o prototipos» (Lex §2.3).
+    capturasReales: false,
+
     // Desplegable "Precios" en la tarjeta del piloto. APAGADO: sin precios en la web.
     pricingDetails: false,
   }),

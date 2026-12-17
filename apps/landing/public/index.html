@@ -136,6 +136,23 @@
         </div>
 
         <div class="hero__art">
+          <!-- Hueco para la captura real C1 / C1-m (spec v2 §2.3 y §3.2). Apagado con FEATURES.capturasReales:
+               al encenderlo, sustituye al dibujo del hero. Cuando estén las capturas (revisadas por Argos y Atelier),
+               mejor sacar este bloque del <template> y dejarlo en el HTML, para que el navegador descubra la imagen
+               del LCP sin esperar al JavaScript. -->
+          <div data-slot="captura-hero"></div>
+          <template id="tpl-captura-hero">
+            <figure class="shot shot--real">
+              <div class="shot__frame">
+                <picture>
+                  <source media="(max-width: 599px)" srcset="/img/capturas/c1-mi-jornada-movil.webp" width="960" height="1200">
+                  <img src="/img/capturas/c1-mi-jornada.webp" width="2880" height="1800"
+                       alt="PENDIENTE: texto alternativo T-35a (Mou, revisa Clio)" fetchpriority="high" decoding="async">
+                </picture>
+              </div>
+              <figcaption>Captura real de AsePsico, con pacientes y datos inventados.</figcaption>
+            </figure>
+          </template>
           <div class="hero__device">
             <div class="win win--hero" role="img"
                  aria-label="Diseño / prototipo de AsePsico con datos ficticios: ficha de Paciente Demo con una tarea entre sesiones asignada.">
@@ -619,6 +636,29 @@
       </div>
     </section>
 
+    <!-- Hueco para la sección del fundador con la foto F1 (spec v2 §1.5, textos T-19 a T-23 de Clio y T-22 de Lex).
+         Apagado con FEATURES.fundadorFoto: al encenderlo, sustituye a «Quiénes somos» y queda delante del formulario. -->
+    <div data-slot="fundador"></div>
+    <template id="tpl-fundador">
+      <section class="section section--paper founder" id="quienes-somos" aria-labelledby="fundador-titulo">
+        <div class="container founder__inner">
+          <figure class="founder__media">
+            <img class="founder__photo" src="/img/fundador/cesar-roman-calvo-f1.webp" width="960" height="1200"
+                 alt="César Román Calvo, fundador de AsePsico" loading="lazy" decoding="async">
+          </figure>
+          <div class="founder__text">
+            <h2 id="fundador-titulo" class="display display--md">Quién está detrás</h2>
+            <p class="lead">Soy César Román Calvo, graduado en Psicología y fundador de AsePsico. Llevo unos meses construyéndolo.</p>
+            <p>Empezamos con un piloto para construir AsePsico con los psicólogos que lo usen.</p>
+            <p class="founder__sign"><span class="founder__name">César Román Calvo</span><span class="founder__role">Fundador de AsePsico</span></p>
+            <p class="founder__note">No estoy colegiado ni ejerzo: no tengo consulta.</p>
+            <p class="founder__contact"><a data-contact-link href="mailto:asepsico1@gmail.com">Escríbeme a asepsico1@gmail.com</a></p>
+            <p class="pausa" data-pausa hidden>Del 24 de diciembre al 6 de enero no respondo mensajes; lo que me escribas esos días te lo contesto a partir del 7 de enero.</p>
+          </div>
+        </div>
+      </section>
+    </template>
+
     <section class="section section--soft" id="apuntate" aria-labelledby="apuntate-titulo" data-feature="ownWaitlistForm">
       <div class="container waitlist">
         <div class="waitlist__intro">
@@ -641,6 +681,15 @@
             <p class="espacio__text">¿Pasas consulta por tu cuenta en España? Te dejo tu espacio de AsePsico montado, con pacientes inventados.</p>
             <a class="link-action" href="https://www.instagram.com/asepsico/" target="_blank" rel="noopener noreferrer">Escríbeme ESPACIO por DM<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-external"/></svg><span class="visually-hidden"> (se abre en una pestaña nueva)</span></a>
           </div>
+
+          <!-- Hueco «Te contesto yo» con el avatar de F1 (T-30). Va con FEATURES.fundadorFoto. -->
+          <div data-slot="fundador-avatar"></div>
+          <template id="tpl-fundador-avatar">
+            <div class="reply-by">
+              <img class="reply-by__avatar" src="/img/fundador/cesar-roman-calvo-f1-avatar.webp" width="80" height="80" alt="" loading="lazy" decoding="async">
+              <p class="reply-by__text"><strong>Te contesto yo</strong><span>Hablas directamente con quien lo construye.</span></p>
+            </div>
+          </template>
 
           <p class="small">Los campos marcados con <span aria-hidden="true">*</span><span class="visually-hidden">asterisco</span> son obligatorios.</p>
         </div>

@@ -973,3 +973,35 @@ img { max-width: 100%; height: auto; }
   background: var(--color-surface-muted); border-radius: var(--radius-sm);
   font-size: .875rem; line-height: 1.55; color: var(--color-text-secondary);
 }
+
+/* ------------------------------------------------------------------ */
+/* Huecos preparados (apagados): captura real, fundador y «Te contesto yo» */
+/* ------------------------------------------------------------------ */
+.shot--real .shot__frame { padding: 12px; }
+@media (min-width: 600px) { .shot--real .shot__frame { padding: 20px; } }
+@media (min-width: 1024px) { .shot--real .shot__frame { padding: 28px; } }
+.shot--real img { display: block; width: 100%; height: auto; border-radius: var(--radius-sm); box-shadow: var(--shadow-shot); }
+.shot--real figcaption { margin-top: 12px; font-size: .875rem; color: var(--color-text-secondary); text-align: left; }
+
+.founder__inner { display: grid; gap: 24px; }
+.founder__media { margin: 0; }
+.founder__photo {
+  display: block; width: 100%; max-height: 300px; aspect-ratio: 4 / 3; object-fit: cover; object-position: 50% 20%;
+  border-radius: var(--radius-md);
+}
+.founder__text { max-width: 62ch; }
+.founder__text p { font-size: 1.0625rem; }
+.founder__sign { display: grid; gap: 2px; margin: 1.2em 0 .2em; line-height: 1.35; }
+.founder__name { font-size: 1rem; font-weight: 600; color: var(--color-text-strong); }
+.founder__role { font-size: .9375rem; color: var(--color-text-secondary); }
+.founder__text .founder__note { font-size: .875rem; color: var(--color-text-secondary); }
+.founder__text .founder__contact { font-size: 1rem; }
+@media (min-width: 900px) {
+  .founder__inner { grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 0 calc(100% / 12); align-items: center; }
+  .founder__photo { max-width: 360px; max-height: none; aspect-ratio: 4 / 5; }
+}
+
+.reply-by { display: flex; align-items: center; gap: 12px; margin: 20px 0 0; }
+.reply-by__avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; }
+.reply-by__text { display: grid; margin: 0; font-size: .9375rem; line-height: 1.4; color: var(--color-text-secondary); }
+.reply-by__text strong { color: var(--color-text-strong); font-weight: 600; }

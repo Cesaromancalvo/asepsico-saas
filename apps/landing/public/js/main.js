@@ -39,6 +39,27 @@
     } else if (svSlot) {
       svSlot.remove();
     }
+    // Huecos para la foto del fundador y las capturas reales: solo se insertan con su interruptor.
+    // Las imágenes viven en <template>, así que apagadas no se descargan.
+    fillSlot('fundador', features.fundadorFoto === true, function () {
+      var old = document.getElementById('quienes-somos');
+      if (old) old.remove();
+    });
+    fillSlot('fundador-avatar', features.fundadorFoto === true);
+    fillSlot('captura-hero', features.capturasReales === true, function () {
+      document.querySelectorAll('.hero__device, .hero .proto-label').forEach(function (el) { el.remove(); });
+    });
+  }
+  function fillSlot(name, on, before) {
+    var slot = document.querySelector('[data-slot="' + name + '"]');
+    var tpl = document.getElementById('tpl-' + name);
+    if (!slot) return;
+    if (on && tpl) {
+      if (before) before();
+      slot.replaceWith(tpl.content.cloneNode(true));
+    } else {
+      slot.remove();
+    }
   }
 
   /* 2. Enlaces a la lista de espera y contacto -------------------------- */
