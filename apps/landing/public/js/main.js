@@ -89,8 +89,7 @@
 
   /* 4. Narrativa con scroll ("Seguimiento entre sesiones") --------------- */
   // Solo en escritorio y sin "reducir movimiento". En el resto de casos (y sin JavaScript) queda la
-  // pila estática: texto y pantalla de cada paso, uno detrás de otro (en móvil, con una aparición
-  // suave hecha solo con CSS si el navegador la admite).
+  // pila estática: texto y pantalla de cada paso, uno detrás de otro.
   // Dos capas: (a) IntersectionObserver decide el paso activo; (b) un lector de scroll (rAF, pasivo,
   // solo mientras la sección está en pantalla) escribe tres variables CSS que mueven, con transform
   // y opacity, la anatomía (--open), la barra de progreso (--prog) y un ligero desplazamiento (--drift).
@@ -169,29 +168,7 @@
     apply();
   }
 
-  /* 5. Aparición progresiva de las secciones ------------------------------ */
-  // Sin JavaScript, sin IntersectionObserver o con "reducir movimiento", todo se ve desde el principio.
-  function initReveal() {
-    if (!('IntersectionObserver' in window)) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    var items = Array.prototype.slice.call(document.querySelectorAll('.reveal'));
-    if (!items.length) return;
-    document.documentElement.classList.add('js-reveal');
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) {
-        if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); }
-      });
-    }, { rootMargin: '0px 0px -8% 0px', threshold: 0 });
-    items.forEach(function (el) { io.observe(el); });
-    // Red de seguridad: lo que ya está por encima de la pantalla (p. ej. al entrar por un ancla) se muestra.
-    window.addEventListener('load', function () {
-      items.forEach(function (el) {
-        if (el.getBoundingClientRect().bottom < 0) el.classList.add('is-in');
-      });
-    });
-  }
-
-  /* 6. Lo que te cuesta hoy (solo si está encendida) ---------------------- */
+  /* 5. Lo que te cuesta hoy (solo si está encendida) ---------------------- */
   // Sin ahorro de AsePsico. Suma las horas a la semana que escribe la
   // persona, las pasa al mes y, si escribe el valor de su hora, a euros. Todo ocurre en el navegador:
   // no se envía, no se guarda y no va a ninguna analítica. Las tareas viven en SAVINGS.TASKS (config.js).
@@ -388,7 +365,7 @@
     inputs.forEach(function (input) { input.addEventListener('input', update); });
   }
 
-  /* 7. Formulario propio de la lista de espera ------------------------------- */
+  /* 6. Formulario propio de la lista de espera ------------------------------- */
   // Contrato: docs/WAITLIST_API.md. Todo con fetch (CSP: connect-src a la API y form-action 'none'),
   // sin cookies (credentials: 'omit') y sin guardar nada en el navegador. El token se pide AL CARGAR
   // la página: la API está en el plan gratuito de Render y puede tardar más de un minuto en despertar,
@@ -767,7 +744,6 @@
     safe(applyLinks);
     safe(initFaq);
     safe(initStory);
-    safe(initReveal);
     safe(initWaitlist);
   }
 
