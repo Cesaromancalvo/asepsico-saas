@@ -39,6 +39,27 @@
     } else if (svSlot) {
       svSlot.remove();
     }
+    // Huecos para la foto del fundador y las capturas reales: solo se insertan con su interruptor.
+    // Las imágenes viven en <template>, así que apagadas no se descargan.
+    fillSlot('fundador', features.fundadorFoto === true, function () {
+      var old = document.getElementById('quienes-somos');
+      if (old) old.remove();
+    });
+    fillSlot('fundador-avatar', features.fundadorFoto === true);
+    fillSlot('captura-hero', features.capturasReales === true, function () {
+      document.querySelectorAll('.hero__device, .hero .proto-label').forEach(function (el) { el.remove(); });
+    });
+  }
+  function fillSlot(name, on, before) {
+    var slot = document.querySelector('[data-slot="' + name + '"]');
+    var tpl = document.getElementById('tpl-' + name);
+    if (!slot) return;
+    if (on && tpl) {
+      if (before) before();
+      slot.replaceWith(tpl.content.cloneNode(true));
+    } else {
+      slot.remove();
+    }
   }
 
   /* 2. Enlaces a la lista de espera y contacto -------------------------- */
@@ -72,6 +93,36 @@
     }
   }
 
+  /* 2b. Espacio con pacientes inventados (ESPACIO por DM) y pausa de Navidad ---- */
+  // [data-espacio="on"] se ve solo con FEATURES.espacioDM y fuera de la pausa; [data-espacio="off"] es
+  // la versión de la lista de espera (la que se ve sin JavaScript). [data-pausa] solo dentro de la pausa.
+  // Fechas en ESPACIO.TIME_ZONE (Europe/Madrid), como texto AAAA-MM-DD, ambos días incluidos.
+  function todayIn(tz) {
+    try {
+      var parts = {};
+      new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date()).forEach(function (p) { parts[p.type] = p.value; });
+      return parts.year + '-' + parts.month + '-' + parts.day;
+    } catch (e) {
+      var d = new Date();
+      return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+    }
+  }
+  function initEspacio() {
+    var e = cfg.ESPACIO || {};
+    var today = todayIn(e.TIME_ZONE || 'Europe/Madrid');
+    var paused = !!(e.PAUSE_FROM && e.PAUSE_TO && today >= e.PAUSE_FROM && today <= e.PAUSE_TO);
+    var on = features.espacioDM === true && !paused;
+    document.querySelectorAll('[data-espacio]').forEach(function (el) {
+      if ((el.getAttribute('data-espacio') === 'on') === on) el.hidden = false;
+      else el.remove();
+    });
+    document.querySelectorAll('[data-pausa]').forEach(function (el) {
+      if (paused) el.hidden = false;
+      else el.remove();
+    });
+  }
+
   /* 3. Preguntas frecuentes (acordeón) ---------------------------------- */
   function initFaq() {
     document.querySelectorAll('[data-faq] .faq__q').forEach(function (btn) {
@@ -89,8 +140,7 @@
 
   /* 4. Narrativa con scroll ("Seguimiento entre sesiones") --------------- */
   // Solo en escritorio y sin "reducir movimiento". En el resto de casos (y sin JavaScript) queda la
-  // pila estática: texto y pantalla de cada paso, uno detrás de otro (en móvil, con una aparición
-  // suave hecha solo con CSS si el navegador la admite).
+  // pila estática: texto y pantalla de cada paso, uno detrás de otro.
   // Dos capas: (a) IntersectionObserver decide el paso activo; (b) un lector de scroll (rAF, pasivo,
   // solo mientras la sección está en pantalla) escribe tres variables CSS que mueven, con transform
   // y opacity, la anatomía (--open), la barra de progreso (--prog) y un ligero desplazamiento (--drift).
@@ -169,29 +219,7 @@
     apply();
   }
 
-  /* 5. Aparición progresiva de las secciones ------------------------------ */
-  // Sin JavaScript, sin IntersectionObserver o con "reducir movimiento", todo se ve desde el principio.
-  function initReveal() {
-    if (!('IntersectionObserver' in window)) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    var items = Array.prototype.slice.call(document.querySelectorAll('.reveal'));
-    if (!items.length) return;
-    document.documentElement.classList.add('js-reveal');
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) {
-        if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); }
-      });
-    }, { rootMargin: '0px 0px -8% 0px', threshold: 0 });
-    items.forEach(function (el) { io.observe(el); });
-    // Red de seguridad: lo que ya está por encima de la pantalla (p. ej. al entrar por un ancla) se muestra.
-    window.addEventListener('load', function () {
-      items.forEach(function (el) {
-        if (el.getBoundingClientRect().bottom < 0) el.classList.add('is-in');
-      });
-    });
-  }
-
-  /* 6. Lo que te cuesta hoy (solo si está encendida) ---------------------- */
+  /* 5. Lo que te cuesta hoy (solo si está encendida) ---------------------- */
   // Sin ahorro de AsePsico. Suma las horas a la semana que escribe la
   // persona, las pasa al mes y, si escribe el valor de su hora, a euros. Todo ocurre en el navegador:
   // no se envía, no se guarda y no va a ninguna analítica. Las tareas viven en SAVINGS.TASKS (config.js).
@@ -388,75 +416,7 @@
     inputs.forEach(function (input) { input.addEventListener('input', update); });
   }
 
-  /* 7. Aviso de la lista de espera ------------------------------------------ */
-  // Sale una vez por visita, solo al pasar el 50 % del scroll (sin temporizador: nunca tapa el
-  // contenido al entrar, criterio de intersticial intrusivo de Google). No es modal: no roba el foco
-  // ni bloquea la página; en móvil es una barra pequeña abajo. Se cierra con la X, "Ahora no" o Esc.
-  // Sin cookies ni almacenamiento: si se recarga la página, puede volver a salir.
-  function initLeadPopup() {
-    var root = document.querySelector('[data-lead]');
-    if (!root) return;
-    var title = (cfg.POPUP_TITLE || '').trim();
-    if (features.leadPopup !== true || !title) { root.remove(); return; }
-    root.querySelector('[data-lead-title]').textContent = title;
-    var card = root.querySelector('[data-lead-card]');
-    var shown = false;
-
-    function onKey(e) {
-      if (e.key === 'Escape' && card.contains(document.activeElement)) { e.preventDefault(); close(true); }
-    }
-    function open() {
-      if (shown) return;
-      shown = true;
-      window.removeEventListener('scroll', onScroll);
-      root.hidden = false;
-      document.body.classList.add('has-leadbar');
-      document.addEventListener('keydown', onKey);
-    }
-    function close(fromKeyboard) {
-      if (root.hidden) return;
-      var hadFocus = card.contains(document.activeElement);
-      root.hidden = true;
-      document.body.classList.remove('has-leadbar');
-      document.removeEventListener('keydown', onKey);
-      // Si el foco estaba en el aviso, se lleva al contenido principal para no perderlo.
-      if (hadFocus || fromKeyboard) {
-        var main = document.getElementById('contenido');
-        if (main) { main.setAttribute('tabindex', '-1'); main.focus({ preventScroll: true }); }
-      }
-    }
-    function onScroll() {
-      var max = document.documentElement.scrollHeight - window.innerHeight;
-      if (max > 0 && window.scrollY / max >= 0.5) open();
-    }
-
-    root.querySelectorAll('[data-lead-close]').forEach(function (b) { b.addEventListener('click', function () { close(false); }); });
-    // Al pulsar "Apuntarme" se va al formulario (sección #apuntate o Google Form) y el aviso se cierra.
-    var cta = root.querySelector('[data-lead-cta]');
-    if (cta) cta.addEventListener('click', function () { setTimeout(function () { close(false); }, 0); });
-    // Si la persona ya ha ido al formulario desde otro botón, no se le vuelve a ofrecer.
-    document.querySelectorAll('a[data-cta]').forEach(function (a) {
-      if (a !== cta) a.addEventListener('click', function () { shown = true; window.removeEventListener('scroll', onScroll); });
-    });
-
-    // Mientras la calculadora está en pantalla, el aviso se aparta (sin cerrarse) para no tapar las
-    // cifras ni la salvedad de los euros. Al salir de ella, vuelve si no se había cerrado.
-    // Lo mismo con el formulario de la lista de espera: no tiene sentido ofrecerlo encima de él.
-    var away = ['estimacion', 'apuntate'].map(function (id) { return document.getElementById(id); })
-      .filter(Boolean);
-    if (away.length && 'IntersectionObserver' in window) {
-      var inView = {};
-      var obs = new IntersectionObserver(function (entries) {
-        entries.forEach(function (e) { inView[e.target.id] = e.isIntersecting; });
-        root.classList.toggle('is-away', Object.keys(inView).some(function (k) { return inView[k]; }));
-      }, { threshold: 0 });
-      away.forEach(function (el) { obs.observe(el); });
-    }
-
-    window.addEventListener('scroll', onScroll, { passive: true });
-  }
-
-  /* 8. Formulario propio de la lista de espera ------------------------------- */
+  /* 6. Formulario propio de la lista de espera ------------------------------- */
   // Contrato: docs/WAITLIST_API.md. Todo con fetch (CSP: connect-src a la API y form-action 'none'),
   // sin cookies (credentials: 'omit') y sin guardar nada en el navegador. El token se pide AL CARGAR
   // la página: la API está en el plan gratuito de Render y puede tardar más de un minuto en despertar,
@@ -833,10 +793,9 @@
   function init() {
     safe(applyFeatures);
     safe(applyLinks);
+    safe(initEspacio);
     safe(initFaq);
     safe(initStory);
-    safe(initReveal);
-    safe(initLeadPopup);
     safe(initWaitlist);
   }
 
