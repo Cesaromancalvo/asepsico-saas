@@ -27,7 +27,7 @@ const ENV_KEYS = ['DATABASE_URL', 'PLATFORM_ADMIN_EMAILS', 'DEMO_ENVIRONMENT', '
 
 describeDb('Activación del E1 (PostgreSQL real)', () => {
   const run = `activ-${Date.now()}`;
-  const ADMIN_EMAIL = `${run}-admin@example.com`;
+  const ADMIN_EMAIL = `${run}-plataforma@example.com`;
   const saved: Record<string, string | undefined> = {};
   let prisma: PrismaClient;
   let app: INestApplication;
