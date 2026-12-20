@@ -18,7 +18,9 @@ import { ACCEPTED_WAITLIST_PRIVACY_POLICY_VERSIONS, CURRENT_WAITLIST_PRIVACY_POL
 /**
  * Política lista-espera-v7 (decisión del Jefe del 09/11/2026: el teléfono vuelve a ser obligatorio;
  * texto legal de Lex Psi en redacción). Datos 100 % ficticios.
- *  - v7 (vigente): teléfono obligatorio (E.164, cifrado), SIN campo de preferencia (si llega → 400
+ * Desde la v8 (20/12/2026) la v7 solo se acepta en su transición: aquí se prueba DENTRO de ella
+ * (fecha congelada el 23/12/2026 y WAITLIST_V7_ACCEPTED_UNTIL puesta). Fuera: waitlist-v8.security-spec.
+ *  - v7 (en transición): teléfono obligatorio (E.164, cifrado), SIN campo de preferencia (si llega → 400
  *    WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED) y se guarda PHONE_AND_EMAIL.
  *  - v5 y v6 retiradas desde el 16/11/2026 (sin transición; sus variables se ignoran): ver
  *    waitlist-retired-v5-v6.security-spec.
@@ -31,6 +33,14 @@ const URL = '/api/v1/public/waitlist';
 const EMAIL = 'v7.ficticia@example.com';
 const PHONE = '612 000 888';
 const PHONE_E164 = '+34612000888';
+
+const TRANSITION_VAR = 'WAITLIST_V7_ACCEPTED_UNTIL';
+const previousTransition = process.env[TRANSITION_VAR];
+/** Solo Date queda falso (timers, nextTick, etc. reales): supertest y Nest funcionan igual. */
+const freezeDate = (iso: string) => jest.useFakeTimers({
+  now: new Date(iso),
+  doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+});
 
 const v7Body = (overrides: Record<string, unknown> = {}) => ({
   name: 'Profesional Ficticia V7',
@@ -88,6 +98,8 @@ describe('Alta v7: teléfono obligatorio y sin preferencia (POST /public/waitlis
   let logger: CapturingLogger;
 
   beforeEach(async () => {
+    freezeDate('2026-12-23T10:00:00+01:00');
+    process.env[TRANSITION_VAR] = '2026-12-29T23:59:59+01:00';
     prisma = mockPrisma();
     logger = new CapturingLogger();
     app = await buildApp(prisma, logger);
@@ -98,11 +110,14 @@ describe('Alta v7: teléfono obligatorio y sin preferencia (POST /public/waitlis
     expect(logs).not.toMatch(/EMAIL_ONLY|PHONE_AND_EMAIL/);
     expect(logs).not.toContain(EMAIL);
     await app.close();
+    jest.useRealTimers();
+    if (previousTransition === undefined) delete process.env[TRANSITION_VAR];
+    else process.env[TRANSITION_VAR] = previousTransition;
   });
 
-  it('la vigente es la v7 y es la única que pasa el filtro como aceptada', () => {
-    expect(CURRENT_WAITLIST_PRIVACY_POLICY_VERSION).toBe('lista-espera-v7');
-    expect([...ACCEPTED_WAITLIST_PRIVACY_POLICY_VERSIONS]).toEqual(['lista-espera-v7']);
+  it('la vigente es la v8 y la v7 pasa el filtro como aceptada (transición)', () => {
+    expect(CURRENT_WAITLIST_PRIVACY_POLICY_VERSION).toBe('lista-espera-v8');
+    expect([...ACCEPTED_WAITLIST_PRIVACY_POLICY_VERSIONS]).toEqual(['lista-espera-v7', 'lista-espera-v8']);
   });
 
   it('v7 con teléfono → 202, cifrado en E.164, se guarda lista-espera-v7 y PHONE_AND_EMAIL', async () => {

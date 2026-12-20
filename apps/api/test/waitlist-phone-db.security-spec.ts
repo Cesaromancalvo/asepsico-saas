@@ -58,10 +58,10 @@ describeDb('Teléfono de la lista de espera (PostgreSQL real)', () => {
   const asUser = (t: string) => ({ Authorization: `Bearer ${t}`, Cookie: 'csrf_token=csrf-ficticio', 'x-csrf-token': 'csrf-ficticio' });
   const http = () => request(app.getHttpServer());
   const rowOf = (id: string) => prisma.waitlistEntry.findUniqueOrThrow({ where: { id } });
-  /** Alta pública con teléfono (hoy con la v7 vigente; el nombre viene de cuando era la v5). */
+  /** Alta pública con teléfono (hoy con la v8 vigente; el nombre viene de cuando era la v5). */
   const v5 = (email: string, phone: string) => new WaitlistService(prisma as any).submit({
     name: 'Persona Ficticia Telefono', email, phone, situation: 'PRACTICE', privacyAccepted: true,
-    privacyPolicyVersion: 'lista-espera-v7', formToken: issueFormToken(Date.now() - 10_000),
+    privacyPolicyVersion: 'lista-espera-v8', formToken: issueFormToken(Date.now() - 10_000),
   } as any);
 
   /** App completa. El test de CSRF levanta la suya: el límite de 5/min por ruta e IP vive en memoria de cada app. */

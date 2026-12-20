@@ -27,7 +27,7 @@ const EMAIL = 'apuntada.ficticia@example.test';
 const TOOLS = 'Herramientas ficticias secretas';
 const entry = () => ({
   name: NAME, email: EMAIL, phone: '+34 600 000 003', situation: 'SELF_EMPLOYED', tools: TOOLS, source: 'INSTAGRAM', privacyAccepted: true,
-  privacyPolicyVersion: 'lista-espera-v7', formToken: issueFormToken(Date.now() - 10_000),
+  privacyPolicyVersion: 'lista-espera-v8', formToken: issueFormToken(Date.now() - 10_000),
 }) as any;
 
 function setup(env: NodeJS.ProcessEnv, sendImpl: () => Promise<void> = async () => undefined) {
@@ -175,8 +175,11 @@ describe('Aviso de altas de la lista de espera', () => {
     await jest.advanceTimersByTimeAsync(0);
     expect(send).toHaveBeenCalledTimes(1);
     const [message] = send.mock.calls[0] as any[];
-    expect(message).toMatchObject({ to: JEFE, from: 'AsePsico <avisos@example.test>', subject: 'Nuevo apunte en la lista de espera' });
+    // v8 + SELF_EMPLOYED = solicitud de espacio: el asunto y el cuerpo dicen la ruta, sin la situación.
+    expect(message).toMatchObject({ to: JEFE, from: 'AsePsico <avisos@example.test>', subject: 'Nueva solicitud de espacio de prueba' });
     expect(message.text).toContain('Hay 1 alta nueva');
+    expect(message.text).toContain('Solicitud de espacio de prueba (pasa consulta): 1 solicitud.');
+    expect(message.text).toContain('Lista de espera (todavía no ejerce o no en España, o formulario anterior): 0 altas.');
     expect(message.text).toContain('Total activas: 7');
     expect(message.text).toContain('waitlist:export');
     expect(message.subject.length).toBeGreaterThanOrEqual(10);

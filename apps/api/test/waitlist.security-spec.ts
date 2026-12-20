@@ -44,7 +44,7 @@ const validBody = (overrides: Record<string, unknown> = {}) => ({
   source: 'COLLEAGUE',
   phone: PHONE,
   privacyAccepted: true,
-  privacyPolicyVersion: 'lista-espera-v7',
+  privacyPolicyVersion: 'lista-espera-v8',
   commercialConsentRequested: false,
   formToken: issueFormToken(Date.now() - 10_000),
   ...overrides,
@@ -135,7 +135,7 @@ describe('Lista de espera: alta, validación y anti-abuso', () => {
       expect(data[field]).not.toContain(plain);
       expect(decryptField(data[field])).toBe(plain);
     }
-    expect(data.privacyPolicyVersion).toBe('lista-espera-v7');
+    expect(data.privacyPolicyVersion).toBe('lista-espera-v8');
     expect(data.privacyAcceptedAt).toBeInstanceOf(Date);
     expect(data.commercialConsentRequested).toBe(false);
     expect(data.commercialConsentRequestedAt).toBeNull();
@@ -194,22 +194,24 @@ describe('Lista de espera: alta, validación y anti-abuso', () => {
     ['sin aceptar la política (false)', { privacyAccepted: false }],
     ['sin el campo de aceptación', { privacyAccepted: undefined }],
     ['aceptación como texto', { privacyAccepted: 'true' }],
-    ['versión de política inexistente (v8; la vigente es la v7)', { privacyPolicyVersion: 'lista-espera-v8' }],
+    ['versión de política inexistente (v9; la vigente es la v8)', { privacyPolicyVersion: 'lista-espera-v9' }],
+    ['v7 sin transición configurada (retirada por defecto)', { privacyPolicyVersion: 'lista-espera-v7' }],
+    ['versión v8 con mayúsculas', { privacyPolicyVersion: 'LISTA-ESPERA-V8' }],
     ['v5 sin transición configurada (retirada por defecto)', { privacyPolicyVersion: 'lista-espera-v5' }],
     ['v6 retirada', { privacyPolicyVersion: 'lista-espera-v6', contactPreference: 'PHONE_AND_EMAIL' }],
     ['versión v7 con mayúsculas', { privacyPolicyVersion: 'LISTA-ESPERA-V7' }],
     ['versión v6 con mayúsculas', { privacyPolicyVersion: 'LISTA-ESPERA-V6' }],
     ['versión inventada', { privacyPolicyVersion: 'lista-espera-v99' }],
     ['versión v5 con mayúsculas', { privacyPolicyVersion: 'LISTA-ESPERA-V5' }],
-    ['versión con espacios', { privacyPolicyVersion: ' lista-espera-v7' }],
+    ['versión con espacios', { privacyPolicyVersion: ' lista-espera-v8' }],
     ['sin versión de política', { privacyPolicyVersion: undefined }],
   ])('400 si no se acepta la política vigente: %s', async (_label, overrides) => {
     await post(app, validBody(overrides)).expect(400);
     expect(prisma.waitlistEntry.create).not.toHaveBeenCalled();
   });
 
-  it('pasa el filtro como aceptada solo la v7; v1–v6 están retiradas', () => {
-    expect([...ACCEPTED_WAITLIST_PRIVACY_POLICY_VERSIONS]).toEqual(['lista-espera-v7']);
+  it('pasan el filtro como aceptadas la v8 (vigente) y la v7 (transición); v1–v6 están retiradas', () => {
+    expect([...ACCEPTED_WAITLIST_PRIVACY_POLICY_VERSIONS]).toEqual(['lista-espera-v7', 'lista-espera-v8']);
     expect([...RETIRED_WAITLIST_PRIVACY_POLICY_VERSIONS]).toEqual(['lista-espera-v1', 'lista-espera-v2', 'lista-espera-v3', 'lista-espera-v4', 'lista-espera-v5', 'lista-espera-v6']);
   });
 
@@ -222,10 +224,10 @@ describe('Lista de espera: alta, validación y anti-abuso', () => {
     expect(prisma.waitlistEntry.create).not.toHaveBeenCalled();
   });
 
-  it('v7 con teléfono → 202 y se guarda lista-espera-v7', async () => {
+  it('v7 con teléfono → 202 y se guarda lista-espera-v8', async () => {
     await post(app, validBody({ phone: '+34 612 000 555' })).expect(202);
     expect(prisma.waitlistEntry.create).toHaveBeenCalledTimes(1);
-    expect(prisma.waitlistEntry.create.mock.calls[0][0].data.privacyPolicyVersion).toBe('lista-espera-v7');
+    expect(prisma.waitlistEntry.create.mock.calls[0][0].data.privacyPolicyVersion).toBe('lista-espera-v8');
   });
 
   it.each(['lista-espera-v1', 'lista-espera-v2', 'lista-espera-v3', 'lista-espera-v4', 'lista-espera-v5', 'lista-espera-v6'])('versión retirada %s → 400 WAITLIST_POLICY_VERSION_RETIRED, sin create y sin datos en la respuesta', async (version) => {
@@ -253,7 +255,7 @@ describe('Lista de espera: alta, validación y anti-abuso', () => {
     const { commercialConsentRequested: _omit, ...body } = validBody();
     await post(app, body).expect(202);
     const { data } = prisma.waitlistEntry.create.mock.calls[0][0];
-    expect(data.privacyPolicyVersion).toBe('lista-espera-v7');
+    expect(data.privacyPolicyVersion).toBe('lista-espera-v8');
     expect(data.commercialConsentRequested).toBe(false);
     expect(data.commercialConsentRequestedAt).toBeNull();
   });

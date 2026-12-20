@@ -23,7 +23,8 @@ import * as waitlistConfig from '../src/waitlist/waitlist.config';
 
 /**
  * Retirada de las políticas lista-espera-v5 (transición hasta el 12/11/2026) y lista-espera-v6
- * (transición hasta el 15/11/2026). Desde el 16/11/2026 solo se acepta la v7. Datos 100 % ficticios.
+ * (transición hasta el 15/11/2026). Desde el 16/11/2026 no se aceptan; desde el 20/12/2026 la vigente es
+ * la v8 (la v7 solo en su transición, ver waitlist-v8.security-spec). Datos 100 % ficticios.
  *  - Un alta v5 o v6, con cualquier forma (con o sin teléfono, con o sin preferencia), → 400
  *    WAITLIST_POLICY_VERSION_RETIRED, sin create.
  *  - WAITLIST_V5_ACCEPTED_UNTIL / WAITLIST_V6_ACCEPTED_UNTIL se IGNORAN: con cualquier valor (futura,
@@ -47,7 +48,7 @@ const v7Body = (overrides: Record<string, unknown> = {}) => ({
   situation: 'SELF_EMPLOYED',
   phone: PHONE,
   privacyAccepted: true,
-  privacyPolicyVersion: 'lista-espera-v7',
+  privacyPolicyVersion: 'lista-espera-v8',
   formToken: issueFormToken(Date.now() - 10_000),
   ...overrides,
 });
@@ -134,18 +135,18 @@ const freezeDate = (iso: string) => jest.useFakeTimers({
 });
 
 describe('v5 y v6 retiradas: listas de versiones', () => {
-  it('la vigente es la v7, la única que se acepta; v1–v6 retiradas', () => {
-    expect(CURRENT_WAITLIST_PRIVACY_POLICY_VERSION).toBe('lista-espera-v7');
-    expect([...ACCEPTED_WAITLIST_PRIVACY_POLICY_VERSIONS]).toEqual(['lista-espera-v7']);
+  it('la vigente es la v8 (la v7 solo en transición); v1–v6 retiradas', () => {
+    expect(CURRENT_WAITLIST_PRIVACY_POLICY_VERSION).toBe('lista-espera-v8');
+    expect([...ACCEPTED_WAITLIST_PRIVACY_POLICY_VERSIONS]).toEqual(['lista-espera-v7', 'lista-espera-v8']);
     expect([...RETIRED_WAITLIST_PRIVACY_POLICY_VERSIONS]).toEqual([
       'lista-espera-v1', 'lista-espera-v2', 'lista-espera-v3', 'lista-espera-v4', 'lista-espera-v5', 'lista-espera-v6',
     ]);
   });
 
-  it('no queda ningún mecanismo de transición exportado (ni la tabla ni las lecturas de las variables)', () => {
-    for (const name of ['WAITLIST_POLICY_TRANSITIONS', 'waitlistTransitionUntil', 'waitlistV5AcceptedUntil', 'waitlistV6AcceptedUntil', 'isTransitionalWaitlistPolicyVersion']) {
-      expect(waitlistConfig).not.toHaveProperty(name);
-    }
+  it('la única transición abierta es la de la v7 (la v5 y la v6 no tienen ni tabla ni lectura de su variable)', () => {
+    expect(Object.keys(waitlistConfig.WAITLIST_POLICY_TRANSITIONS)).toEqual(['lista-espera-v7']);
+    for (const name of ['waitlistV5AcceptedUntil', 'waitlistV6AcceptedUntil']) expect(waitlistConfig).not.toHaveProperty(name);
+    for (const v of ['lista-espera-v5', 'lista-espera-v6']) expect(waitlistConfig.isTransitionalWaitlistPolicyVersion(v)).toBe(false);
   });
 });
 
@@ -180,7 +181,7 @@ describe('Alta v5/v6 retirada por HTTP (POST /public/waitlist)', () => {
     expect(prisma.waitlistEntry.create).not.toHaveBeenCalled();
   });
 
-  it.each(LEFTOVER_VALUES)('con las dos variables retiradas puestas (%s): la v5 y la v6 siguen retiradas y la v7 funciona', async (_label, value) => {
+  it.each(LEFTOVER_VALUES)('con las dos variables retiradas puestas (%s): la v5 y la v6 siguen retiradas y la v8 funciona', async (_label, value) => {
     setEnv('WAITLIST_V5_ACCEPTED_UNTIL', value);
     setEnv('WAITLIST_V6_ACCEPTED_UNTIL', value);
     for (const [, overrides] of RETIRED_SHAPES) {
@@ -189,7 +190,7 @@ describe('Alta v5/v6 retirada por HTTP (POST /public/waitlist)', () => {
     expect(prisma.waitlistEntry.create).not.toHaveBeenCalled();
     await post(app, v7Body()).expect(202);
     expect(prisma.waitlistEntry.create).toHaveBeenCalledTimes(1);
-    expect(prisma.waitlistEntry.create.mock.calls[0][0].data.privacyPolicyVersion).toBe('lista-espera-v7');
+    expect(prisma.waitlistEntry.create.mock.calls[0][0].data.privacyPolicyVersion).toBe('lista-espera-v8');
   });
 
   it('dentro de la antigua ventana de la v6 (10/11/2026, con su variable): la v6 ya está retirada', async () => {
@@ -237,12 +238,13 @@ describe('Configuración: las variables de la v5 y la v6 se ignoran y nunca impi
     expect(JSON.stringify(both)).not.toMatch(/valor-secreto-ficticio|2026-11-15/);
   });
 
-  it('isWaitlistPolicyVersionAccepted: solo la v7, sin depender del reloj ni del entorno', () => {
+  it('isWaitlistPolicyVersionAccepted: la v8; la v5 y la v6 nunca, aunque sus variables digan otra cosa', () => {
     process.env.WAITLIST_V6_ACCEPTED_UNTIL = new Date(Date.now() + 3 * DAY).toISOString();
     process.env.WAITLIST_V5_ACCEPTED_UNTIL = new Date(Date.now() + 3 * DAY).toISOString();
     try {
-      expect(isWaitlistPolicyVersionAccepted('lista-espera-v7')).toBe(true);
-      for (const v of ['lista-espera-v1', 'lista-espera-v4', 'lista-espera-v5', 'lista-espera-v6', 'lista-espera-v8', 'LISTA-ESPERA-V7', ' lista-espera-v7', 'constructor', '__proto__', 'toString']) {
+      expect(isWaitlistPolicyVersionAccepted('lista-espera-v8')).toBe(true);
+      // Sin WAITLIST_V7_ACCEPTED_UNTIL la v7 tampoco se acepta.
+      for (const v of ['lista-espera-v1', 'lista-espera-v4', 'lista-espera-v5', 'lista-espera-v6', 'lista-espera-v7', 'lista-espera-v9', 'LISTA-ESPERA-V8', ' lista-espera-v8', 'constructor', '__proto__', 'toString']) {
         expect(isWaitlistPolicyVersionAccepted(v)).toBe(false);
       }
     } finally {
