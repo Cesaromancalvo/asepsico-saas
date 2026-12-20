@@ -3,7 +3,9 @@ import type {
   ClearSampleDataResultContract,
   SampleDataErrorCode,
   SampleDataStatusContract,
+  SampleFirstStepsContract,
   SamplePortalAccessContract,
+  SampleRedateResultContract,
   StaffRole,
 } from '@asepsico/contracts';
 import { api, ApiError, SESSION_EXPIRED } from './api';
@@ -77,6 +79,80 @@ export async function loadSampleDataStatus(role: StaffRole | null | undefined): 
 /** Genera una contraseña temporal NUEVA (la anterior deja de valer) y la devuelve una sola vez. */
 export function requestSamplePortalAccess(): Promise<SamplePortalAccessContract> {
   return api<SamplePortalAccessContract>('/sample-data/portal-access', { method: 'POST' });
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * «Tres cosas para probar» en Mi jornada (E1, arreglo 2; revisión Argos 20/12).
+ *
+ * Lo decide el servidor (GET /sample-data/first-steps): con visible=true se pinta la tarjeta y se
+ * oculta «Primeros pasos». La web solo pregunta si el rol es OWNER y el entorno es de prueba, para
+ * no insinuar nada a otros roles. Antes de cargar la agenda se pide POST /sample-data/redate (con
+ * CSRF, lo pone api()): el servidor decide si mueve las citas de ejemplo al día de entrada.
+ * ---------------------------------------------------------------------------------------------- */
+
+export type FirstStepKey = 'agenda' | 'taskReview' | 'portal';
+
+/** Lo que la tarjeta necesita: null = no se pinta (y «Primeros pasos» sigue como siempre). */
+export type FirstStepsState = { steps: NonNullable<SampleFirstStepsContract['steps']>; portalUrl: string | null } | null;
+
+export function fetchSampleFirstSteps(): Promise<SampleFirstStepsContract> {
+  return api<SampleFirstStepsContract>('/sample-data/first-steps');
+}
+
+export function redateSampleData(): Promise<SampleRedateResultContract> {
+  return api<SampleRedateResultContract>('/sample-data/redate', { method: 'POST' });
+}
+
+/**
+ * URL del QR: SOLO la URL fija de entrada al portal, y solo si es http(s) sin usuario, contraseña,
+ * parámetros ni fragmento. Cualquier otra cosa → null (no se pinta el QR, queda el enlace).
+ */
+export function safePortalQrUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    if (url.username || url.password || url.search || url.hash) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** Convierte la respuesta en lo que pinta la tarjeta (null si el servidor dice que no). */
+export function toFirstStepsState(value: SampleFirstStepsContract | null | undefined): FirstStepsState {
+  if (!value?.visible || !value.steps) return null;
+  return {
+    steps: { agenda: !!value.steps.agenda, taskReview: !!value.steps.taskReview, portal: !!value.steps.portal },
+    portalUrl: safePortalQrUrl(value.portalUrl),
+  };
+}
+
+/** Lee el estado de la tarjeta. Cualquier fallo (403, 404 fuera del E1, red) → sin tarjeta. */
+export async function loadFirstSteps(role: StaffRole | null | undefined): Promise<FirstStepsState> {
+  if (!canManageSampleData(role)) return null;
+  try {
+    return toFirstStepsState(await fetchSampleFirstSteps());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Al abrir Mi jornada, antes de cargar la agenda. Solo OWNER. Un fallo no impide ver la jornada:
+ * las citas se quedan como estaban y se vuelve a intentar la próxima vez.
+ */
+export async function redateSampleDataBeforeAgenda(role: StaffRole | null | undefined): Promise<SampleRedateResultContract | null> {
+  if (!canManageSampleData(role)) return null;
+  try {
+    return await redateSampleData();
+  } catch {
+    return null;
+  }
+}
+
+export function firstStepsDone(state: NonNullable<FirstStepsState>): number {
+  return Number(state.steps.agenda) + Number(state.steps.taskReview) + Number(state.steps.portal);
 }
 
 export function clearSampleData(): Promise<ClearSampleDataResultContract> {
