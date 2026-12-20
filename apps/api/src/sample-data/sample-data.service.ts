@@ -27,7 +27,7 @@ export interface ClearSampleDataResultContract { clearedAt: string; deleted: { p
  * Argos M1: estas rutas solo existen en el entorno del piloto demo (DEMO_ENVIRONMENT=true EXACTO,
  * igual que la carga). En cualquier otro entorno, 404 sin tocar la BD.
  */
-function assertDemoEnvironment(env: NodeJS.ProcessEnv = process.env) {
+export function assertDemoEnvironment(env: NodeJS.ProcessEnv = process.env) {
   if (env.DEMO_ENVIRONMENT !== 'true') throw new NotFoundException();
 }
 
