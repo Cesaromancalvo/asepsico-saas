@@ -1016,3 +1016,12 @@ img { max-width: 100%; height: auto; }
 .reply-by__avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; }
 .reply-by__text { display: grid; margin: 0; font-size: .9375rem; line-height: 1.4; color: var(--color-text-secondary); }
 .reply-by__text strong { color: var(--color-text-strong); font-weight: 600; }
+
+/* Oferta «Pide tu espacio de prueba» (lista-espera-v8) */
+@media (min-width: 480px) { .wl-choices__grid--wide { grid-template-columns: minmax(0, 1fr); } }
+.wl-terms { margin: -8px 0 0; padding-left: 32px; font-size: .875rem; line-height: 1.55; color: var(--ink-soft); }
+/* Aviso de Navidad encima del botón (Lex N-b): visible, no en gris. */
+.pausa[data-navidad] { border-left-color: var(--violet); background: var(--tint); color: var(--ink); font-weight: 500; }
+.hero .pausa[data-navidad] { margin: 0 0 16px; max-width: 34em; }
+.wl-submit-wrap .pausa, .waitlist__form .pausa[data-navidad] { margin: 0; }
+.cta-final .pausa--light { max-width: 34em; margin: 0 auto 20px; text-align: left; background: rgba(255, 255, 255, .12); border-left-color: #fff; color: #fff; }

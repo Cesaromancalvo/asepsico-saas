@@ -121,6 +121,15 @@
       if (paused) el.hidden = false;
       else el.remove();
     });
+    // Aviso de Navidad de la oferta «Pide tu espacio de prueba» (Lex, oferta-espacio §3): del
+    // AVISO_FROM (23/12) al PAUSE_TO, encima de los botones y en la pantalla de gracias.
+    // [data-navidad="on"] solo en ese periodo; [data-navidad="off"] fuera de él.
+    var avisoFrom = e.AVISO_FROM || e.PAUSE_FROM;
+    var aviso = !!(avisoFrom && e.PAUSE_TO && today >= avisoFrom && today <= e.PAUSE_TO);
+    document.querySelectorAll('[data-navidad]').forEach(function (el) {
+      if ((el.getAttribute('data-navidad') === 'on') === aviso) el.hidden = false;
+      else el.remove();
+    });
   }
 
   /* 3. Preguntas frecuentes (acordeón) ---------------------------------- */
@@ -642,12 +651,13 @@
         (mail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(mail)) ? 'Escribe un email válido, por ejemplo nombre@dominio.es.' : '';
       setError(inEmail, 'wl-email-err', mailMsg); if (mailMsg) bad.push(inEmail);
 
-      // lista-espera-v7: el teléfono es obligatorio y no hay preferencia de contacto (la API devolvería 400).
+      // lista-espera-v8: el teléfono es opcional (si se escribe, tiene que ser válido) y no hay
+      // preferencia de contacto (la API devolvería 400).
       var phone = inPhone ? inPhone.value.trim() : '';
-      var phoneKind = !phone ? 'required' : phoneValid(phone) ? '' : 'invalid';
+      var phoneKind = !phone ? '' : phoneValid(phone) ? '' : 'invalid';
       phoneError(phoneKind); if (phoneKind) bad.push(inPhone);
 
-      var sitMsg = sit ? '' : 'Elige tu situación.';
+      var sitMsg = sit ? '' : 'Dinos si pasas consulta en España.';
       setError(situationGroup, 'wl-situation-err', sitMsg); if (sitMsg) bad.push(radios[0]);
 
       var count = null;
@@ -661,7 +671,7 @@
       var toolMsg = toolOther.length > TOOL_OTHER_MAX ? 'Puedes escribir como máximo ' + TOOL_OTHER_MAX + ' caracteres.' : '';
       if (inToolOther) { setError(inToolOther, 'wl-tool-other-err', toolMsg); if (toolMsg) bad.push(inToolOther); }
 
-      var privMsg = inPrivacy.checked ? '' : 'Para apuntarte, marca la casilla de privacidad: es obligatoria.';
+      var privMsg = inPrivacy.checked ? '' : 'Para enviar tu solicitud, marca la casilla de privacidad: es obligatoria.';
       setError(inPrivacy, 'wl-privacy-err', privMsg); if (privMsg) bad.push(inPrivacy);
 
       if (bad.length) { revealFolded(bad[0]); bad[0].focus(); return null; }
@@ -676,7 +686,7 @@
       };
       // La API guarda "tools" como texto (cifrado, máx. 500): se manda la opción elegida y, con "Otra",
       // lo que se escriba ("Otra: …"). Sin opción elegida, no se manda.
-      payload.phone = phone;
+      if (phone) payload.phone = phone;
       if (tool) payload.tools = toolOther ? TOOL_OTHER + ': ' + toolOther : tool;
       if (count !== null && !countMsg) payload.professionalsCount = count;
       if (inSource && inSource.value) payload.source = inSource.value;
@@ -691,7 +701,7 @@
       busy = on;
       form.setAttribute('aria-busy', on ? 'true' : 'false');
       submit.setAttribute('aria-disabled', on ? 'true' : 'false');
-      submit.textContent = on ? 'Enviando…' : 'Apuntarme a la lista de espera';
+      submit.textContent = on ? 'Enviando…' : 'Pedir mi espacio';
     }
     function showDone() {
       form.reset();

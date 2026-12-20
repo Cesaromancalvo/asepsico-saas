@@ -16,14 +16,14 @@
  *     de máx. 100 caracteres, y sin campos commercialConsent*; las preguntas opcionales van plegadas en un
  *     <details> sin nada obligatorio dentro y se despliegan si una de ellas tiene un error;
  *  9. versión de la política: config.js = página = contrato, aceptada por la API, y archivadas con noindex;
- * 11. teléfono (lista-espera-v7): siempre obligatorio, misma regla que la API, se envía tal como se escribe,
+ * 11. teléfono (lista-espera-v8): opcional (vacío no se envía), misma regla que la API si se escribe, tal como se escribe,
  *     un mensaje distinto para cada code de la API (PHONE_REQUIRED, PHONE_INVALID),
  *     foco en el campo y nunca se repite el número en un mensaje; POLICY_VERSION_RETIRED pide recargar
  *     sin marcar campos y un code desconocido cae en el mensaje genérico de 400;
- * 12. lista-espera-v7 sin preferencia de contacto: el HTML no tiene el grupo, el teléfono es visible y
- *     required, el POST nunca lleva contactPreference y siempre lleva phone; codes de la API; ayuda del
- *     teléfono, casilla, primera capa, pantalla de gracias y «Qué pasa después» con los textos de Lex
- *     (v7, 09/11/2026 §7) y las decisiones del Jefe (sin «¿Prefieres no darlo?»);
+ * 12. lista-espera-v8 («Pide tu espacio de prueba», Lex 20/12/2026): sin preferencia de contacto, teléfono
+ *     visible y opcional, pregunta «¿Pasas consulta en España?», casilla, condiciones del espacio, primera
+ *     capa, «Qué pasa después», pantallas de gracias y aviso de Navidad con los textos de Lex; política v8
+ *     y v7 archivada;
  * 10. arranque en frío (tiempos escalados): mensajes a los 6 s y a los 20 s, timeout a los 90 s sin
  *     reintento, sin doble envío mientras espera, un único reintento tras un fallo de red y el envío
  *     espera al token que se está pidiendo desde la carga.
@@ -256,7 +256,7 @@ async function submitAndWait(t, ms = 500) { t.form.dispatch('submit'); await sle
   if (p[0]) {
     check(p[0].at - tokenAt >= 1000, `2: se envió ${p[0].at - tokenAt} ms después del token (mínimo 1000)`);
     check(p[0].body.formToken === 'tok-espera', '2: no se envió el token recibido');
-    check(p[0].body.privacyPolicyVersion === 'lista-espera-v7', '2: privacyPolicyVersion distinto de lista-espera-v7');
+    check(p[0].body.privacyPolicyVersion === 'lista-espera-v8', '2: privacyPolicyVersion distinto de lista-espera-v8');
     check(p[0].body.phone === '612 345 678', `11: el teléfono no se envió tal como se escribió ("${p[0].body.phone}")`);
     check(!Object.keys(p[0].body).some((k) => k.startsWith('commercialConsent')), '2: se envió un campo commercialConsent* (la casilla de novedades ya no existe)');
     check(p[0].body.tools === 'Otra: Un programa propio', `8: "Otra" con texto se envió como "${p[0].body.tools}"`);
@@ -470,7 +470,7 @@ for (const [opts, expected] of [
   check(t.done.hidden === false, '10: el envío tras esperar el token no terminó');
 }
 
-/* ---- 11. Teléfono (obligatorio en lista-espera-v7) ---- */
+/* ---- 11. Teléfono (opcional en lista-espera-v8; si se escribe, se valida) ---- */
 const PHONE_REQUIRED = 'Escribe tu teléfono: lo necesitamos para contactarte sobre el piloto.';
 const PHONE_INVALID = 'Escribe un teléfono válido, por ejemplo 612 345 678 o +34 612 345 678.';
 const phoneErr = () => doc.getElementById('wl-phone-err');
@@ -492,17 +492,23 @@ const phoneErr = () => doc.getElementById('wl-phone-err');
     }
   }
 }
-{ // Vacío: error de obligatorio, foco en el teléfono, sin POST.
+{ // Vacío: es opcional, se envía sin el campo phone y sin marcar nada.
   const t = load();
   await sleep(10);
   fill(t, { phone: '   ' });
+  await submitAndWait(t);
+  check(posts(t).length === 1, '11: sin teléfono no se envió (es opcional en la v8)');
+  check(posts(t)[0] && !('phone' in posts(t)[0].body), '11: sin teléfono se envió el campo phone');
+  check(phoneErr().hidden === true && t.form.querySelector('#wl-phone').getAttribute('aria-invalid') === null, '11: el teléfono vacío se marcó como error');
+  check(t.done.hidden === false, '11: sin teléfono no se mostró el mensaje final');
+}
+{ // Un teléfono no válido marca el error; al escribir se quita.
+  const t = load();
+  await sleep(10);
+  fill(t, { phone: '12345' });
   await submitAndWait(t, 200);
-  check(posts(t).length === 0, '11: un teléfono vacío se envió');
-  check(phoneErr().textContent === PHONE_REQUIRED && phoneErr().hidden === false, '11: falta el error de teléfono obligatorio');
-  check(t.form.querySelector('#wl-phone').getAttribute('aria-invalid') === 'true', '11: el teléfono vacío no se marcó como inválido');
-  check(doc.activeElement && doc.activeElement.id === 'wl-phone', '11: el foco no fue al teléfono');
-  // Al escribir se quita el error.
   const inp = t.form.querySelector('#wl-phone');
+  check(inp.getAttribute('aria-invalid') === 'true', '11: un teléfono no válido no se marcó');
   inp.value = '6'; inp.dispatch('input');
   check(phoneErr().hidden === true && inp.getAttribute('aria-invalid') === null, '11: al escribir no se quitó el error del teléfono');
 }
@@ -542,55 +548,60 @@ for (const [code, expected] of [['WAITLIST_PHONE_REQUIRED', PHONE_REQUIRED], ['W
     '11: la landing usa almacenamiento, analítica o cambia la URL');
 }
 
-/* ---- 12. lista-espera-v7: teléfono obligatorio y sin preferencia de contacto ---- */
-{ // HTML: sin el grupo de preferencia, teléfono visible y required, y textos de Lex (v7 §7) con las decisiones del Jefe (09/11).
+/* ---- 12. lista-espera-v8: «Pide tu espacio de prueba» (Lex, oferta-espacio-web 20/12/2026) ---- */
+const AVISO = 'Del 24 de diciembre al 6 de enero no envío invitaciones ni respondo mensajes. Si lo pides estos días, te mando la invitación a partir del 7 de enero.';
+{ // HTML: textos literales de Lex §1.3, §2 y §3.3.
   const html = readFileSync(join(pub, 'index.html'), 'utf8');
-  check(!/data-wl-group="contact"|name="contactPreference"|wl-contact-/.test(html), '12: sigue el grupo «¿Cómo prefieres que te contactemos?» (la v7 no lo ofrece)');
-  check(!/Solo por email|solo email|si lo eliges|si lo he elegido/i.test(html), '12: queda un texto de la v6 que deja elegir «solo email»');
-  check(!/tel[eé]fono[^<.]{0,40}\(opcional\)/i.test(html), '12: el teléfono aparece como opcional');
+  check(!/data-wl-group="contact"|name="contactPreference"|wl-contact-/.test(html), '12: sigue el grupo «¿Cómo prefieres que te contactemos?»');
   const phoneInput = (html.match(/<input[^>]*id="wl-phone"[^>]*>/) || [''])[0];
-  check(/\srequired\b/.test(phoneInput), '12: el teléfono tiene que ser required en el HTML');
-  check(!/data-wl-phone-wrap/.test(html), '12: el bloque del teléfono no puede empezar oculto ni depender de una preferencia');
-  check(/<label for="wl-phone">Teléfono <span class="req" aria-hidden="true">\*<\/span><\/label>/.test(html), '12: la etiqueta del teléfono no es «Teléfono *»');
-  check(html.includes('<p class="sfield__help" id="wl-phone-help">Para llamarte o escribirte sobre el piloto y la demo. Solo lo usamos para eso y no lo compartimos con nadie. Si en algún momento no quieres más llamadas, dínoslo y borramos tu teléfono.</p>'), '12: falta la ayuda del teléfono de Lex v7 §7.1');
+  check(!/\srequired\b/.test(phoneInput), '12: el teléfono no puede ser required en la v8');
+  check(html.includes('<label for="wl-phone">Teléfono <span class="opt">(opcional)</span></label>'), '12: la etiqueta del teléfono no es «Teléfono (opcional)»');
+  check(html.includes('<p class="sfield__help" id="wl-phone-help">Solo si quieres que te llame para resolver dudas del alta. No lo usamos para nada más ni lo compartimos.</p>'), '12: falta la ayuda del teléfono de Lex v8 §2');
   check(/aria-describedby="wl-phone-help wl-phone-err"/.test(phoneInput), '12: la ayuda del teléfono no está asociada al campo');
-  check(html.includes('acepto que se traten mis datos para gestionar la lista de espera y contactarme por email y por teléfono sobre el piloto de AsePsico.'), '12: la casilla no tiene el texto de Lex v7 §7.2');
-  check(html.includes('Usamos tus datos, también tu teléfono, para gestionar la lista de espera y contactarte por email y por teléfono sobre el piloto, con tu consentimiento.'), '12: la primera capa no tiene el texto de Lex v7 §7.3');
-  check(html.includes('<p>Solo te escribiremos o te llamaremos sobre tu solicitud y sobre el piloto.</p>'), '12: la pantalla de gracias no tiene el texto de Lex v7 (retoque del 09/11)');
-  check(html.includes('<li>Te llamamos o te escribimos para conocer tu consulta y ver si el piloto encaja contigo. Solo te contactamos sobre tu solicitud y sobre el piloto.</li>'), '12: el paso 1 de «Qué pasa después» no tiene el texto v7 (decisión del Jefe 09/11)');
-  check(!/hablamos por teléfono con cada persona/.test(html), '12: «hablamos por teléfono con cada persona» (decisión del Jefe 09/11: no)');
-  check(!/¿Prefieres no darlo\?/.test(html), '12: «¿Prefieres no darlo?» (decisión del Jefe 09/11: no hay salida sin teléfono)');
-}
-{ // Política v7: sin salida para quien no quiera dar el teléfono ni «cada persona» (decisiones del Jefe 09/11).
-  const page = readFileSync(join(pub, 'privacidad-lista-espera/index.html'), 'utf8');
-  check(page.includes('Versión: lista-espera-v7 · Última actualización: 9 de noviembre de 2026'), '12: la política v7 no tiene la fecha del 9 de noviembre de 2026');
-  check(page.includes('href="/privacidad-lista-espera/v6/"'), '12: la política v7 no enlaza la v6 archivada');
-  check(!/Prefieres no darlo|prefieres no darlo|hablamos por teléfono con cada persona/.test(page), '12: la política v7 ofrece una salida sin teléfono o dice «cada persona»');
-  check(page.includes('Por eso es obligatorio para apuntarte a la lista del piloto. Si más adelante no quieres que te llamemos, dínoslo: borraremos tu teléfono y seguiremos contigo por email (apartado 3).</p>'), '12: el apartado 10 de la v7 no tiene el texto aprobado por Lex (09/11)');
-  check(!/tu teléfono \(si nos lo das\)|solo si eliges que te llamemos|Si eliges solo email|si lo eliges, también por teléfono/.test(page), '12: la política v7 conserva textos de la v6 sobre el teléfono opcional');
-  const v6 = readFileSync(join(pub, 'privacidad-lista-espera/v6/index.html'), 'utf8');
-  check(v6.includes('<link rel="canonical" href="https://asepsico.es/privacidad-lista-espera/v6/">'), '12: la v6 archivada no tiene su propio canonical');
-  check(v6.includes('desde el 6 de noviembre de 2026 hasta el 15 de noviembre de 2026. La versión vigente es la <a href="/privacidad-lista-espera/">versión actual</a>.') && v6.includes('href="/privacidad-lista-espera/v5/"'), '12: la v6 archivada no lleva la nota de archivo (con el 15/11) o no enlaza la v5');
-  for (const n of ['v2', 'v3', 'v4', 'v5']) {
-    const old = readFileSync(join(pub, `privacidad-lista-espera/${n}/index.html`), 'utf8');
-    check(old.includes('La versión vigente es la <a href="/privacidad-lista-espera/">versión actual</a>.') && !/La versión vigente es[^<]*<a[^>]*>[^<]*<\/a>\s*\(lista-espera-v\d/.test(old), `12: la nota de la ${n} archivada no apunta a la «versión actual» sin número`);
+  check(html.includes('<p class="sfield__help" id="wl-email-help">Te mando aquí la invitación. Solo funciona con este email.</p>'), '12: falta la ayuda del email');
+  check(html.includes('¿Pasas consulta en España? <span class="req"'), '12: falta la pregunta «¿Pasas consulta en España? *»');
+  for (const [v, txt] of [['SELF_EMPLOYED', 'Sí, por mi cuenta'], ['PRACTICE', 'Sí, en un centro o consulta con más profesionales'], ['STUDENT', 'Todavía no ejerzo o estoy estudiando'], ['OTHER', 'Paso consulta fuera de España']]) {
+    check(new RegExp(`value="${v}"[^>]*> ${txt}</label>`).test(html), `12: la opción ${v} no dice «${txt}»`);
   }
+  check(html.includes('acepto que se traten mis datos para tramitar mi solicitud de un espacio de prueba de AsePsico (o, si todavía no paso consulta en España, para apuntarme a la lista de espera) y para escribirme sobre ello por email y, si doy mi teléfono, también por teléfono.'), '12: la casilla no tiene el texto de Lex v8');
+  check(html.includes('Al registrarte aceptarás las <a href="https://app.asepsico.es/legal">condiciones del piloto demo</a>: solo datos inventados, nunca de pacientes reales; verificación en dos pasos con una app del móvil; el espacio dura como mucho hasta el 30 de junio de 2027 y luego se borra. Es gratuito y puedes darte de baja cuando quieras.'), '12: falta la línea de las condiciones del espacio');
+  check(html.includes('Usamos tus datos para tramitar tu solicitud de un espacio de prueba (o tu inscripción en la lista de espera si todavía no pasas consulta en España) y escribirte sobre ello, con tu consentimiento.'), '12: la primera capa no tiene el texto de Lex v8');
+  check(!/Brevo/.test(html), '12: la web nombra a Brevo antes de la v8.1');
+  check(html.includes('data-wl-submit>Pedir mi espacio</button>'), '12: el botón de envío no es «Pedir mi espacio»');
+  check(html.includes('<li>Miro tu solicitud y, si pasas consulta en España, te mando por email la invitación a tu espacio, con pacientes inventados.</li>'), '12: falta el paso 1 de «Qué pasa después»');
+  check(html.includes('<p data-navidad="off">Te escribo por email sobre tu solicitud. Si todavía no pasas consulta en España, te he apuntado a la lista de espera y te escribiré cuando AsePsico se abra a más profesionales.</p>'), '12: la pantalla de gracias no tiene el texto de Lex v8');
+  check(html.includes('<p data-navidad="on" hidden>Del 24 de diciembre al 6 de enero no envío invitaciones ni respondo mensajes: te escribo a partir del 7 de enero. Si todavía no pasas consulta en España, ya estás en la lista de espera.</p>'), '12: la pantalla de gracias de la pausa no tiene el texto de Lex');
+  const fStart = html.indexOf('<form class="waitlist__form"'); const form = html.slice(fStart, html.indexOf('</form>', fStart));
+  check(form.indexOf(AVISO) > -1 && form.indexOf(AVISO) < form.indexOf('data-wl-submit'), '12: el aviso de Navidad no está encima del botón de envío');
+  check(/>\s*Pide tu espacio de prueba\s*</.test(html) && !/Apúntate a la lista de espera|Apuntarme a la lista de espera/.test(html), '12: queda una llamada a «Apúntate a la lista de espera»');
+}
+{ // Política v8 y v7 archivada.
+  const page = readFileSync(join(pub, 'privacidad-lista-espera/index.html'), 'utf8');
+  check(page.includes('Versión: lista-espera-v8'), '12: la política vigente no es la v8');
+  check(page.includes('href="/privacidad-lista-espera/v7/"'), '12: la política v8 no enlaza la v7 archivada');
+  check(page.includes('<li>tu número de teléfono, <strong>solo si nos lo das</strong> (es opcional)'), '12: el apartado 2 de la v8 no dice que el teléfono es opcional');
+  check(page.includes('<strong>Si todavía no pasas consulta en España:</strong>'), '12: el apartado 3 de la v8 no separa las dos finalidades');
+  check(page.includes('Los campos marcados como obligatorios (nombre, email y si pasas consulta en España)'), '12: el apartado 10 de la v8 no tiene el texto de Lex');
+  check(!/Brevo/.test(page), '12: la v8 nombra a Brevo (va en la v8.1, cuando se active)');
+  const v7 = readFileSync(join(pub, 'privacidad-lista-espera/v7/index.html'), 'utf8');
+  check(v7.includes('Versión: lista-espera-v7') && v7.includes('<meta name="robots" content="noindex">'), '12: la v7 archivada no tiene su versión o el noindex');
+  check(v7.includes('<link rel="canonical" href="https://asepsico.es/privacidad-lista-espera/v7/">'), '12: la v7 archivada no tiene su propio canonical');
+  check(v7.includes('La versión vigente es la <a href="/privacidad-lista-espera/">versión actual</a>.') && v7.includes('href="/privacidad-lista-espera/v6/"'), '12: la v7 archivada no lleva la nota de archivo o no enlaza la v6');
   const sitemap = readFileSync(join(pub, 'sitemap.xml'), 'utf8');
-  check(/<loc>https:\/\/asepsico\.es\/privacidad-lista-espera\/<\/loc>\s*<lastmod>2026-11-09<\/lastmod>/.test(sitemap), '12: el sitemap no tiene la v7 con fecha 2026-11-09');
   check(!/privacidad-lista-espera\/v\d+\//.test(sitemap), '12: una política archivada está en el sitemap');
 }
-{ // Envío: siempre phone y nunca contactPreference.
+{ // Envío: con teléfono, viaja tal cual; nunca contactPreference.
   const t = load();
   await sleep(10);
   fill(t, { phone: '612 345 678' });
   await submitAndWait(t);
   const b = posts(t)[0] && posts(t)[0].body;
   check(b && b.phone === '612 345 678', '12: el teléfono no viajó en el POST');
-  check(b && !('contactPreference' in b), '12: viajó contactPreference (la v7 no lo ofrece: 400)');
-  check(b && b.privacyPolicyVersion === 'lista-espera-v7', '12: la versión enviada no es lista-espera-v7');
+  check(b && !('contactPreference' in b), '12: viajó contactPreference (la v8 no lo ofrece: 400)');
+  check(b && b.privacyPolicyVersion === 'lista-espera-v8', '12: la versión enviada no es lista-espera-v8');
   check(t.done.hidden === false, '12: tras el 202 no se muestra el mensaje final');
 }
-// Codes de la API que el formulario v7 no debería provocar: mensaje general, sin marcar campos.
+// Codes de la API que el formulario v8 no debería provocar: mensaje general, sin marcar campos.
 for (const [code, want] of [
   ['WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED', /se ha actualizado: recárgala/],
   ['WAITLIST_CONTACT_PREFERENCE_REQUIRED', /No hemos podido apuntarte con esos datos/],
@@ -611,4 +622,4 @@ if (failures.length) {
   console.error(`\ncheck-landing-form: ${failures.length} fallo(s).`);
   process.exit(1);
 }
-console.log('check-landing-form: OK (fetch simulado: token al cargar, minSeconds, 202, 400/413/415/429, reintentos, red con un reintento, arranque en frío (6/20/90 s), validación, herramienta actual, sin casilla comercial, sin almacenamiento, versión de la política, teléfono obligatorio y sin preferencia de contacto v7).');
+console.log('check-landing-form: OK (fetch simulado: token al cargar, minSeconds, 202, 400/413/415/429, reintentos, red con un reintento, arranque en frío (6/20/90 s), validación, herramienta actual, sin casilla comercial, sin almacenamiento, versión de la política, teléfono opcional, sin preferencia de contacto y textos de la v8).');
