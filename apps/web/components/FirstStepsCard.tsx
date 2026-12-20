@@ -28,7 +28,7 @@ import {
 export const FIRST_STEPS_TEXT = {
   eyebrow: 'ESPACIO DE PRUEBA',
   title: 'Tres cosas para probar',
-  intro: 'Con los pacientes inventados de tu espacio, en un par de minutos.',
+  intro: 'Con los pacientes inventados que ya tienes en tu espacio.',
   agenda: {
     title: 'Mueve una cita en la agenda',
     // Frase de la lista de afirmaciones (vídeo demo, 18/12).
@@ -37,7 +37,7 @@ export const FIRST_STEPS_TEXT = {
   },
   taskReview: {
     title: 'Revisa la tarea que te ha entregado un paciente',
-    detail: 'Dala por buena o pide cambios, y mira cómo queda en su ficha.',
+    detail: 'Complétala o solicita cambios, y mira cómo queda en su ficha.',
     action: 'Ver la tarea entregada',
   },
   portal: {

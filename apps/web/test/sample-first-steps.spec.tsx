@@ -33,7 +33,7 @@ import {
   toFirstStepsState,
 } from '../lib/sample-data';
 
-beforeEach(() => apiMock.mockReset());
+beforeEach(() => { apiMock.mockReset(); });
 
 const NOT_OWNER: Array<StaffRole | null> = ['ADMIN', 'THERAPIST', 'ASSISTANT', null];
 
