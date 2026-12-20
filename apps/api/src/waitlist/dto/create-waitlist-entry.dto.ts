@@ -25,12 +25,12 @@ export class CreateWaitlistEntryDto {
   email!: string;
 
   /**
-   * Preferencia de contacto: solo la ofrecía la lista-espera-v6, ya retirada. La v7 (vigente) no la
-   * admite. Opcional para class-validator para que el servicio responda con su code propio
+   * Preferencia de contacto: solo la ofrecía la lista-espera-v6, ya retirada. Ni la v8 (vigente) ni la
+   * v7 (en transición) la admiten. Opcional para class-validator para que el servicio responda con su code propio
    * (WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED) y no con el 400 genérico. Un valor que no sea del enum
    * → 400 genérico.
    */
-  @ApiPropertyOptional({ enum: WaitlistContactPreference, description: 'No admitida en lista-espera-v7 (vigente): si llega → 400 WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED. Solo la usaba la v6, retirada.' })
+  @ApiPropertyOptional({ enum: WaitlistContactPreference, description: 'No admitida en lista-espera-v8 (vigente) ni en la v7: si llega → 400 WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED. Solo la usaba la v6, retirada.' })
   @IsOptional() @IsEnum(WaitlistContactPreference)
   contactPreference?: WaitlistContactPreference;
 
@@ -39,11 +39,12 @@ export class CreateWaitlistEntryDto {
    * class-validator: la regla la comprueba el servicio (codes propios para la landing). Nunca se
    * registra ni se devuelve en un error.
    */
-  @ApiPropertyOptional({ maxLength: WAITLIST_PHONE_MAX_INPUT_LENGTH, example: '+34600000001', description: 'lista-espera-v7 (vigente): obligatorio. Se guarda cifrado en E.164.' })
+  @ApiPropertyOptional({ maxLength: WAITLIST_PHONE_MAX_INPUT_LENGTH, example: '+34600000001', description: 'lista-espera-v8 (vigente): opcional (si llega, tiene que ser válido). lista-espera-v7 (transición): obligatorio. Se guarda cifrado en E.164.' })
   @IsOptional() @Transform(trim) @IsString() @MaxLength(WAITLIST_PHONE_MAX_INPUT_LENGTH)
   phone?: string;
 
-  @ApiProperty({ enum: WaitlistSituation })
+  /** v8: SELF_EMPLOYED o PRACTICE = solicitud de espacio; STUDENT u OTHER = lista de espera (waitlist-route.ts). */
+  @ApiProperty({ enum: WaitlistSituation, description: 'lista-espera-v8: SELF_EMPLOYED o PRACTICE = solicitud de espacio de prueba; STUDENT u OTHER = lista de espera' })
   @IsEnum(WaitlistSituation)
   situation!: WaitlistSituation;
 
@@ -64,8 +65,8 @@ export class CreateWaitlistEntryDto {
   @IsBoolean() @Equals(true, { message: 'privacyAccepted debe ser true' })
   privacyAccepted!: boolean;
 
-  // Pasan el DTO la vigente (v7) y las retiradas (v1–v6): el servicio rechaza las retiradas con un
-  // code propio (WAITLIST_POLICY_VERSION_RETIRED).
+  // Pasan el DTO la vigente (v8), la v7 (transición) y las retiradas (v1–v6): el servicio rechaza las
+  // retiradas y la v7 fuera de su transición con un code propio (WAITLIST_POLICY_VERSION_RETIRED).
   // Cualquier otro valor → 400 de validación genérico.
   @ApiProperty({ enum: ACCEPTED_WAITLIST_PRIVACY_POLICY_VERSIONS })
   @IsString() @IsIn([...ACCEPTED_WAITLIST_PRIVACY_POLICY_VERSIONS, ...RETIRED_WAITLIST_PRIVACY_POLICY_VERSIONS], { message: 'privacyPolicyVersion no es una versión vigente' })

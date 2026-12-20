@@ -6,7 +6,8 @@ import { CreateWaitlistEntryDto } from './dto/create-waitlist-entry.dto';
 import { WaitlistNotifier } from './waitlist-notifier';
 import { checkFormToken, hashWaitlistEmail, issueFormToken } from './waitlist-crypto';
 import { normalizeWaitlistPhone } from './waitlist-phone';
-import { WAITLIST_FORM_MIN_SECONDS, isWaitlistPolicyVersionAccepted } from './waitlist.config';
+import { waitlistRoute } from './waitlist-route';
+import { CURRENT_WAITLIST_PRIVACY_POLICY_VERSION, WAITLIST_FORM_MIN_SECONDS, isWaitlistPolicyVersionAccepted } from './waitlist.config';
 
 /** Respuesta única para alta nueva, alta repetida y honeypot: no revela si el email ya estaba. */
 export const WAITLIST_ACCEPTED = { status: 'accepted' } as const;
@@ -15,9 +16,12 @@ export const WAITLIST_ACCEPTED = { status: 'accepted' } as const;
  * Lista de espera pública. Fuera de cualquier workspace (no hay workspaceId: es anterior a tener
  * cuenta). Reglas:
  *  - name, email, tools y phone se guardan cifrados (registro waitlistEntry en clinical-crypto.ts).
- *  - Solo se acepta la política vigente (v7, waitlist.config.ts); las retiradas (v1–v6)
- *    → 400 WAITLIST_POLICY_VERSION_RETIRED.
- *  - contactPreference y phone (contactFor): sin preferencia y con teléfono obligatorio, en E.164.
+ *  - Se acepta la política vigente (v8, waitlist.config.ts) y la v7 solo durante su transición; el
+ *    resto → 400 WAITLIST_POLICY_VERSION_RETIRED.
+ *  - contactPreference y phone (contactFor): sin preferencia; teléfono opcional en la v8 y obligatorio
+ *    en la v7, siempre en E.164.
+ *  - Ruta (waitlist-route.ts): solicitud de espacio o lista de espera, derivada de la versión y de
+ *    `situation`. No se guarda aparte; solo se usa para el aviso interno (recuento por ruta).
  *  - La preferencia, como el resto de datos, no sale en logs ni en el aviso interno.
  *  - Deduplicación por emailHash (HMAC); una segunda alta no toca la fila y no lo revela.
  *  - Los logs no llevan nunca nombre, email, teléfono, herramientas, hash ni IP: solo el tipo de evento.
@@ -39,7 +43,7 @@ export class WaitlistService {
       return WAITLIST_ACCEPTED;
     }
 
-    // Solo la vigente (v7). El DTO deja pasar las retiradas para darles este code
+    // La vigente (v8) y la v7 durante su transición. El DTO deja pasar las retiradas para darles este code
     // propio; se comprueba aquí también por defensa en profundidad (no depende del ValidationPipe).
     if (!isWaitlistPolicyVersionAccepted(dto.privacyPolicyVersion)) {
       this.logger.warn('Alta rechazada: versión de la política retirada o no vigente');
@@ -102,7 +106,7 @@ export class WaitlistService {
     // Aviso interno al Jefe (sin datos del apuntado), ya guardada el alta. Solo programa el envío:
     // nunca bloquea ni hace fallar la respuesta pública. Las altas repetidas no avisan.
     try {
-      this.notifier?.notifyNewEntry();
+      this.notifier?.notifyNewEntry(waitlistRoute(dto.privacyPolicyVersion, dto.situation));
     } catch {
       this.logger.warn('Aviso de lista de espera no programado');
     }
@@ -110,19 +114,31 @@ export class WaitlistService {
   }
 
   /**
-   * Preferencia de contacto y teléfono de la v7 (vigente, decisión del Jefe del 09/11/2026): sin campo
-   * de preferencia (si llega → 400 WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED) y teléfono obligatorio; se
-   * guarda PHONE_AND_EMAIL, coherente con el teléfono obligatorio y con el invariante de las filas
-   * activas. Los errores y los logs nombran el campo, nunca el valor.
+   * Preferencia de contacto y teléfono. Ninguna versión aceptada ofrece el campo de preferencia (si
+   * llega → 400 WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED):
+   *  - v8 (vigente): teléfono OPCIONAL. Con teléfono válido → PHONE_AND_EMAIL; sin él (o vacío) →
+   *    EMAIL_ONLY y phone null (invariante «PHONE_AND_EMAIL ⇔ teléfono» de las filas activas).
+   *  - v7 (transición): teléfono obligatorio y PHONE_AND_EMAIL, como cuando era la vigente.
+   * Los errores y los logs nombran el campo, nunca el valor.
    */
-  private contactFor(dto: CreateWaitlistEntryDto): { contactPreference: WaitlistContactPreference; phone: string } {
-    // La preferencia se comprueba antes que el teléfono: un formulario v6 enviado con la versión v7
+  private contactFor(dto: CreateWaitlistEntryDto): { contactPreference: WaitlistContactPreference; phone: string | null } {
+    // La preferencia se comprueba antes que el teléfono: un formulario v6 enviado con otra versión
     // (landing mal desplegada) recibe un code que señala el fallo de la landing, no el de la persona.
     if (dto.contactPreference !== undefined) {
       this.logger.warn('Alta rechazada: preferencia de contacto con una versión de la política que no la ofrece');
       throw new BadRequestException({ statusCode: 400, code: 'WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED', message: 'Esta versión de la política no incluye la preferencia de contacto. Recarga la página y vuelve a enviar el formulario.' });
     }
+    if (dto.privacyPolicyVersion === CURRENT_WAITLIST_PRIVACY_POLICY_VERSION) {
+      const phone = this.optionalPhone(dto);
+      return { contactPreference: phone ? WaitlistContactPreference.PHONE_AND_EMAIL : WaitlistContactPreference.EMAIL_ONLY, phone };
+    }
     return { contactPreference: WaitlistContactPreference.PHONE_AND_EMAIL, phone: this.requiredPhone(dto) };
+  }
+
+  /** v8: teléfono opcional. Vacío o ausente → null; si llega, tiene que ser válido. */
+  private optionalPhone(dto: CreateWaitlistEntryDto): string | null {
+    if (typeof dto.phone !== 'string' || dto.phone === '') return null;
+    return this.validPhone(dto.phone);
   }
 
   /** Teléfono obligatorio, en E.164. Una cadena vacía cuenta como «no enviado». */
@@ -132,7 +148,11 @@ export class WaitlistService {
       this.logger.warn('Alta rechazada: falta el teléfono');
       throw new BadRequestException({ statusCode: 400, code: 'WAITLIST_PHONE_REQUIRED', message: 'El teléfono es obligatorio.' });
     }
-    const phone = normalizeWaitlistPhone(dto.phone);
+    return this.validPhone(dto.phone as string);
+  }
+
+  private validPhone(raw: string): string {
+    const phone = normalizeWaitlistPhone(raw);
     if (!phone) {
       this.logger.warn('Alta rechazada: teléfono con formato no válido');
       throw new BadRequestException({ statusCode: 400, code: 'WAITLIST_PHONE_INVALID', message: 'El teléfono no tiene un formato válido.' });

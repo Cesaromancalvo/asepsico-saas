@@ -10,6 +10,9 @@ import { createHmac } from 'node:crypto';
  *  - WAITLIST_SECRET: secreto (>= 32 caracteres) del que se derivan, por separado, la clave del
  *    hash de deduplicación del email y la de firma del token de formulario. Obligatorio en
  *    producción (la API no arranca sin él). Cambiarlo rompe la deduplicación de las altas previas.
+ *  - WAITLIST_V7_ACCEPTED_UNTIL: fin de la transición de la política lista-espera-v7 tras publicar la
+ *    v8 (opcional, ISO 8601 con zona, máx. 7 días desde el arranque y nunca después del tope fijo del
+ *    31/12/2026 23:59:59 hora peninsular; ver waitlistTransitionUntil). Sin ella, la v7 está retirada.
  *  - WAITLIST_V5_ACCEPTED_UNTIL y WAITLIST_V6_ACCEPTED_UNTIL: RETIRADAS (la v5 y la v6 ya no se aceptan
  *    nunca). Si siguen puestas se IGNORAN, sea cual sea su valor: no amplían lo aceptado ni impiden
  *    arrancar; al arrancar solo se registra un aviso con el nombre de la variable (nunca su valor) para
@@ -26,23 +29,26 @@ export const DEFAULT_WAITLIST_ORIGINS = ['https://asepsico.es', 'https://www.ase
  * su versión aquí (y en packages/contracts), desplegar la API y DESPUÉS la landing; retirar la
  * anterior (pasarla a RETIRED_WAITLIST_PRIVACY_POLICY_VERSIONS) cuando acabe su transición.
  *
- * Vigente: lista-espera-v7 (decisión del Jefe del 09/11/2026; texto de Lex Psi en redacción,
- * pendiente del abogado humano). Teléfono OBLIGATORIO, como en la v5, y SIN campo de preferencia:
- *  - Teléfono obligatorio (WAITLIST_PHONE_REQUIRED / WAITLIST_PHONE_INVALID), en E.164 y cifrado.
- *  - contactPreference no se ofrece: si llega → WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED. Se guarda
- *    PHONE_AND_EMAIL (la única coherente con un teléfono obligatorio y con el invariante
- *    «PHONE_AND_EMAIL ⇔ teléfono» de las filas activas; el texto de la v7 debe informar de las
- *    llamadas, art. 66.1.b LGTel).
+ * Vigente: lista-espera-v8 (oferta «Pide tu espacio de prueba», aprobada por el Jefe el 20/12/2026;
+ * texto de Lex Psi pendiente del abogado humano). Un mismo formulario con dos rutas, derivadas de
+ * `situation` (waitlist-route.ts, sin columna nueva):
+ *  - SELF_EMPLOYED o PRACTICE → solicitud de un espacio de prueba (SPACE_REQUEST).
+ *  - STUDENT u OTHER → lista de espera (WAITLIST).
+ * Teléfono OPCIONAL: si llega, se valida (WAITLIST_PHONE_INVALID), se normaliza a E.164 y se cifra, y
+ * se guarda PHONE_AND_EMAIL; si no llega (o llega vacío), EMAIL_ONLY. Así se mantiene el invariante
+ * «PHONE_AND_EMAIL ⇔ teléfono» de las filas activas. contactPreference no se ofrece: si llega →
+ * WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED.
  *
- * Sin transiciones abiertas: la v5 (transición hasta el 12/11/2026) y la v6 (hasta el 15/11/2026)
- * están retiradas desde el 16/11/2026. Para abrir otra transición al publicar una v8, recuperar el
- * mecanismo WAITLIST_POLICY_TRANSITIONS de la historia de git (variable con máx. 7 días y tope fijo).
+ * Transición (WAITLIST_POLICY_TRANSITIONS), mismo mecanismo que v5→v6→v7: la v7 (09/11/2026) solo se
+ * acepta, con SUS reglas (teléfono obligatorio, PHONE_AND_EMAIL y SIEMPRE ruta WAITLIST: su casilla no
+ * consentía tramitar un espacio), mientras lo diga WAITLIST_V7_ACCEPTED_UNTIL y nunca después del tope
+ * fijo. Pasada la fecha, sin variable o mal escrita → WAITLIST_POLICY_VERSION_RETIRED.
  *
  * Ninguna versión ofrece comunicaciones comerciales (commercialConsentRequested=true →
  * WAITLIST_COMMERCIAL_NOT_OFFERED).
  */
-export const CURRENT_WAITLIST_PRIVACY_POLICY_VERSION = 'lista-espera-v7';
-export const ACCEPTED_WAITLIST_PRIVACY_POLICY_VERSIONS = ['lista-espera-v7'] as const;
+export const CURRENT_WAITLIST_PRIVACY_POLICY_VERSION = 'lista-espera-v8';
+export const ACCEPTED_WAITLIST_PRIVACY_POLICY_VERSIONS = ['lista-espera-v7', 'lista-espera-v8'] as const;
 
 /**
  * Versiones retiradas (condición 3 de Argos, 27/10/2026; retiradas cuando la landing publicada ya
@@ -76,12 +82,79 @@ export function retiredWaitlistEnvVarsSet(env: NodeJS.ProcessEnv = process.env):
   return RETIRED_WAITLIST_TRANSITION_ENV_VARS.filter((name) => (env[name] ?? '').trim() !== '');
 }
 
+/** Plazo máximo de cualquier transición (Lex Psi, §1.4 de la v6: 7 días desde la publicación de la nueva). */
+export const WAITLIST_TRANSITION_MAX_DAYS = 7;
+
+export type TransitionalWaitlistPolicyVersion = 'lista-espera-v7';
+
+interface WaitlistPolicyTransition {
+  /** Variable de entorno con el fin de la transición (ISO 8601 con zona). */
+  envVar: 'WAITLIST_V7_ACCEPTED_UNTIL';
+  /** Tope fijo: a partir de aquí la versión nunca se acepta, diga lo que diga la variable. */
+  hardEnd: Date;
+}
+
+/** Versiones en transición. Al acabar una: quitarla de aquí y pasarla a RETIRED_…. */
+export const WAITLIST_POLICY_TRANSITIONS: Readonly<Record<TransitionalWaitlistPolicyVersion, WaitlistPolicyTransition>> = {
+  // Se abre al publicar la v8 (antes del 24/12/2026). Tope fijo (como la v5 y la v6): un reinicio con
+  // la variable movida no la alarga más allá del 31/12/2026 a las 23:59 (hora peninsular).
+  'lista-espera-v7': { envVar: 'WAITLIST_V7_ACCEPTED_UNTIL', hardEnd: new Date('2026-12-31T23:59:59+01:00') },
+};
+
+export function isTransitionalWaitlistPolicyVersion(version: string): version is TransitionalWaitlistPolicyVersion {
+  return Object.prototype.hasOwnProperty.call(WAITLIST_POLICY_TRANSITIONS, version);
+}
+
+const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
 /**
- * ¿Se acepta un alta NUEVA con esta versión? Solo la vigente (v7). Cualquier otra, nunca: no depende
- * de la fecha ni de ninguna variable de entorno.
+ * Fin de la transición de una versión, tal como lo dice su variable (p. ej.
+ * WAITLIST_V7_ACCEPTED_UNTIL=2026-12-29T23:59:59+01:00). Sin la variable (o vacía) → null: la versión
+ * queda retirada, que es el valor seguro. Una fecha mal escrita lanza InvalidWaitlistConfigError (al
+ * arrancar, assertWaitlistConfig impide que la API se levante). No aplica el tope fijo (hardEnd).
  */
-export function isWaitlistPolicyVersionAccepted(version: string): boolean {
-  return version === CURRENT_WAITLIST_PRIVACY_POLICY_VERSION;
+export function waitlistTransitionUntil(version: TransitionalWaitlistPolicyVersion, env: NodeJS.ProcessEnv = process.env): Date | null {
+  const { envVar } = WAITLIST_POLICY_TRANSITIONS[version];
+  const raw = env[envVar]?.trim();
+  if (!raw) return null;
+  if (!ISO_WITH_ZONE.test(raw)) {
+    throw new InvalidWaitlistConfigError(`${envVar} debe ser una fecha ISO 8601 con zona horaria (p. ej. 2026-12-29T23:59:59+01:00)`);
+  }
+  const until = new Date(raw);
+  if (Number.isNaN(until.getTime())) throw new InvalidWaitlistConfigError(`${envVar} no es una fecha válida`);
+  return until;
+}
+
+/**
+ * Cada variable de transición: bien escrita y a 7 días como máximo del arranque (para que nadie alargue
+ * una transición por error). Una fecha ya pasada es válida (la versión queda retirada).
+ */
+function assertTransitions(env: NodeJS.ProcessEnv, now: Date): void {
+  for (const version of Object.keys(WAITLIST_POLICY_TRANSITIONS) as TransitionalWaitlistPolicyVersion[]) {
+    const until = waitlistTransitionUntil(version, env);
+    if (until && until.getTime() > now.getTime() + WAITLIST_TRANSITION_MAX_DAYS * 24 * 60 * 60_000) {
+      const { envVar } = WAITLIST_POLICY_TRANSITIONS[version];
+      throw new InvalidWaitlistConfigError(`${envVar} no puede estar a más de ${WAITLIST_TRANSITION_MAX_DAYS} días (transición de la política ${version})`);
+    }
+  }
+}
+
+/**
+ * ¿Se acepta hoy un alta NUEVA con esta versión? La vigente (v8) siempre; la v7 solo antes del fin que
+ * diga WAITLIST_V7_ACCEPTED_UNTIL y antes de su tope fijo; cualquier otra, nunca. Una variable mal
+ * escrita cuenta como «sin transición» (nunca amplía lo aceptado).
+ */
+export function isWaitlistPolicyVersionAccepted(version: string, now: Date = new Date(), env: NodeJS.ProcessEnv = process.env): boolean {
+  if (version === CURRENT_WAITLIST_PRIVACY_POLICY_VERSION) return true;
+  if (!isTransitionalWaitlistPolicyVersion(version)) return false;
+  let until: Date | null;
+  try {
+    until = waitlistTransitionUntil(version, env);
+  } catch {
+    return false;
+  }
+  if (until === null || now.getTime() >= until.getTime()) return false;
+  return now.getTime() < WAITLIST_POLICY_TRANSITIONS[version].hardEnd.getTime();
 }
 
 /** Tiempo mínimo entre pedir el token de formulario y enviarlo (un humano tarda más). */
@@ -150,11 +223,13 @@ export function waitlistSubkey(purpose: 'email-hash-v1' | 'form-token-v1', env: 
 }
 
 /**
- * Comprueba toda la configuración; se llama al arrancar para fallar pronto en producción. Las variables
+ * Comprueba toda la configuración; se llama al arrancar para fallar pronto en producción (también la
+ * variable de transición de la v7: formato y máx. 7 días). Las variables
  * retiradas (RETIRED_WAITLIST_TRANSITION_ENV_VARS) no se comprueban: puestas o no, con cualquier valor,
  * nunca impiden arrancar.
  */
-export function assertWaitlistConfig(env: NodeJS.ProcessEnv = process.env): void {
+export function assertWaitlistConfig(env: NodeJS.ProcessEnv = process.env, now: Date = new Date()): void {
   waitlistAllowedOrigins(env);
   waitlistSubkey('email-hash-v1', env);
+  assertTransitions(env, now);
 }

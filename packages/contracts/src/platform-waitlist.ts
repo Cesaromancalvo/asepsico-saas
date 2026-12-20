@@ -30,7 +30,7 @@
  * localStorage, sessionStorage, IndexedDB ni analítica, ni ponerlos en la URL.
  */
 
-import type { WaitlistSituation, WaitlistSource } from './waitlist';
+import type { WaitlistRoute, WaitlistSituation, WaitlistSource } from './waitlist';
 
 export interface PlatformMeResponse {
   platformAdmin: boolean;
@@ -75,6 +75,11 @@ export interface PlatformWaitlistEntryContract {
    */
   phone: string | null;
   situation: WaitlistSituation | null;
+  /**
+   * Derivada (no es una columna): SPACE_REQUEST = solicitud de espacio de prueba (lista-espera-v8 con
+   * SELF_EMPLOYED o PRACTICE); WAITLIST = lista de espera (STUDENT u OTHER, o cualquier alta anterior a la v8).
+   */
+  route: WaitlistRoute;
   professionalsCount: number | null;
   /** Texto descifrado (la web lo trunca a 60 caracteres con tooltip). null si no lo indicó o no es legible. */
   tools: string | null;
@@ -110,6 +115,8 @@ export interface PlatformWaitlistCounters {
   bySource: Record<WaitlistSource | PlatformWaitlistUnspecified, number>;
   /** Todas las claves siempre presentes (0 si no hay altas). UNSPECIFIED = sin dato. */
   bySituation: Record<WaitlistSituation | PlatformWaitlistUnspecified, number>;
+  /** Altas activas por ruta (ver PlatformWaitlistEntryContract.route). Las dos claves siempre presentes. */
+  byRoute: Record<WaitlistRoute, number>;
 }
 
 /** GET /api/v1/admin/waitlist. El MVP devuelve todas las activas; los filtros se aplican en la web. */
