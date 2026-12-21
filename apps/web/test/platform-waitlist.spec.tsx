@@ -49,6 +49,7 @@ const entry = (over: Partial<PlatformWaitlistEntryContract> = {}): PlatformWaitl
   email: 'ficticia.uno@example.com',
   phone: '+34600000001',
   situation: 'SELF_EMPLOYED',
+  route: 'WAITLIST',
   professionalsCount: 1,
   tools: 'Agenda en papel ficticia',
   source: 'PROFESSIONAL_COLLEGE',
@@ -73,6 +74,7 @@ const panel = (): PlatformWaitlistResponse => ({
     weekly,
     bySource: { INSTAGRAM: 1, COLLEAGUE: 0, PROFESSIONAL_COLLEGE: 1, SEARCH_ENGINE: 0, OTHER: 0, NOT_SAID: 0, UNSPECIFIED: 1 },
     bySituation: { SELF_EMPLOYED: 1, PRACTICE: 1, STUDENT: 0, OTHER: 0, UNSPECIFIED: 1 },
+    byRoute: { SPACE_REQUEST: 0, WAITLIST: 3 },
   },
   unreadable: 1,
   generatedAt: '2026-10-22T19:00:00.000Z',
@@ -196,6 +198,7 @@ describe('Suprimir alta con contraseña', () => {
     expect(next.counters.totalActive).toBe(2);
     expect(next.counters.bySource.INSTAGRAM).toBe(0);
     expect(next.counters.bySituation.PRACTICE).toBe(0);
+    expect(next.counters.byRoute).toEqual({ SPACE_REQUEST: 0, WAITLIST: 2 });
     expect(next.counters.weekly.find((w) => w.isoWeek === '2026-W43')!.count).toBe(1);
     expect(next.unreadable).toBe(0);
     expect(next.counters.withoutPhone).toBe(1);

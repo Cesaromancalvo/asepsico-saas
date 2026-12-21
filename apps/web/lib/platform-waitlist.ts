@@ -292,6 +292,7 @@ export function withoutEntry(data: PlatformWaitlistResponse, id: string): Platfo
     weekly: data.counters.weekly.map((week) => (week.isoWeek === removed.isoWeek ? { ...week, count: Math.max(0, week.count - 1) } : week)),
     bySource: { ...data.counters.bySource, [sourceKey(removed)]: Math.max(0, data.counters.bySource[sourceKey(removed)] - 1) },
     bySituation: { ...data.counters.bySituation, [situationKey(removed)]: Math.max(0, data.counters.bySituation[situationKey(removed)] - 1) },
+    byRoute: { ...data.counters.byRoute, [removed.route]: Math.max(0, data.counters.byRoute[removed.route] - 1) },
   };
   return {
     ...data,
