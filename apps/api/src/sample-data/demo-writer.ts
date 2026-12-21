@@ -98,6 +98,13 @@ export async function writeDemoPatient(tx: Prisma.TransactionClient, ctx: DemoWr
   });
   counts.patients++;
 
+  // M1 · «Sí» del paciente a los avisos de cita por email (preferencia del portal), en 2 de cada 3
+  // pacientes inventados: la vista previa por cita muestra «Se enviaría…» y también «Sin permiso».
+  // Correos @example.test (reservados): nunca se puede enviar nada a estas direcciones.
+  if (index % 3 !== 2) {
+    await tx.notificationPreference.create({ data: { workspaceId, patientId: patient.id, emailEnabled: true, appointmentReminders: true } });
+  }
+
   if (spec.history) {
     await tx.clinicalHistory.create({
       data: {

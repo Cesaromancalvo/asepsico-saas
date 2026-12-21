@@ -44,6 +44,10 @@ const ALLOWED_WITHOUT_GATE: string[] = [
   'src/notifications/email/email-outbox.service.ts',
   // Solo registra la factoría de NotificationMailer.
   'src/notifications/notifications.module.ts',
+  // M1 (21/12/2026, pendiente de revisión de Argos): «Enviarme una prueba» del recordatorio, con
+  // datos inventados y SOLO al correo de la cuenta de quien lo pide (User.email de la BD), con el
+  // interruptor del equipo, límite diario y auditoría. Nunca a pacientes.
+  'src/notifications/patient-reminders.service.ts',
 ];
 /** Dependencias de envío permitidas (versión exacta fijada en package.json). */
 const ALLOWED_MAIL_DEPENDENCIES = ['nodemailer'];
