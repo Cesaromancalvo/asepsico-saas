@@ -396,6 +396,62 @@ Módulo `apps/api/src/platform/`; contrato en `packages/contracts/src/platform-w
 - Vale para una sola instancia. **Antes de escalar a varias instancias hay que pasar ambos
   contadores a Redis** (contador atómico con caducidad).
 
+## M1 · Recordatorios de cita por email, visibles en el espacio de prueba
+
+- **No se envía nada a pacientes.** La bandeja de salida sigue cancelando toda entrega `PATIENT_*`
+  (`TEMPLATE_UNAVAILABLE`). M1 solo añade la vista previa, el estado por cita y una prueba al
+  correo de la propia profesional.
+- **Modo prueba solo con `DEMO_ENVIRONMENT=true` exacto** (`patientRemindersTrialMode`, igual que
+  la carga de datos de ejemplo). Sin la variable o con cualquier otro valor, `PATCH
+  /notifications/patient-reminders` con `enabled: true` y `POST .../test-email` responden 409
+  `PATIENT_REMINDERS_PENDING_APPROVAL`.
+- **Ajustes** (`GET`/`PATCH /notifications/patient-reminders`): OWNER/ADMIN según el token **y** la
+  BD. Las denegaciones se auditan (`PATIENT_REMINDERS_ACCESS_DENIED`) y los cambios llevan un
+  `AuditLog` en la misma transacción, con el antes y el después.
+- **«Enviarme una prueba»:** el destinatario es siempre el `User.email` de quien la pide, leído de
+  la BD, y nunca el de un paciente. Solo se envía con el interruptor del equipo
+  (`STAFF_EMAIL_NOTIFICATIONS_ENABLED` + lista blanca), a cuentas no demo y a dominios entregables.
+  Límite de 3 en 24 h por usuario y espacio, reservado bajo `pg_advisory_xact_lock` con su
+  `AuditLog`. El resultado se audita solo con un código, sin dirección, asunto ni cuerpo.
+- **Plantilla** (`notifications/email/patient-reminder-email.ts`): solo para la vista previa, con un
+  nombre inventado fijo. No recibe datos de ningún paciente (regla N0-10).
+- **Estado por cita** (`GET /sessions/:id/reminder-preview`): solo el estado y la hora, sin email ni
+  contenido clínico. El rol se toma de la BD: un THERAPIST solo ve sus citas y, sin membresía
+  activa, la respuesta es 403.
+- **Lista permitida de `no-email-sending.security-spec.ts`:** se añade
+  `src/notifications/patient-reminders.service.ts` (prueba al correo propio, revisada por Argos el
+  21/12/2026).
+
+### Requisitos previos a P1 (envío real a pacientes), según Argos (21/12/2026)
+
+1. Un consentimiento propio para los recordatorios por email, en lugar de reutilizar
+   `NotificationPreference.emailEnabled`.
+2. El «sí» registrado desde la consulta (quién, cuándo, origen), además del portal.
+3. El candado del terapeuta («no enviar emails a este paciente»), que recepción y el portal no
+   pueden levantar.
+4. Al activar P1, una migración que ponga a `false` todos los `Workspace.patientRemindersEnabled`
+   (los encendidos en modo prueba no pueden heredarse).
+5. Además: visto bueno del abogado y de Argos (decisión del 07/11).
+
+## M2 · «Preparar la sesión» (`GET /sessions/:id/preparation`)
+
+- Es contenido clínico y el acceso se decide **solo** con `ClinicalAccessService`. ASSISTANT recibe
+  403 antes de leer la cita. Con TREATING se ve todo menos las notas internas ajenas. La autora de
+  un proceso en pausa o cerrado (FORMER_AUTHOR) lo ve en solo lectura y solo lo suyo, y solo de sus
+  citas.
+- Las notas internas (el resumen interno de la sesión y las notas internas del proceso) solo
+  aparecen si eres su autora: la nota y el proceso que se devuelven son siempre los propios.
+- Nunca se devuelven las instrucciones ni las respuestas de las tareas, las respuestas, la
+  interpretación ni las notas de las escalas, ni el texto de los mensajes (solo el número de no
+  leídos).
+- Cada apertura se audita (`SESSION_PREPARATION_VIEWED`). No aparece en la agenda ni en los
+  listados.
+- **Acceso excepcional → 403 (fallo seguro).** `resolveScope` devuelve EXCEPTIONAL antes que
+  FORMER_AUTHOR. Por eso, una OWNER clínica que es autora de un proceso cerrado y tiene un acceso
+  excepcional abierto con ese paciente recibe 403, aunque sin ese acceso podría preparar sus
+  propias citas. Es aceptable: preparar la sesión es del profesional que trata. Si hiciera falta,
+  se resolverá en `ClinicalAccessService`, no en el servicio.
+
 ## Antes de producción (pendiente)
 
 - MFA para las cuentas de terapeutas/administradores.

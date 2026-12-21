@@ -3,7 +3,6 @@ import { PrismaService } from '../database/prisma.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { assertStaffRole } from '../common/auth/assert-staff-role';
 import { ClinicalAccessService } from '../clinical-access/clinical-access.service';
-import { isDemoEnvironment } from '../health/environment.controller';
 import { DEFAULT_TIME_ZONE, isValidTimeZone } from '../scheduling/time-zone.util';
 import { UpdatePatientRemindersDto } from './dto/patient-reminders.dto';
 import { NotificationMailer } from './email/notification-mailer';
@@ -18,6 +17,15 @@ export const TEST_EMAIL_UNAVAILABLE = 'TEST_EMAIL_UNAVAILABLE';
 export const TEST_EMAIL_DAILY_LIMIT_CODE = 'TEST_EMAIL_DAILY_LIMIT';
 
 const SETTINGS_ROLES = ['OWNER', 'ADMIN'] as const;
+
+/**
+ * Modo prueba de M1 (Argos, 21/12): solo con DEMO_ENVIRONMENT = "true" EXACTO, como la carga de
+ * datos de ejemplo (sample-data-eligibility.ts) y el informe de activación. Sin la variable o con
+ * cualquier otro valor la función está apagada: PATCH enabled=true y test-email → 409.
+ */
+export function patientRemindersTrialMode(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.DEMO_ENVIRONMENT === 'true';
+}
 
 // Formas de respuesta: espejo de packages/contracts/src/patient-reminders.ts (la API no importa contracts).
 type Availability = 'PREVIEW_ONLY' | 'PENDING_APPROVAL';
@@ -71,7 +79,7 @@ export class PatientRemindersService {
 
   /** Separado para poder probar los dos entornos. */
   protected isTrialEnvironment(): boolean {
-    return isDemoEnvironment();
+    return patientRemindersTrialMode(process.env);
   }
 
   async getSettings(actor: AuthUser): Promise<PatientRemindersSettings> {
@@ -180,7 +188,14 @@ export class PatientRemindersService {
       select: { id: true, patientId: true, therapistId: true, startsAt: true, status: true },
     });
     if (!session) throw new NotFoundException('Cita no encontrada');
-    if (actor.role === 'THERAPIST' && session.therapistId !== actor.sub) {
+    // Rol según la BD (miembro activo), no solo el token: un THERAPIST con token de otro rol sigue
+    // viendo solo sus citas; sin membresía activa, 403.
+    const member = await this.db().workspaceMember.findFirst({ where: { workspaceId, userId: actor.sub, status: 'ACTIVE' }, select: { role: true } });
+    if (!member) {
+      await this.access.auditDenied(workspaceId, actor, 'session-reminder-preview', 'NOT_MEMBER', session.patientId);
+      throw new ForbiddenException('No autorizado');
+    }
+    if ((member.role === 'THERAPIST' || actor.role === 'THERAPIST') && session.therapistId !== actor.sub) {
       await this.access.auditDenied(workspaceId, actor, 'session-reminder-preview', 'NOT_AUTHOR', session.patientId);
       throw new ForbiddenException('No puedes ver el recordatorio de la cita de otro profesional');
     }

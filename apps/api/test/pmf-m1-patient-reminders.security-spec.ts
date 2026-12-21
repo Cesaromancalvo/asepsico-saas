@@ -5,7 +5,7 @@ import { UpdatePatientRemindersDto } from '../src/notifications/dto/patient-remi
 import { NotificationMailer } from '../src/notifications/email/notification-mailer';
 import { NON_NEUTRAL_WORDS } from '../src/notifications/email/patient-email-layout';
 import { reminderTiming, renderPatientReminderEmail, renderPatientReminderPreview } from '../src/notifications/email/patient-reminder-email';
-import { maskEmail, PatientRemindersService, TEST_EMAIL_DAILY_LIMIT } from '../src/notifications/patient-reminders.service';
+import { maskEmail, PatientRemindersService, patientRemindersTrialMode, TEST_EMAIL_DAILY_LIMIT } from '../src/notifications/patient-reminders.service';
 import { ClinicalAccessService } from '../src/clinical-access/clinical-access.service';
 import { fakeClinicalDb } from './support/fake-clinical-db';
 import { allowTestRecipientDomain, TEST_RECIPIENT_DOMAIN } from './support/test-recipient-domain';
@@ -298,5 +298,50 @@ describe('M1 · vista previa por cita: «Se enviaría…» y nunca se envía', (
   it('una cita de otro espacio → 404', async () => {
     const { service } = setup();
     await expect(service.sessionPreview(actor('owner', 'OWNER'), 's-ws2')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('M1 · modo prueba solo con DEMO_ENVIRONMENT = "true" exacto (Argos 21/12)', () => {
+  allowTestRecipientDomain();
+
+  it.each([[undefined, false], ['', false], ['1', false], ['TRUE', false], ['true ', false], ['false', false], ['true', true]])('DEMO_ENVIRONMENT=%p → %p', (value, expected) => {
+    expect(patientRemindersTrialMode(value === undefined ? {} : { DEMO_ENVIRONMENT: value })).toBe(expected);
+  });
+
+  it.each([undefined, 'yes', 'TRUE'])('con DEMO_ENVIRONMENT=%p el servicio real responde 409 a PATCH y test-email', async (value) => {
+    const { prisma, send } = setup();
+    const service = new PatientRemindersService(prisma, new NotificationMailer(ENV as any, () => ({ send })), new ClinicalAccessService(prisma));
+    const previous = process.env.DEMO_ENVIRONMENT;
+    if (value === undefined) delete process.env.DEMO_ENVIRONMENT; else process.env.DEMO_ENVIRONMENT = value;
+    try {
+      await expect(service.updateSettings(actor('owner', 'OWNER'), { enabled: true })).rejects.toMatchObject({ response: { code: 'PATIENT_REMINDERS_PENDING_APPROVAL' } });
+      await expect(service.sendTestEmail(actor('owner', 'OWNER'))).rejects.toMatchObject({ response: { code: 'PATIENT_REMINDERS_PENDING_APPROVAL' } });
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.DEMO_ENVIRONMENT; else process.env.DEMO_ENVIRONMENT = previous;
+    }
+  });
+
+  it('con DEMO_ENVIRONMENT=true el servicio real sí está en modo prueba', async () => {
+    const { prisma, send } = setup();
+    const service = new PatientRemindersService(prisma, new NotificationMailer(ENV as any, () => ({ send })), new ClinicalAccessService(prisma));
+    const previous = process.env.DEMO_ENVIRONMENT;
+    process.env.DEMO_ENVIRONMENT = 'true';
+    try {
+      await expect(service.sendTestEmail(actor('owner', 'OWNER'))).resolves.toMatchObject({ status: 'SENT' });
+    } finally {
+      if (previous === undefined) delete process.env.DEMO_ENVIRONMENT; else process.env.DEMO_ENVIRONMENT = previous;
+    }
+  });
+});
+
+describe('M1 · vista previa por cita: rol según la BD (Argos 21/12)', () => {
+  it('un THERAPIST en la BD con token de ASSISTANT no ve la cita de otro profesional', async () => {
+    const { service } = setup();
+    await expect(service.sessionPreview(actor('t-a', 'ASSISTANT'), 's-other')).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it('sin membresía activa en el espacio → 403', async () => {
+    const { service } = setup();
+    await expect(service.sessionPreview(actor('desconocido', 'OWNER'), 's-yes')).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
