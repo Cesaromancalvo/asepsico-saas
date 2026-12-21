@@ -28,6 +28,7 @@ import { PatientAgendaService } from './patient-agenda.service';
 import { RescheduleSessionDto, RescheduleSessionTimesDto } from './dto/reschedule-session.dto';
 import { UpdateSessionNotesDto } from './dto/update-session-notes.dto';
 import { SessionsService } from './sessions.service';
+import { SessionPreparationService } from './session-preparation.service';
 
 @ApiTags('sessions')
 @ApiBearerAuth()
@@ -37,6 +38,7 @@ export class SessionsController {
   constructor(
     private readonly sessions: SessionsService,
     private readonly agenda: PatientAgendaService,
+    private readonly preparation: SessionPreparationService,
   ) {}
 
   @Get()
@@ -66,6 +68,24 @@ export class SessionsController {
       user,
       patientId,
       query,
+    );
+  }
+
+  /**
+   * M2 · «Preparar la sesión»: contenido clínico, solo a petición desde la cita. Profesional con
+   * proceso ACTIVO con el paciente (o, en solo lectura, autora de un proceso en pausa o cerrado).
+   * ASSISTANT y OWNER/ADMIN que no tratan: 403 auditado. Contrato en
+   * packages/contracts/src/session-preparation.ts.
+   */
+  @Get(':id/preparation')
+  prepare(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+  ) {
+    return this.preparation.prepare(
+      user.workspaceId,
+      user,
+      id,
     );
   }
 
