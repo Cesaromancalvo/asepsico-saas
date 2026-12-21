@@ -14,6 +14,7 @@ export const PLATFORM_AUDIT_ACTIONS = {
   WAITLIST_PHONE_CLEARED: 'PLATFORM_WAITLIST_PHONE_CLEARED',
   REAUTH_FAILED: 'PLATFORM_REAUTH_FAILED',
   ACCESS_DENIED: 'PLATFORM_ACCESS_DENIED',
+  ACTIVATION_VIEWED: 'PLATFORM_ACTIVATION_VIEWED',
 } as const;
 
 export type PlatformAuditAction = (typeof PLATFORM_AUDIT_ACTIONS)[keyof typeof PLATFORM_AUDIT_ACTIONS];
@@ -25,9 +26,10 @@ type PlatformAuditMetadata =
   | { action: 'PLATFORM_WAITLIST_PHONE_SET'; metadata: { source: 'cli' } }
   | { action: 'PLATFORM_WAITLIST_PHONE_CLEARED'; metadata: { source: 'cli' | 'panel' } }
   | { action: 'PLATFORM_REAUTH_FAILED'; metadata: { operation: 'waitlist-delete' | 'waitlist-phone-delete' } }
-  | { action: 'PLATFORM_ACCESS_DENIED'; metadata: Record<string, never> };
+  | { action: 'PLATFORM_ACCESS_DENIED'; metadata: Record<string, never> }
+  | { action: 'PLATFORM_ACTIVATION_VIEWED'; metadata: { workspaces: number } };
 
-export type PlatformAuditEntry = PlatformAuditMetadata & { actorId: string | null; entityType: 'WaitlistEntry' | 'PlatformAdmin'; entityId?: string };
+export type PlatformAuditEntry = PlatformAuditMetadata & { actorId: string | null; entityType: 'WaitlistEntry' | 'PlatformAdmin' | 'ActivationReport'; entityId?: string };
 
 type AuditDb = Pick<PrismaClient, 'platformAuditLog'> | Pick<Prisma.TransactionClient, 'platformAuditLog'>;
 

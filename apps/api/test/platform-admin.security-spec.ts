@@ -105,7 +105,10 @@ describe('PLATFORM_ADMIN: nada en el código ni en el esquema puede concederlo',
   });
 
   it('los endpoints de plataforma no tocan tablas con workspaceId ni AuditLog de tenant', () => {
-    const platform = files.filter((f) => f.includes(`${join('src', 'platform')}`)).map((f) => readFileSync(f, 'utf8')).join('\n')
+    // Excepción aprobada por Argos (20/12): el informe de activación del E1 lee una lista cerrada de
+    // campos de tablas con workspaceId. Sus límites se comprueban en activation-e1.security-spec.ts.
+    const activationReport = /platform-activation\.(service|view)\.ts$/;
+    const platform = files.filter((f) => f.includes(`${join('src', 'platform')}`) && !activationReport.test(f)).map((f) => readFileSync(f, 'utf8')).join('\n')
       .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '') // sin comentarios
       // Única excepción: el actor de MfaService.runAttempt (contador de fallos por cuenta). Sus fallos
       // se auditan en el workspace PROPIO del admin (el interno vacío), nunca en el de un cliente.

@@ -7,12 +7,15 @@ import { api } from '../lib/api';
 import AdminDayView from '../components/AdminDayView';
 import AppointmentChangesCard from '../components/AppointmentChangesCard';
 import SampleDataNotice from '../components/SampleDataNotice';
+import FirstStepsCard from '../components/FirstStepsCard';
+import { FirstStepsState, loadFirstSteps, redateSampleDataBeforeAgenda } from '../lib/sample-data';
+import { fetchIsDemoEnvironment } from '../lib/environment';
 import SessionOutcomePrompt from '../components/SessionOutcomePrompt';
 import { isOwnSession, outcomeContext, outcomeNotice, shouldAskOutcome } from '../lib/session-outcome';
 import Icon, { EmptyState } from '../components/Icon';
 import { currentPath, loginHref } from '../lib/login-redirect';
 import { invalidateViewer, modalityLabel, useViewer, Viewer } from '../lib/clinical';
-import { appHref, patientHref, patientTasksToReviewHref, sessionHref, taskReviewPatientId, tasksToReviewHref } from '@/lib/routes';
+import { appHref, patientHref, patientTasksToReviewHref, sessionHref, taskReviewPatientId, tasksToReviewHref, TASKS_TO_REVIEW_PAGE } from '@/lib/routes';
 
 type DashboardData = {
   professional: { firstName: string; lastName: string; role: string };
@@ -109,6 +112,9 @@ function ClinicalHome({ viewer }: { viewer: Viewer }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [outcomeMessage, setOutcomeMessage] = useState('');
+  // E1 · «Tres cosas para probar»: null = no se pinta y «Primeros pasos» sigue como siempre.
+  const [firstSteps, setFirstSteps] = useState<FirstStepsState>(null);
+  const role = viewer.role;
 
   /** Tras cerrar una sesión: recarga sin pantalla de carga (la lista no parpadea ni pierde el scroll). */
   async function refresh() {
@@ -119,10 +125,28 @@ function ClinicalHome({ viewer }: { viewer: Viewer }) {
     }
   }
 
+  /**
+   * E1: solo OWNER en entorno de prueba. Primero POST /sample-data/redate (el servidor decide si
+   * mueve las citas de ejemplo al día de entrada) y DESPUÉS se carga la agenda. Para otros roles o
+   * fuera del entorno de prueba no se pregunta nada. Un fallo aquí no impide ver la jornada.
+   */
+  async function prepareSampleSpace(): Promise<boolean> {
+    if (role !== 'OWNER') return false;
+    if (!(await fetchIsDemoEnvironment())) return false;
+    await redateSampleDataBeforeAgenda(role);
+    return true;
+  }
+
   async function load() {
     try {
       setLoading(true);
-      setData(await api<DashboardData>('/dashboard'));
+      const sampleSpace = await prepareSampleSpace();
+      const [dashboard, steps] = await Promise.all([
+        api<DashboardData>('/dashboard'),
+        sampleSpace ? loadFirstSteps(role) : Promise.resolve(null),
+      ]);
+      setData(dashboard);
+      setFirstSteps(steps);
       setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cargar la jornada');
@@ -132,6 +156,17 @@ function ClinicalHome({ viewer }: { viewer: Viewer }) {
   }
 
   useEffect(() => { void load(); }, []);
+
+  // Al volver a la pestaña (p. ej. tras mover una cita o revisar la tarea), se actualizan los pasos.
+  useEffect(() => {
+    if (!firstSteps) return;
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      void loadFirstSteps(role).then((value) => { if (value) setFirstSteps(value); });
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [firstSteps, role]);
 
   const completedOnboarding = useMemo(
     () => data?.onboarding.checklist.filter((item) => item.done).length ?? 0,
@@ -154,6 +189,8 @@ function ClinicalHome({ viewer }: { viewer: Viewer }) {
   const next = data.nextSession;
   // «Tareas por revisar» lleva a las tareas entregadas con el filtro «Por revisar».
   const reviewPatientIds = data.attention.filter((item) => item.type === 'TASK_REVIEW').map((item) => taskReviewPatientId(item.href));
+  // Paso 2 de «Tres cosas para probar»: las tareas entregadas de un paciente, dentro de su ficha.
+  const firstReviewPatientId = reviewPatientIds.find(Boolean) ?? '';
   const attentionHref = (item: DashboardData['attention'][number]) => {
     const reviewPatientId = item.type === 'TASK_REVIEW' ? taskReviewPatientId(item.href) : '';
     return reviewPatientId ? patientTasksToReviewHref(reviewPatientId) : appHref(item.href);
@@ -182,7 +219,16 @@ function ClinicalHome({ viewer }: { viewer: Viewer }) {
 
         <SampleDataNotice viewer={viewer} />
 
-        {!data.onboarding.completed && !data.onboarding.dismissed && (
+        {firstSteps && (
+          <FirstStepsCard
+            state={firstSteps}
+            taskReviewHref={firstReviewPatientId ? patientTasksToReviewHref(firstReviewPatientId) : TASKS_TO_REVIEW_PAGE}
+            onPortalIssued={() => setFirstSteps((current) => current ? { ...current, steps: { ...current.steps, portal: true } } : current)}
+          />
+        )}
+
+        {/* En espacios de prueba (tarjeta visible) no se pide «crear tu primer paciente». */}
+        {!firstSteps && !data.onboarding.completed && !data.onboarding.dismissed && (
           <section className="dashboard-card onboarding-card">
             <div className="onboarding-copy">
               <p className="eyebrow">PRIMEROS PASOS</p>

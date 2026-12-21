@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsString, MaxLength, MinLength } from 'class-validator';
@@ -7,7 +7,8 @@ import { CsrfGuard } from '../common/guards/csrf.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PrismaService } from '../database/prisma.service';
 import { isPlatformAdmin } from './platform-admin.config';
-import { PlatformAdminGuard } from './platform-admin.guard';
+import { PlatformAdminGuard, platformNotFound } from './platform-admin.guard';
+import { activationReportEnabled, PlatformActivationService } from './platform-activation.service';
 import { PlatformWaitlistService } from './platform-waitlist.service';
 
 export class PlatformConfirmPasswordDto {
@@ -25,6 +26,8 @@ const actorOf = (user: AuthUser) => ({ userId: user.sub, workspaceId: user.works
  * Contrato: packages/contracts/src/platform-waitlist.ts.
  *  - GET  /admin/me                     → { platformAdmin } (cualquier sesión; no audita).
  *  - GET  /admin/waitlist               → lista + contadores (audita PLATFORM_WAITLIST_VIEWED).
+ *  - GET  /admin/activation             → informe de activación del E1 (audita PLATFORM_ACTIVATION_VIEWED).
+ *                                          404 si E1_ACTIVATION_REPORT_ENABLED o DEMO_ENVIRONMENT no son "true".
  *  - POST /admin/waitlist/:id/delete    → 204 (contraseña; audita SUPPRESSED o REAUTH_FAILED).
  *  - POST /admin/waitlist/:id/phone/delete → 204 (contraseña; borra SOLO el teléfono; audita
  *                                          PHONE_CLEARED o REAUTH_FAILED).
@@ -33,7 +36,11 @@ const actorOf = (user: AuthUser) => ({ userId: user.sub, workspaceId: user.works
 @ApiExcludeController()
 @Controller('admin')
 export class PlatformController {
-  constructor(private readonly prisma: PrismaService, private readonly waitlist: PlatformWaitlistService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly waitlist: PlatformWaitlistService,
+    private readonly activation: PlatformActivationService,
+  ) {}
 
   @UseGuards(JwtAuthGuard)
   @Header('Cache-Control', 'no-store')
@@ -48,6 +55,17 @@ export class PlatformController {
   @Get('waitlist')
   list(@CurrentUser() user: AuthUser) {
     return this.waitlist.list(user.sub);
+  }
+
+  // Informe de activación del E1 (Argos 20/12). Solo lectura, sin exportación. Con el interruptor
+  // apagado, el mismo 404 que una ruta inexistente. Contrato: packages/contracts/src/activation-report.ts.
+  @UseGuards(PlatformAdminGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Header('Cache-Control', 'no-store')
+  @Get('activation')
+  activationReport(@CurrentUser() user: AuthUser, @Req() req: { originalUrl?: string; url?: string; method: string }) {
+    if (!activationReportEnabled()) throw platformNotFound((req.originalUrl ?? req.url ?? '').split('?')[0], req.method);
+    return this.activation.report(user.sub);
   }
 
   // PlatformAdminGuard ANTES de CsrfGuard: un no admin ve 404, no un 403 de CSRF.

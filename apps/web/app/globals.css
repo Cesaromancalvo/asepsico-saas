@@ -862,3 +862,35 @@ html{scroll-padding-top:var(--demo-banner-height,0px)}
 @media print{.sample-credentials{display:none}}
 
 
+
+/* E1 · «Tres cosas para probar» en Mi jornada (arreglo 2). Estilo B: tokens --color-*, sin degradados. */
+.first-steps-card{display:grid;gap:var(--space-4);padding:var(--space-6);margin-bottom:20px;background:var(--color-surface);border:1px solid var(--color-border-strong)}
+.first-steps-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--space-4)}
+.first-steps-head h2{margin:7px 0 6px;font-size:var(--fs-xl);color:var(--color-text-strong)}
+.first-steps-intro{margin:0;color:var(--color-text-secondary);font-size:var(--fs-sm);line-height:1.5}
+.first-steps-progress-wrap{display:grid;gap:6px;min-width:180px;flex:0 1 220px}
+.first-steps-progress-wrap small{color:var(--color-text-secondary);font-size:var(--fs-xs)}
+.first-steps-progress-wrap .onboarding-progress{background:var(--color-primary-subtle)}
+.first-steps-progress-wrap .onboarding-progress span{background:var(--color-primary)}
+.first-steps-warning{display:flex;align-items:center;gap:var(--space-2);margin:0;padding:10px 12px;border-radius:var(--radius-sm);background:var(--color-info-subtle);color:var(--color-info);font-size:var(--fs-sm);font-weight:600}
+.first-steps-warning svg{flex:none}
+.first-steps-list{display:grid;gap:var(--space-2);margin:0;padding:0;list-style:none}
+.first-steps-list>li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:var(--space-3);padding:14px 16px;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface)}
+.first-steps-list>li.done{background:var(--color-surface-muted)}
+.first-steps-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:var(--radius-pill);background:var(--color-primary-subtle);color:var(--color-primary-text);font-weight:700;font-size:var(--fs-sm)}
+.first-steps-list>li.done .first-steps-mark{background:var(--color-success);color:var(--color-text-on-primary)}
+.first-steps-copy{display:grid;gap:3px;min-width:0}
+.first-steps-copy strong{display:flex;flex-wrap:wrap;align-items:center;gap:8px;color:var(--color-text-strong);font-size:var(--fs-md)}
+.first-steps-copy>span{color:var(--color-text-secondary);font-size:var(--fs-sm);line-height:1.5}
+.first-steps-chip{font-size:var(--fs-xs)}
+.first-steps-action a,.first-steps-action button{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-height:40px}
+.first-steps-portal{grid-column:1 / -1}
+@media(max-width:640px){
+  .first-steps-card{padding:18px}
+  .first-steps-progress-wrap{flex:1 1 100%}
+  .first-steps-list>li{grid-template-columns:28px minmax(0,1fr);align-items:start}
+  .first-steps-action{grid-column:2}
+  .first-steps-action a,.first-steps-action button{width:100%;justify-content:center;white-space:normal}
+  .first-steps-portal .sample-credentials-list>div{grid-template-columns:minmax(0,1fr) auto}
+  .first-steps-portal .sample-credentials-list dt{grid-column:1 / -1}
+}
