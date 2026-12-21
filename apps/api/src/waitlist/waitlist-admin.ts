@@ -5,6 +5,7 @@ import { DECRYPTION_FAILED_PLACEHOLDER } from '../common/crypto/field-encryption
 import { PLATFORM_AUDIT_ACTIONS, writePlatformAudit } from '../platform/platform-audit';
 import { hashWaitlistEmail } from './waitlist-crypto';
 import { normalizeWaitlistPhone } from './waitlist-phone';
+import { waitlistRoute } from './waitlist-route';
 
 /**
  * Gestión de la lista de espera para César: por CLI (prisma/scripts/waitlist-*.ts) y, desde el
@@ -14,10 +15,11 @@ import { normalizeWaitlistPhone } from './waitlist-phone';
 
 /**
  * Columnas del export por defecto: SIN teléfono (condición de Argos). El teléfono solo sale con
- * --with-phone explícito (WAITLIST_CSV_COLUMNS_WITH_PHONE, justo después de email).
+ * --with-phone explícito (WAITLIST_CSV_COLUMNS_WITH_PHONE, justo después de email). `route` no es una
+ * columna de la tabla: se deriva de privacyPolicyVersion y situation (waitlist-route.ts).
  */
 export const WAITLIST_CSV_COLUMNS = [
-  'createdAt', 'name', 'email', 'situation', 'tools', 'professionalsCount', 'source',
+  'createdAt', 'name', 'email', 'situation', 'route', 'tools', 'professionalsCount', 'source',
   'privacyPolicyVersion', 'privacyAcceptedAt',
   'commercialConsentRequested', 'commercialConsentRequestedAt',
   'commercialConsent', 'commercialConsentAt', 'commercialConsentWithdrawnAt',
@@ -32,6 +34,9 @@ export const WAITLIST_CSV_COLUMNS_WITH_PHONE = [
 type CsvColumn = (typeof WAITLIST_CSV_COLUMNS_WITH_PHONE)[number];
 
 type Row = Record<string, unknown>;
+
+/** Columnas derivadas (no se piden a la base de datos). */
+const DERIVED_CSV_COLUMNS: readonly string[] = ['route'];
 
 /**
  * Celda CSV (RFC 4180) a prueba de inyección de fórmulas: un valor que empiece por = + - @,
@@ -49,6 +54,7 @@ export function waitlistCsv(rows: Row[], columns: readonly CsvColumn[] = WAITLIS
   const lines = [columns.join(',')];
   for (const raw of rows) {
     const row = decryptModel('waitlistEntry', raw);
+    if (columns.includes('route')) row.route = waitlistRoute(String(row.privacyPolicyVersion ?? ''), (row.situation as string | null) ?? null);
     if (columns.some((column) => row[column] === DECRYPTION_FAILED_PLACEHOLDER)) unreadable++;
     lines.push(columns.map((column) => csvCell(row[column])).join(','));
   }
@@ -83,7 +89,8 @@ export async function exportWaitlist(prisma: PrismaClient, options: { withPhone?
     const rows = await tx.waitlistEntry.findMany({
       where: { deletedAt: null },
       orderBy: { createdAt: 'asc' },
-      select: Object.fromEntries(columns.map((c) => [c, true])) as Record<CsvColumn, true>,
+      // privacyPolicyVersion siempre: hace falta para derivar `route`.
+      select: Object.fromEntries([...columns.filter((c) => !DERIVED_CSV_COLUMNS.includes(c)), 'privacyPolicyVersion'].map((c) => [c, true])) as Prisma.WaitlistEntrySelect,
     });
     const result = waitlistCsv(rows, columns);
     await writePlatformAudit(tx, { actorId: null, action: PLATFORM_AUDIT_ACTIONS.WAITLIST_EXPORTED, entityType: 'WaitlistEntry', metadata: { count: rows.length, withPhone } });

@@ -45,7 +45,7 @@ const v5Body = (overrides: Record<string, unknown> = {}) => ({
   phone: PHONE,
   situation: 'SELF_EMPLOYED',
   privacyAccepted: true,
-  privacyPolicyVersion: 'lista-espera-v7',
+  privacyPolicyVersion: 'lista-espera-v8',
   formToken: issueFormToken(Date.now() - 10_000),
   ...overrides,
 });
@@ -121,8 +121,8 @@ describe('Normalización del teléfono (criterios 2, 3 y 6)', () => {
     expect(normalizeWaitlistPhone(' '.repeat(17) + '612345678')).toBeNull();
   });
 
-  it('versión aceptada: solo la v7 (la v5 y la v6, retiradas: ver waitlist-retired-v5-v6.security-spec)', () => {
-    expect([...ACCEPTED_WAITLIST_PRIVACY_POLICY_VERSIONS]).toEqual(['lista-espera-v7']);
+  it('versiones aceptadas: la v8 y la v7 en transición (la v5 y la v6, retiradas: ver waitlist-retired-v5-v6.security-spec)', () => {
+    expect([...ACCEPTED_WAITLIST_PRIVACY_POLICY_VERSIONS]).toEqual(['lista-espera-v7', 'lista-espera-v8']);
   });
 });
 
@@ -147,7 +147,7 @@ describe('Alta pública con teléfono (POST /public/waitlist)', () => {
     expect(data.phone).toMatch(ENC);
     expect(JSON.stringify(data)).not.toContain(PHONE_DIGITS);
     expect(decryptField(data.phone)).toBe(PHONE_E164);
-    expect(data.privacyPolicyVersion).toBe('lista-espera-v7');
+    expect(data.privacyPolicyVersion).toBe('lista-espera-v8');
     expect(data.contactPreference).toBe('PHONE_AND_EMAIL');
   });
 
@@ -168,10 +168,11 @@ describe('Alta pública con teléfono (POST /public/waitlist)', () => {
     expect(decryptField(prisma.waitlistEntry.create.mock.calls[0][0].data.phone)).toBe('+351912345678');
   });
 
-  it.each([['sin phone', undefined], ['cadena vacía', ''], ['solo espacios', '   ']])('criterio 4: v7 %s → 400 WAITLIST_PHONE_REQUIRED', async (_label, phone) => {
-    const res = await post(app, v5Body({ phone })).expect(400);
-    expect(res.body.code).toBe('WAITLIST_PHONE_REQUIRED');
-    expect(prisma.waitlistEntry.create).not.toHaveBeenCalled();
+  it.each([['sin phone', undefined], ['cadena vacía', ''], ['solo espacios', '   ']])('criterio 4 (v8, teléfono opcional): %s → 202, phone null y EMAIL_ONLY', async (_label, phone) => {
+    await post(app, v5Body({ phone })).expect(202);
+    const { data } = prisma.waitlistEntry.create.mock.calls[0][0];
+    expect(data.phone).toBeNull();
+    expect(data.contactPreference).toBe('EMAIL_ONLY');
   });
 
   it.each(['lista-espera-v2', 'lista-espera-v3', 'lista-espera-v4'])('versiones retiradas: %s con o sin phone → 400 WAITLIST_POLICY_VERSION_RETIRED, sin el teléfono en la respuesta', async (version) => {

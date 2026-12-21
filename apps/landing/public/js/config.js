@@ -13,16 +13,17 @@ window.ASEPSICO_CONFIG = Object.freeze({
 
   // Versión de la política que acepta quien se apunta (se envía en privacyPolicyVersion). Tiene que
   // coincidir con la que muestra /privacidad-lista-espera/ y estar entre las que acepta la API
-  // (desplegar la API antes que la landing al cambiarla). v7: `phone` obligatorio y sin
-  // `contactPreference` (si llega, la API devuelve 400); la v6 queda archivada en
-  // /privacidad-lista-espera/v6/ (y v1–v5 en sus carpetas).
-  WAITLIST_POLICY_VERSION: 'lista-espera-v7',
+  // (desplegar la API antes que la landing al cambiarla). v8 (oferta «Pide tu espacio de prueba»):
+  // `phone` opcional, sin `contactPreference`, y `situation` dice si pasa consulta en España
+  // (SELF_EMPLOYED y PRACTICE → solicitud de espacio; STUDENT y OTHER = fuera de España → lista de espera).
+  // La v7 queda archivada en /privacidad-lista-espera/v7/ (y v1–v6 en sus carpetas).
+  WAITLIST_POLICY_VERSION: 'lista-espera-v8',
 
   // RED DE SEGURIDAD: formulario de Google Forms, solo si FEATURES.ownWaitlistForm está apagado.
   // Se abre como enlace normal en una pestaña nueva: nunca incrustado.
   FORM_URL: 'https://forms.gle/ceKKYV85j1rq4EHZ9',
 
-  // Política de privacidad del formulario propio (página de la web, versión lista-espera-v7; las anteriores están en /privacidad-lista-espera/v1/ a /v6/).
+  // Política de privacidad del formulario propio (página de la web, versión lista-espera-v8; las anteriores están en /privacidad-lista-espera/v1/ a /v7/).
   // Los enlaces ya van con este href en el HTML; esta constante solo lo sobrescribe si cambia.
   FORM_PRIVACY_URL: '/privacidad-lista-espera/',
 
@@ -75,6 +76,10 @@ window.ASEPSICO_CONFIG = Object.freeze({
   ESPACIO: Object.freeze({
     TIME_ZONE: 'Europe/Madrid',
     PAUSE_FROM: '2026-12-24',
+    // Aviso «a partir del 7 de enero» de la oferta con formulario (Lex, oferta-espacio §3.3): desde el
+    // 23/12 a las 00:00 hasta PAUSE_TO, encima de los botones y en la pantalla de gracias. Hay que
+    // quitarlo el 07/01 (pasa solo: depende de la fecha).
+    AVISO_FROM: '2026-12-23',
     PAUSE_TO: '2027-01-06',
   }),
 

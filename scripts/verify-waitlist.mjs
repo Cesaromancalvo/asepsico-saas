@@ -4,9 +4,10 @@
 // Comprueba: form-token, alta 202 guardada cifrada (sin nombre ni email en claro), alta repetida
 // 202 sin tocar la fila, 3 altas simultáneas del mismo email → una sola fila, sin Origin → 403,
 // text/plain → 415, envío demasiado rápido → 400 y sexto envío desde la misma IP → 429.
-// Política lista-espera-v7 (vigente): teléfono obligatorio (sin teléfono → 400 WAITLIST_PHONE_REQUIRED)
-// y sin preferencia (con contactPreference → 400 WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED); se guarda
-// PHONE_AND_EMAIL. La v5 y la v6 retiradas (400 WAITLIST_POLICY_VERSION_RETIRED, sin filas) con
+// Política lista-espera-v8 (vigente): teléfono opcional (si llega y no es válido → 400
+// WAITLIST_PHONE_INVALID; con teléfono se guarda PHONE_AND_EMAIL) y sin preferencia (con
+// contactPreference → 400 WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED). La v7 sin WAITLIST_V7_ACCEPTED_UNTIL
+// (la CI no la pone) → 400 WAITLIST_POLICY_VERSION_RETIRED. La v5 y la v6 retiradas (400 WAITLIST_POLICY_VERSION_RETIRED, sin filas) con
 // cualquier forma; la CI lo repite con WAITLIST_V6_ACCEPTED_UNTIL aún puesta, que la API ignora.
 // Al terminar borra las filas que ha creado.
 //
@@ -53,7 +54,7 @@ async function formToken(ip) {
 function payload(token, extra = {}) {
   return {
     name: NAME, email: EMAIL, situation: 'SELF_EMPLOYED', tools: 'Agenda ficticia de CI', professionalsCount: 1,
-    source: 'NOT_SAID', privacyAccepted: true, privacyPolicyVersion: 'lista-espera-v7', phone: '+34 600 000 001',
+    source: 'NOT_SAID', privacyAccepted: true, privacyPolicyVersion: 'lista-espera-v8', phone: '+34 600 000 001',
     formToken: token, ...extra,
   };
 }
@@ -113,18 +114,19 @@ async function main() {
   assert((await post(payload(tokens[0].token), { ip: ipB, origin: null })) === 403, 'sin Origin → 403');
   assert((await post(payload(tokens[0].token), { ip: ipB, type: 'text/plain' })) === 415, 'text/plain → 415');
   assert((await prisma.waitlistEntry.count()) === before + 2, 'los envíos rechazados no crean filas');
-  assert((await rowByMarker(0)).contactPreference === 'PHONE_AND_EMAIL' && /^enc:v\d:/.test((await rowByMarker(0)).phone ?? ''), 'v7 con teléfono → PHONE_AND_EMAIL y teléfono cifrado');
+  assert((await rowByMarker(0)).contactPreference === 'PHONE_AND_EMAIL' && /^enc:v\d:/.test((await rowByMarker(0)).phone ?? ''), 'v8 con teléfono → PHONE_AND_EMAIL y teléfono cifrado');
 
-  // Bloque C (otra IP, 2 envíos): reglas de la v7.
+  // Bloque C (otra IP, 3 envíos): reglas de la v8 y la v7 sin transición.
   const ipC = nextIp();
-  const tc = [await formToken(ipC), await formToken(ipC)];
+  const tc = [await formToken(ipC), await formToken(ipC), await formToken(ipC)];
   await sleep((tc[0].minSeconds + 0.5) * 1000);
-  const { phone: _p7, ...v7NoPhone } = payload(tc[0].token, { email: `ci.v7-sin-tel.${run}@example.com` });
-  let res = await postCode(v7NoPhone, ipC);
-  assert(res.status === 400 && res.code === 'WAITLIST_PHONE_REQUIRED', `v7 sin teléfono → 400 WAITLIST_PHONE_REQUIRED (${res.status} ${res.code})`);
-  res = await postCode(payload(tc[1].token, { email: `ci.v7-pref.${run}@example.com`, contactPreference: 'PHONE_AND_EMAIL' }), ipC);
-  assert(res.status === 400 && res.code === 'WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED', `v7 con contactPreference → 400 WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED (${res.status} ${res.code})`);
-  assert((await prisma.waitlistEntry.count()) === before + 2, 'los rechazos de la v7 no crean filas');
+  let res = await postCode(payload(tc[0].token, { email: `ci.v8-tel-malo.${run}@example.com`, phone: '900 123 456' }), ipC);
+  assert(res.status === 400 && res.code === 'WAITLIST_PHONE_INVALID', `v8 con teléfono no válido → 400 WAITLIST_PHONE_INVALID (${res.status} ${res.code})`);
+  res = await postCode(payload(tc[1].token, { email: `ci.v8-pref.${run}@example.com`, contactPreference: 'PHONE_AND_EMAIL' }), ipC);
+  assert(res.status === 400 && res.code === 'WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED', `v8 con contactPreference → 400 WAITLIST_CONTACT_PREFERENCE_NOT_OFFERED (${res.status} ${res.code})`);
+  res = await postCode(payload(tc[2].token, { email: `ci.v7.${run}@example.com`, privacyPolicyVersion: 'lista-espera-v7' }), ipC);
+  assert(res.status === 400 && res.code === 'WAITLIST_POLICY_VERSION_RETIRED', `v7 sin transición → 400 WAITLIST_POLICY_VERSION_RETIRED (${res.status} ${res.code})`);
+  assert((await prisma.waitlistEntry.count()) === before + 2, 'los rechazos de la v8 y la v7 no crean filas');
 
   // Bloque D (otra IP, 3 envíos): la v6 retirada, con las formas que enviaba su formulario.
   const ipD = nextIp();

@@ -7,9 +7,10 @@ type WaitlistSource = 'INSTAGRAM' | 'COLLEAGUE' | 'PROFESSIONAL_COLLEGE' | 'SEAR
 export type PlatformWaitlistCommercialStatus = 'NONE' | 'REQUESTED_UNCONFIRMED' | 'VALID' | 'WITHDRAWN';
 export interface PlatformWaitlistCommercialContract { status: PlatformWaitlistCommercialStatus; at: string | null }
 export type PlatformWaitlistEncryptedField = 'name' | 'email' | 'tools' | 'phone';
+export type PlatformWaitlistRoute = 'SPACE_REQUEST' | 'WAITLIST';
 export interface PlatformWaitlistEntryContract {
   id: string; createdAt: string; isoWeek: string; name: string | null; email: string | null; phone: string | null;
-  situation: WaitlistSituation | null; professionalsCount: number | null; tools: string | null;
+  situation: WaitlistSituation | null; route: PlatformWaitlistRoute; professionalsCount: number | null; tools: string | null;
   source: WaitlistSource | null; privacyPolicyVersion: string; commercial: PlatformWaitlistCommercialContract;
   unreadableFields: PlatformWaitlistEncryptedField[];
 }
@@ -17,11 +18,13 @@ export interface PlatformWaitlistWeekCount { isoWeek: string; weekStart: string;
 export interface PlatformWaitlistCounters {
   totalActive: number; withoutPhone: number; weekly: PlatformWaitlistWeekCount[];
   bySource: Record<WaitlistSource | 'UNSPECIFIED', number>; bySituation: Record<WaitlistSituation | 'UNSPECIFIED', number>;
+  byRoute: Record<PlatformWaitlistRoute, number>;
 }
 export interface PlatformWaitlistResponse { entries: PlatformWaitlistEntryContract[]; counters: PlatformWaitlistCounters; unreadable: number; generatedAt: string }
 
 import { decryptModel } from '../common/crypto/clinical-crypto';
 import { DECRYPTION_FAILED_PLACEHOLDER } from '../common/crypto/field-encryption';
+import { waitlistRoute } from '../waitlist/waitlist-route';
 
 /**
  * Lógica pura del panel (sin BD) para poder probarla: descifrado tolerante, estado comercial y
@@ -130,6 +133,7 @@ export function toEntry(raw: WaitlistRow): PlatformWaitlistEntryContract {
     email: readable('email'),
     phone: readable('phone'),
     situation: (row.situation ?? null) as PlatformWaitlistEntryContract['situation'],
+    route: waitlistRoute(row.privacyPolicyVersion, row.situation),
     professionalsCount: row.professionalsCount ?? null,
     tools: readable('tools'),
     source: (row.source ?? null) as PlatformWaitlistEntryContract['source'],
@@ -142,17 +146,19 @@ export function toEntry(raw: WaitlistRow): PlatformWaitlistEntryContract {
 export function buildCounters(entries: PlatformWaitlistEntryContract[], now: Date): PlatformWaitlistCounters {
   const bySource = Object.fromEntries([...SOURCES, 'UNSPECIFIED'].map((k) => [k, 0])) as PlatformWaitlistCounters['bySource'];
   const bySituation = Object.fromEntries([...SITUATIONS, 'UNSPECIFIED'].map((k) => [k, 0])) as PlatformWaitlistCounters['bySituation'];
+  const byRoute: PlatformWaitlistCounters['byRoute'] = { SPACE_REQUEST: 0, WAITLIST: 0 };
   const weekly: PlatformWaitlistWeekCount[] = lastMadridWeeks(now).map((w) => ({ ...w, count: 0 }));
   const weekIndex = new Map(weekly.map((w, i) => [w.isoWeek, i]));
   for (const entry of entries) {
     bySource[entry.source ?? 'UNSPECIFIED'] += 1;
     bySituation[entry.situation ?? 'UNSPECIFIED'] += 1;
+    byRoute[entry.route] += 1;
     const i = weekIndex.get(entry.isoWeek);
     if (i !== undefined) weekly[i].count += 1;
   }
   // Sin teléfono = null de verdad (altas v2–v4 o teléfono borrado), no las filas con el teléfono ilegible.
   const withoutPhone = entries.filter((e) => e.phone === null && !e.unreadableFields.includes('phone')).length;
-  return { totalActive: entries.length, withoutPhone, weekly, bySource, bySituation };
+  return { totalActive: entries.length, withoutPhone, weekly, bySource, bySituation, byRoute };
 }
 
 export function buildWaitlistResponse(rows: WaitlistRow[], now: Date): PlatformWaitlistResponse {

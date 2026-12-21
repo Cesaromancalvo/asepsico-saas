@@ -576,13 +576,24 @@ img { max-width: 100%; height: auto; }
 .features { list-style: none; display: grid; gap: 0 32px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 600px) { .features { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .feature {
-  display: grid; grid-template-columns: 44px 1fr; column-gap: 14px; align-items: start;
+  display: grid; grid-template-columns: 44px 1fr; column-gap: 14px; align-items: start; align-content: start;
   padding: 22px 0; border-top: 1px solid rgba(112, 100, 210, .22);
 }
 .feature__icon { grid-row: span 2; width: 44px; height: 44px; border-radius: 12px; background: #fff; color: var(--violet); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 1px 2px rgba(61, 61, 71, .06); transition: background-color .3s ease, color .3s ease; }
 .feature:hover .feature__icon { background: var(--violet); color: #fff; }
 .feature__icon .icon { width: 24px; height: 24px; }
-.feature h3 { margin: 2px 0 4px; }
+.feature h3, .feature h4 { margin: 2px 0 4px; font-size: 1.0625rem; font-weight: 600; line-height: 1.2; color: var(--ink); }
+/* La base (agenda, pacientes, historia clínica): tres tarjetas con el mismo peso, antes de lo de entre sesiones. */
+.features--base { gap: 16px; margin: clamp(32px, 5vw, 56px) 0 0; }
+@media (min-width: 600px) { .features--base { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 900px) { .features--base { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.feature--base { padding: 22px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--tint); }
+.feature--base h3 { font-size: 1.125rem; }
+.incluye__rotulo {
+  font-size: clamp(1.25rem, 1.1rem + .6vw, 1.625rem); letter-spacing: -.02em;
+  margin: clamp(40px, 6vw, 64px) 0 0; padding-top: 0;
+}
+.incluye__rotulo + .incluye { margin-top: 16px; }
 .feature p { margin: 0; color: var(--ink-soft); font-size: .9375rem; }
 
 .shot { margin: 0; }
@@ -1005,3 +1016,12 @@ img { max-width: 100%; height: auto; }
 .reply-by__avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; }
 .reply-by__text { display: grid; margin: 0; font-size: .9375rem; line-height: 1.4; color: var(--color-text-secondary); }
 .reply-by__text strong { color: var(--color-text-strong); font-weight: 600; }
+
+/* Oferta «Pide tu espacio de prueba» (lista-espera-v8) */
+@media (min-width: 480px) { .wl-choices__grid--wide { grid-template-columns: minmax(0, 1fr); } }
+.wl-terms { margin: -8px 0 0; padding-left: 32px; font-size: .875rem; line-height: 1.55; color: var(--ink-soft); }
+/* Aviso de Navidad encima del botón (Lex N-b): visible, no en gris. */
+.pausa[data-navidad] { border-left-color: var(--violet); background: var(--tint); color: var(--ink); font-weight: 500; }
+.hero .pausa[data-navidad] { margin: 0 0 16px; max-width: 34em; }
+.wl-submit-wrap .pausa, .waitlist__form .pausa[data-navidad] { margin: 0; }
+.cta-final .pausa--light { max-width: 34em; margin: 0 auto 20px; text-align: left; background: rgba(255, 255, 255, .12); border-left-color: #fff; color: #fff; }
