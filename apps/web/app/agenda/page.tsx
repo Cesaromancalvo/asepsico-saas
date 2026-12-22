@@ -1057,7 +1057,7 @@ export default function AgendaPage() {
                   className="agenda-form-notes"
                   style={{
                     padding: '12px',
-                    borderRadius: '10px',
+                    borderRadius: 'var(--radius-sm)',
                     background:
                       'rgba(230, 158, 0, 0.1)',
                     color: '#755100',
@@ -1074,7 +1074,7 @@ export default function AgendaPage() {
                   className="agenda-form-notes"
                   style={{
                     padding: '12px',
-                    borderRadius: '10px',
+                    borderRadius: 'var(--radius-sm)',
                     background:
                       'rgba(0, 120, 90, 0.08)',
                     color: '#075c47',

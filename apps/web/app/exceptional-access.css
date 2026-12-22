@@ -16,7 +16,7 @@
 .xa-option small{color:var(--text-soft);font-size:var(--fs-xs)}
 .xa-help{margin:8px 0 0;padding:10px 12px;border-radius:var(--r-sm);background:var(--info-soft);color:var(--info);font-size:var(--fs-sm)}
 .xa-link{margin-top:10px;padding:4px 0;border:0;background:none;color:var(--violet-ink);font:inherit;font-size:var(--fs-sm);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
-.xa-link:focus-visible{border-radius:4px}
+.xa-link:focus-visible{border-radius:var(--radius-xs)}
 .xa-miss{margin:6px 0 0;color:var(--text);font-size:var(--fs-sm);font-weight:600}
 .xa-field{margin-bottom:8px}
 .xa-hint{display:grid;gap:6px;color:var(--text-soft);font-size:var(--fs-sm)}
