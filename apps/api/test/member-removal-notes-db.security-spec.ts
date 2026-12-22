@@ -1,0 +1,156 @@
+import { PrismaClient } from '@prisma/client';
+import { decryptField, encryptField } from '../src/common/crypto/field-encryption';
+import { DashboardService } from '../src/dashboard/dashboard.service';
+import { PatientCoreService } from '../src/patients/patient-core.service';
+import { ClinicalProcessesService } from '../src/clinical-processes/clinical-processes.service';
+import { PatientAgendaService } from '../src/sessions/patient-agenda.service';
+import { SessionsService } from '../src/sessions/sessions.service';
+import { MemberRemovalService } from '../src/workspace-members/member-removal.service';
+
+/**
+ * Notas de las citas contra PostgreSQL REAL: la baja de un profesional archiva sus resúmenes internos
+ * y las vistas administrativas no cambian al guardar una nota. Como los demás *-db: solo con
+ * RACE_DATABASE_URL (BD DESECHABLE ya migrada); con RACE_DATABASE_REQUIRED=1 su ausencia hace fallar la
+ * suite. Datos 100 % ficticios.
+ */
+const url = process.env.RACE_DATABASE_URL;
+if (process.env.RACE_DATABASE_REQUIRED === '1' && !url) {
+  throw new Error('RACE_DATABASE_REQUIRED=1 pero RACE_DATABASE_URL no está definida: este test no puede omitirse aquí.');
+}
+const describeDb = url ? describe : describe.skip;
+jest.setTimeout(120_000);
+
+const run = `member-notes-${Date.now()}`;
+const SUMMARY = 'Resumen interno ficticio';
+const HOUR = 3_600_000;
+
+describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)', () => {
+  let prisma: PrismaClient;
+  let n = 0;
+  beforeAll(() => { prisma = new PrismaClient({ datasourceUrl: url }); });
+  afterAll(async () => { await prisma?.$disconnect(); });
+
+  async function space() {
+    const ws = (await prisma.workspace.create({ data: { name: `Consulta ficticia ${run}-${++n}` } })).id;
+    const user = async (role: string, isClinician = role === 'THERAPIST') => {
+      const u = await prisma.user.create({ data: { email: `u${++n}-${run}@example.test`, passwordHash: 'hash-ficticio', firstName: role, lastName: 'Ficticio' } });
+      await prisma.workspaceMember.create({ data: { workspaceId: ws, userId: u.id, role: role as any, isClinician } });
+      return { sub: u.id, workspaceId: ws, role, email: u.email } as any;
+    };
+    const [owner, reception, leaving, target] = [await user('OWNER'), await user('ASSISTANT'), await user('THERAPIST'), await user('THERAPIST')];
+    const patient = await prisma.patient.create({ data: { workspaceId: ws, firstName: 'Paciente', lastName: 'Ficticio' } });
+    const process = await prisma.clinicalProcess.create({ data: { workspaceId: ws, patientId: patient.id, therapistId: leaving.sub, title: 'Proceso ficticio' } });
+    const session = (startsAt: Date, data: any = {}) => prisma.session.create({
+      data: { workspaceId: ws, patientId: patient.id, therapistId: leaving.sub, clinicalProcessId: process.id, startsAt, endsAt: new Date(startsAt.getTime() + 50 * 60_000), ...data },
+    });
+    return { ws, owner, reception, leaving, target, patientId: patient.id, processId: process.id, session };
+  }
+  const inDays = (days: number, hour = 0) => new Date(Date.now() + days * 24 * HOUR + hour * HOUR);
+  const removal = () => new MemberRemovalService(prisma as any);
+  const sessions = () => new SessionsService(prisma as any);
+
+  it('todas las citas futuras pasan al destino, también las que no tienen proceso, y el resumen queda con su autor', async () => {
+    const s = await space();
+    const cipher = encryptField(SUMMARY)!;
+    const future = [
+      await s.session(inDays(3)), await s.session(inDays(4), { internalSummary: cipher, notes: encryptField('Nota ficticia') }),
+      await s.session(inDays(5), { clinicalProcessId: null, internalSummary: cipher }), await s.session(inDays(6), { clinicalProcessId: null }),
+    ];
+    const past = await s.session(inDays(-3), { status: 'COMPLETED', internalSummary: cipher });
+    const result = await removal().remove(s.ws, s.owner, s.leaving.sub, { reassignToUserId: s.target.sub });
+    expect(result.reassignment).toEqual({ toUserId: s.target.sub, processes: 1, futureSessions: 4, archivedProcessNotes: 0 });
+    expect(result.pending.futureSessions).toBe(0);
+
+    const rows = await prisma.session.findMany({ where: { id: { in: future.map((f) => f.id) } } });
+    expect(rows).toHaveLength(4);
+    for (const row of rows) expect(row).toMatchObject({ therapistId: s.target.sub, internalSummary: null });
+    // Escritas a la vez: la fecha de la fila tampoco las distingue.
+    expect(new Set(rows.map((r) => r.updatedAt.getTime())).size).toBe(1);
+    expect(await prisma.session.findUnique({ where: { id: past.id } })).toMatchObject({ therapistId: s.leaving.sub, internalSummary: cipher });
+
+    const archived = await prisma.sessionPrivateNote.findMany({ where: { workspaceId: s.ws }, orderBy: { sessionId: 'asc' } });
+    expect(archived.map((a) => a.sessionId)).toEqual([future[1].id, future[2].id].sort());
+    for (const a of archived) { expect(a).toMatchObject({ authorId: s.leaving.sub, notes: cipher }); expect(decryptField(a.notes)).toBe(SUMMARY); }
+
+    const views = [
+      ...(await Promise.all(future.map((f) => sessions().get(s.ws, s.target, f.id)))),
+      await new ClinicalProcessesService(prisma as any).get(s.ws, s.target, s.processId),
+      await sessions().list(s.ws, s.reception, {} as any), await sessions().list(s.ws, s.owner, {} as any),
+    ];
+    expect(JSON.stringify(views)).not.toContain(SUMMARY);
+  });
+
+  it('si el archivado falla en la BD, se deshace toda la baja', async () => {
+    const s = await space();
+    const kept = await s.session(inDays(3), { internalSummary: encryptField(SUMMARY) });
+    const failing = prisma.$extends({ query: { sessionPrivateNote: { async create() { throw new Error('fallo ficticio'); } } } });
+    await expect(new MemberRemovalService(failing as any).remove(s.ws, s.owner, s.leaving.sub, { reassignToUserId: s.target.sub })).rejects.toThrow('fallo ficticio');
+    expect(await prisma.session.findUnique({ where: { id: kept.id } })).toEqual(kept);
+    expect(await prisma.workspaceMember.findFirst({ where: { workspaceId: s.ws, userId: s.leaving.sub } })).toMatchObject({ status: 'ACTIVE' });
+    expect(await prisma.clinicalProcess.findUnique({ where: { id: s.processId } })).toMatchObject({ therapistId: s.leaving.sub });
+    expect(await prisma.auditLog.count({ where: { workspaceId: s.ws } })).toBe(0);
+  });
+
+  it('si la cita cambia de profesional mientras el anterior guarda, no se escribe nada en ella', async () => {
+    const s = await space();
+    const row = await s.session(inDays(3));
+    // La baja termina justo entre la comprobación de permisos y la escritura de la nota.
+    const interleaved = prisma.$extends({ query: { session: { async updateMany({ args, query }) {
+      await removal().remove(s.ws, s.owner, s.leaving.sub, { reassignToUserId: s.target.sub });
+      return query(args);
+    } } } });
+    await expect(new SessionsService(interleaved as any).updateNotes(s.ws, s.leaving, row.id, { internalSummary: SUMMARY } as any)).rejects.toMatchObject({ status: 404 });
+    expect(await prisma.session.findUnique({ where: { id: row.id } })).toMatchObject({ therapistId: s.target.sub, internalSummary: null });
+    expect(await prisma.auditLog.count({ where: { workspaceId: s.ws, action: 'SESSION_NOTES_UPDATED' } })).toBe(0);
+  });
+
+  it('una nota guardada a la vez que la reasignación nunca queda a la vista del destino', async () => {
+    for (let i = 0; i < 8; i += 1) {
+      const s = await space();
+      const row = await s.session(inDays(3), i % 2 ? { internalSummary: encryptField(SUMMARY) } : {});
+      await Promise.allSettled([
+        sessions().updateNotes(s.ws, s.leaving, row.id, { internalSummary: `${SUMMARY} nuevo` } as any),
+        removal().remove(s.ws, s.owner, s.leaving.sub, { reassignToUserId: s.target.sub }),
+      ]);
+      const after = await prisma.session.findUniqueOrThrow({ where: { id: row.id } });
+      if (after.therapistId === s.target.sub) expect(after.internalSummary).toBeNull();
+      else expect(after.internalSummary).not.toBeNull();
+    }
+  });
+
+  it('otro espacio: la baja en uno no toca las citas del mismo profesional en el otro', async () => {
+    const a = await space();
+    const b = await space();
+    await prisma.workspaceMember.create({ data: { workspaceId: b.ws, userId: a.leaving.sub, role: 'THERAPIST', isClinician: true } });
+    const foreign = await b.session(inDays(3), { therapistId: a.leaving.sub, clinicalProcessId: null, internalSummary: encryptField(SUMMARY) });
+    await a.session(inDays(4), { internalSummary: encryptField(SUMMARY) });
+    await removal().remove(a.ws, a.owner, a.leaving.sub, { reassignToUserId: a.target.sub });
+    expect(await prisma.session.findUnique({ where: { id: foreign.id } })).toEqual(foreign);
+    expect(await prisma.sessionPrivateNote.count({ where: { workspaceId: b.ws } })).toBe(0);
+  });
+
+  it('guardar una nota no cambia lo que reciben recepción ni la administración: agenda, cita, ficha y panel', async () => {
+    const s = await space();
+    const today = new Date(); today.setHours(12, 0, 0, 0);
+    const row = await s.session(today);
+    await s.session(inDays(5));
+    const snapshot = async () => {
+      const out: unknown[] = [];
+      for (const actor of [s.reception, s.owner]) {
+        out.push(
+          await sessions().list(s.ws, actor, {} as any), await sessions().get(s.ws, actor, row.id),
+          await new PatientAgendaService(prisma as any).agenda(s.ws, actor, s.patientId),
+          await new PatientCoreService(prisma as any).list(s.ws, actor, {} as any), await new PatientCoreService(prisma as any).get(s.ws, actor, s.patientId),
+        );
+      }
+      const { sessions: rows, nextSession } = await new DashboardService(prisma as any).get(s.owner);
+      return JSON.stringify([...out, rows, nextSession?.id === row.id ? null : nextSession]);
+    };
+    const before = await snapshot();
+    expect(JSON.parse(before)[10]).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await sessions().updateNotes(s.ws, s.leaving, row.id, { notes: 'Nota ficticia', internalSummary: SUMMARY } as any);
+    expect((await prisma.session.findUniqueOrThrow({ where: { id: row.id } })).updatedAt.getTime()).toBeGreaterThan(row.updatedAt.getTime());
+    expect(await snapshot()).toBe(before);
+  });
+});
