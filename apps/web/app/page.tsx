@@ -11,11 +11,12 @@ import FirstStepsCard from '../components/FirstStepsCard';
 import { FirstStepsState, loadFirstSteps, redateSampleDataBeforeAgenda } from '../lib/sample-data';
 import { fetchIsDemoEnvironment } from '../lib/environment';
 import SessionOutcomePrompt from '../components/SessionOutcomePrompt';
+import { canPrepareFromDay } from '../lib/session-preparation';
 import { isOwnSession, outcomeContext, outcomeNotice, shouldAskOutcome } from '../lib/session-outcome';
 import Icon, { EmptyState } from '../components/Icon';
 import { currentPath, loginHref } from '../lib/login-redirect';
 import { invalidateViewer, modalityLabel, useViewer, Viewer } from '../lib/clinical';
-import { appHref, patientHref, patientTasksToReviewHref, sessionHref, taskReviewPatientId, tasksToReviewHref, TASKS_TO_REVIEW_PAGE } from '@/lib/routes';
+import { appHref, patientHref, patientTasksToReviewHref, prepareSessionHref, sessionHref, taskReviewPatientId, tasksToReviewHref, TASKS_TO_REVIEW_PAGE } from '@/lib/routes';
 
 type DashboardData = {
   professional: { firstName: string; lastName: string; role: string };
@@ -25,6 +26,8 @@ type DashboardData = {
     startsAt: string;
     endsAt: string;
     type: string;
+    status?: string;
+    therapistId?: string | null;
     location?: string | null;
     patient: { id: string; firstName: string; lastName: string };
     clinicalProcess?: { modality: string } | null;
@@ -257,7 +260,9 @@ function ClinicalHome({ viewer }: { viewer: Viewer }) {
             </div>
             <div className="next-session-actions">
               <Link href={patientHref(next.patient.id)} className="banner-secondary">Abrir ficha</Link>
-              <Link href={sessionHref(next.id)} className="banner-primary">Preparar sesión<Icon name="arrowRight" size={16} /></Link>
+              {canPrepareFromDay({ ...next, status: next.status ?? 'SCHEDULED' }, viewer)
+                ? <Link href={prepareSessionHref(next.id)} className="banner-primary">Preparar sesión<Icon name="arrowRight" size={16} /></Link>
+                : <Link href={sessionHref(next.id)} className="banner-primary">Ver cita<Icon name="arrowRight" size={16} /></Link>}
             </div>
           </section>
         ) : (
@@ -285,7 +290,9 @@ function ClinicalHome({ viewer }: { viewer: Viewer }) {
                   <div className="session-time"><strong>{formatTime(session.startsAt)}</strong><span>{Math.round((new Date(session.endsAt).getTime() - new Date(session.startsAt).getTime()) / 60000)} min</span></div>
                   <div className="session-avatar purple">{session.patient.firstName[0]}{session.patient.lastName[0]}</div>
                   <div className="session-copy"><div className="session-name"><strong>{session.patient.firstName} {session.patient.lastName}</strong><span>{session.type}</span></div><p>{session.clinicalProcess ? `Proceso clínico · ${modalityLabel(session.clinicalProcess.modality) ?? 'Modalidad no definida'}` : 'Sin proceso asociado'}</p><small className={`session-status ui-chip ${session.status === 'SCHEDULED' ? 'chip-violet' : session.status === 'COMPLETED' ? 'chip-green' : 'chip-neutral'}`}>{SESSION_STATUS_LABEL[session.status] ?? session.status}</small></div>
-                  <div className="session-buttons"><Link href={patientHref(session.patient.id)} className="small-secondary">Abrir caso</Link><Link href={sessionHref(session.id)} className="small-primary">Preparar</Link></div>
+                  <div className="session-buttons"><Link href={patientHref(session.patient.id)} className="small-secondary">Abrir caso</Link>{canPrepareFromDay(session, viewer)
+                    ? <Link href={prepareSessionHref(session.id)} className="small-primary">Preparar<span className="sr-only"> la sesión de {session.patient.firstName} {session.patient.lastName}</span></Link>
+                    : <Link href={sessionHref(session.id)} className="small-primary">Ver cita<span className="sr-only"> de {session.patient.firstName} {session.patient.lastName}</span></Link>}</div>
                   {shouldAskOutcome(session, viewer) && (
                     <SessionOutcomePrompt
                       sessionId={session.id}

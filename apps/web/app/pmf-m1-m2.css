@@ -1,0 +1,63 @@
+/* ---------- M1 · Recordatorios de cita (solo espacio de prueba) ---------- */
+.pr-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--gap);align-items:start}
+.pr-rule{margin:14px 0 20px}
+.pr-sender{display:grid;gap:8px;padding-top:18px;border-top:1px solid var(--border)}
+.pr-sender .field{margin:0}
+.pr-sender .button{justify-self:start;margin-top:6px}
+.pr-replaced{margin:0;padding:10px 12px;border-radius:var(--radius-sm);background:var(--warning-soft);color:var(--warning);font-size:var(--fs-sm)}
+.pr-feedback{margin:14px 0 0;padding:10px 12px;border-radius:var(--radius-sm);font-size:var(--fs-sm);font-weight:500}
+.pr-feedback.is-ok{background:var(--success-soft);color:var(--success)}
+.pr-feedback.is-error{background:var(--danger-soft);color:var(--danger)}
+.pr-test-hint{margin-top:10px}
+.patient-card .pr-preview-hint{margin:-8px 0 14px}
+.pr-mail{overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface)}
+.pr-mail dl{display:grid;gap:6px;margin:0;padding:14px 16px;border-bottom:1px solid var(--border);background:var(--surface-soft);font-size:var(--fs-sm)}
+.pr-mail dl div{display:grid;grid-template-columns:58px minmax(0,1fr);gap:8px}
+.pr-mail dt{color:var(--text-soft)}
+.pr-mail dd{margin:0;color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.pr-mail-body{margin:0;padding:18px 16px;color:var(--text);font-size:var(--fs-md);line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.pr-from-notices{margin:18px 0 0}
+
+/* En el detalle de la cita */
+.pr-note{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding:12px 14px;border-radius:var(--radius-md);background:var(--tint);color:var(--ink);font-size:var(--fs-sm);line-height:1.5}
+.pr-note>.ui-icon{margin-top:1px;color:var(--violet-ink)}
+.pr-note p{margin:0}
+.pr-note .pr-note-small{color:var(--text-soft)}
+.pr-inline-button{padding:0;border:0;background:transparent;cursor:pointer}
+
+/* ---------- M2 · Preparar la sesión ---------- */
+.sp-header-actions{display:flex;flex-wrap:wrap;gap:10px}
+.sp-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px}
+.sp-heading h2{margin:0}
+.sp-heading p{margin:4px 0 0;color:var(--text-soft);font-size:var(--fs-md)}
+.sp-loading{margin:0;padding:28px 0;color:var(--text-soft)}
+.sp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.sp-block{min-width:0;padding:18px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-soft);font-size:var(--fs-md);line-height:1.55;overflow-wrap:anywhere}
+.sp-block.is-wide{grid-column:1/-1}
+/* El proceso ocupa la columna izquierda; tareas, escalas y mensajes se apilan a la derecha. */
+.sp-block.is-tall{grid-row:span 3}
+.sp-block h3{display:flex;align-items:center;gap:8px;margin:0 0 10px}
+.sp-block h3 .ui-icon{color:var(--violet-ink)}
+.sp-block h4{margin:14px 0 4px;color:var(--ink);font-size:var(--fs-sm);font-weight:600}
+.sp-block p{margin:0}
+.sp-block .sp-date{margin-bottom:6px;color:var(--text-soft);font-size:var(--fs-sm)}
+.sp-text{white-space:pre-wrap}
+.sp-block .sp-process{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:6px;color:var(--ink)}
+.sp-block .sp-none{color:var(--text-soft)}
+.sp-block>.text-link{margin-top:10px}
+.sp-list{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.sp-list li{display:grid;gap:2px;justify-items:start}
+.sp-list small{color:var(--text-soft);font-size:var(--fs-sm)}
+.sp-block .sp-task-link{font-size:var(--fs-md)}
+.therapeutic-task-card:focus{outline:var(--focus-width) solid var(--focus-color);outline-offset:var(--focus-offset)}
+
+@media(max-width:1000px){.pr-layout{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){
+  .sp-grid{grid-template-columns:minmax(0,1fr)}
+  .sp-block{padding:16px}
+  .sp-block.is-tall{grid-row:auto}
+  .sp-header-actions{width:100%}
+  .sp-header-actions>*{flex:1 1 100%}
+  .pr-layout .button{width:100%}
+  .sp-block .text-link,.pr-note .text-link{min-height:44px}
+}

@@ -13,7 +13,7 @@ import { useOpeningReasonPrompt } from '@/components/OpeningReasonPicker';
 import { api } from '@/lib/api';
 import { canManageProcess, changeProcessStatus, fetchConsultationReason, isAdminRole, isStaffWithProcessAccess, modalityLabel, processLabel, processTitle, therapistName, usePatientClinicalAccess, useViewer } from '@/lib/clinical';
 import { OpeningCancelled, withOpeningReason } from '@/lib/exceptional-access';
-import { appHref, patientHref, processHref, sessionHref, queryId } from '@/lib/routes';
+import { appHref, patientHref, prepareSessionHref, processHref, sessionHref, queryId } from '@/lib/routes';
 import SessionOutcomePrompt, { usePendingOutcomeSessions } from '@/components/SessionOutcomePrompt';
 import { isOwnSession, outcomeContext, outcomeEnabledForRecord, outcomeNotice, timelineSessionId } from '@/lib/session-outcome';
 import { isTaskOverdue, OVERDUE_LABEL } from '@/lib/task-due';
@@ -194,7 +194,7 @@ export default function PatientRecordPage(){
     : pendingTasks[0]
       ? { title:'Seguimiento entre sesiones', detail:`${pendingTasks[0].title}${pendingTasks[0].dueDate?` · ${isTaskOverdue(pendingTasks[0])?'vencida desde el':'vence'} ${formatDate(pendingTasks[0].dueDate)}`:''}`, href:patientHref(patientId, 'tasks'), cta:'Abrir tareas' }
       : patient?.summary.nextSession
-        ? { title:'Preparar la próxima sesión', detail:formatDate(patient.summary.nextSession.startsAt,true), href:sessionHref(patient.summary.nextSession.id), cta:'Abrir sesión' }
+        ? { title:'Preparar la próxima sesión', detail:formatDate(patient.summary.nextSession.startsAt,true), href:prepareSessionHref(patient.summary.nextSession.id), cta:'Preparar sesión' }
         : { title:'Programar el siguiente paso', detail:'No hay una cita ni una tarea pendiente.', href:`/agenda?patientId=${patientId}`, cta:'Programar cita' };
 
   function updateField(field:keyof ClinicalHistory,value:string){ setHistory(current=>({...current,[field]:value})); setSavedMessage('Cambios sin guardar'); }

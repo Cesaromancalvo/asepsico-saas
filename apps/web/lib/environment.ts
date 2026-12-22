@@ -41,6 +41,24 @@ export function useIsDemoEnvironment(): boolean {
   return demo;
 }
 
+/**
+ * Para enseñar algo SOLO en el espacio de prueba (p. ej. el apartado «Recordatorios»): al revés que
+ * el aviso de arriba, no se muestra hasta saberlo, para que no parpadee en una consulta real.
+ */
+export function useTrialSpace(): boolean {
+  const [trial, setTrial] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    fetchIsDemoEnvironment().then((value) => {
+      if (!cancelled) setTrial(value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return trial;
+}
+
 /** Microcopys de apoyo del piloto demo (texto de Lex Psi, aviso-entorno-prueba.md §2). */
 export const DEMO_HINT = {
   newPatient: 'Inventa este paciente. No uses nombres, iniciales ni datos de personas reales.',

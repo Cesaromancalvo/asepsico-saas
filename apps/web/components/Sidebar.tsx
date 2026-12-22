@@ -9,6 +9,8 @@ import { fetchPendingCount } from '../lib/booking-client';
 import { invalidateViewer, isAdminRole, isStaffWithProcessAccess, ROLE_LABEL, useViewer } from '../lib/clinical';
 import { invalidateTermsStatus, useTermsStatus } from '../lib/legal';
 import { invalidatePlatformAdmin, PANEL_PATH, usePlatformAdmin } from '../lib/platform-waitlist';
+import { useTrialSpace } from '../lib/environment';
+import { PATIENT_REMINDERS_PATH } from '../lib/patient-reminders';
 import Icon, { IconName } from './Icon';
 import { BellButton, NotificationPanel, useNotificationBell } from './NotificationBell';
 import BrandMark from './BrandMark';
@@ -31,8 +33,9 @@ function useSidebarCollapsed(): boolean {
   return collapsed;
 }
 // adminOnly: solo OWNER/ADMIN. processAccess: roles que entran en procesos y mensajes (no ASSISTANT).
+// trialOnly: solo en el espacio de prueba (fuera, la función sigue apagada y no se ofrece).
 // noAssistant: recepción no lo gestiona (el QR de alta es de cada profesional).
-type NavItem = { href: string; label: string; icon: IconName; adminOnly?: boolean; processAccess?: boolean; noAssistant?: boolean; pendingBadge?: boolean };
+type NavItem = { href: string; label: string; icon: IconName; adminOnly?: boolean; processAccess?: boolean; noAssistant?: boolean; trialOnly?: boolean; pendingBadge?: boolean };
 // Grupos (spec fase 2, D1): lo diario arriba y lo administrativo abajo. Mismos apartados, rutas y
 // visibilidad por rol que la lista plana anterior; solo cambia el orden.
 const navigationGroups: { id: string; label: string; items: NavItem[] }[] = [
@@ -70,6 +73,7 @@ const navigationGroups: { id: string; label: string; items: NavItem[] }[] = [
     items: [
       { href: '/management', label: 'Gestión', icon: 'wallet' },
       { href: '/settings/team', label: 'Equipo', icon: 'team', adminOnly: true },
+      { href: PATIENT_REMINDERS_PATH, label: 'Recordatorios', icon: 'clock', adminOnly: true, trialOnly: true },
       // «Mi cuenta»: seguridad (contraseña, verificación en dos pasos) y avisos por email.
       // El pie de los emails al equipo remite a «Mi cuenta».
       { href: '/settings/security', label: 'Mi cuenta', icon: 'shield' },
@@ -80,6 +84,7 @@ const navigationGroups: { id: string; label: string; items: NavItem[] }[] = [
 export default function Sidebar() {
   const pathname = usePathname();
   const viewer = useViewer();
+  const trial = useTrialSpace();
   const collapsed = useSidebarCollapsed();
   const tip = (label: string) => (collapsed ? label : undefined);
   const workspaceName = viewer?.workspaceName || 'Tu consulta';
@@ -123,6 +128,7 @@ export default function Sidebar() {
   const bell = useNotificationBell(Boolean(viewer?.role), pathname);
   const bellPanelId = 'avisos-desplegable';
   const canSee = (item: NavItem) =>
+    (!item.trialOnly || trial) &&
     (!item.adminOnly || isAdminRole(viewer?.role)) &&
     (!item.processAccess || isStaffWithProcessAccess(viewer?.role)) &&
     (!item.noAssistant || (viewer?.role != null && viewer.role !== 'ASSISTANT'));
