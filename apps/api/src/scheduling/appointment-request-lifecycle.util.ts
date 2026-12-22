@@ -150,7 +150,8 @@ async function closeRequestsOfCancelledSessions(tx: Tx, workspaceId: string, row
  *  - Sobre una cita que se cancela: closeRequestsOfCancelledSessions (sin aviso propio).
  *  - Sobre una cita que sigue en pie: REJECTED con "contacta con la consulta" y su aviso.
  *  - De cita nueva: REJECTED; con aviso solo si no se cancela ninguna cita (si no, lo cubre el aviso
- *    único de citas canceladas, que ya remite a la consulta).
+ *    único de citas canceladas, que lo dice).
+ * `newRequestRejected`: se ha rechazado de verdad alguna de cita nueva (no cuenta la que otro resolvió antes).
  */
 export async function closePendingRequestsOfProcess(
   tx: Tx,
@@ -159,7 +160,7 @@ export async function closePendingRequestsOfProcess(
   actorId: string,
   cause: string,
   cancelledSessionIds: string[] = [],
-) {
+): Promise<{ requestIds: string[]; newRequestRejected: boolean }> {
   const pending = await tx.appointmentRequest.findMany({ where: { workspaceId, clinicalProcessId, status: 'PENDING' }, orderBy: { id: 'asc' }, select: PENDING_SELECT });
   const onCancelled = (row: PendingRow) => row.sessionId !== null && cancelledSessionIds.includes(row.sessionId);
   const closed = await closeRequestsOfCancelledSessions(tx, workspaceId, pending.filter(onCancelled), actorId, { cause, clinicalProcessId });
@@ -174,7 +175,7 @@ export async function closePendingRequestsOfProcess(
     });
     await notifyPatientOfRequestUpdates(tx, workspaceId, changed.filter((row) => row.type !== 'NEW' || !cancelledSessionIds.length), 'REJECTED');
   }
-  return [...closed, ...changed.map((row) => row.id)];
+  return { requestIds: [...closed, ...changed.map((row) => row.id)], newRequestRejected: changed.some((row) => row.type === 'NEW') };
 }
 
 /**

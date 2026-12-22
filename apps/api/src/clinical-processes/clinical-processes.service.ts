@@ -388,8 +388,9 @@ export class ClinicalProcessesService {
       // Criterio 21 de la reserva desde el portal: un proceso que deja de estar ACTIVO no deja
       // solicitudes de cita pendientes. Las que tocan una cita que se cancela aquí no llevan aviso
       // propio: el paciente recibe uno solo, el de citas canceladas, más abajo.
+      let newRequestRejected = false;
       if (status !== 'ACTIVE') {
-        await closePendingRequestsOfProcess(tx, workspaceId, id, actor.sub, `CLINICAL_PROCESS_${status}`, cancelledIds);
+        ({ newRequestRejected } = await closePendingRequestsOfProcess(tx, workspaceId, id, actor.sub, `CLINICAL_PROCESS_${status}`, cancelledIds));
       }
 
       if (cancelledIds.length) {
@@ -407,7 +408,7 @@ export class ClinicalProcessesService {
           })),
         });
         // Un solo aviso en el portal, sin mencionar el cierre. Sin correo ni SMS.
-        await notifyPatientOfBulkCancellation(tx, { workspaceId, patientId: process.patientId, sessionIds: cancelledIds, now });
+        await notifyPatientOfBulkCancellation(tx, { workspaceId, patientId: process.patientId, sessionIds: cancelledIds, newRequestRejected, now });
       }
 
       await tx.auditLog.create({

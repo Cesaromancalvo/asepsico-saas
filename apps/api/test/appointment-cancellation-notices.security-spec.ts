@@ -225,7 +225,7 @@ describe('Cierre de un proceso con citas futuras: un solo aviso', () => {
     expect(p.__store.appointmentRequest.every((r: any) => r.status === 'REJECTED')).toBe(true);
     const notices = patientNotices(p);
     expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatchObject({ workspaceId: WS, patientId: 'pat-1', title: 'Citas canceladas', body: 'Se han cancelado tus próximas citas. Contacta con tu consulta si tienes dudas.' });
+    expect(notices[0]).toMatchObject({ workspaceId: WS, patientId: 'pat-1', title: 'Citas canceladas', body: 'Se han cancelado tus próximas citas. Tu solicitud de cita nueva no se ha podido aceptar. Contacta con tu consulta si tienes dudas.' });
     for (const secret of [...SECRETS, 'proceso', 'alta']) expect(JSON.stringify(notices[0])).not.toContain(secret);
     expect(audits(p, 'CLINICAL_PROCESS_STATUS_CHANGED')[0].metadata).toMatchObject({ cancelledFutureSessions: 2, patientPortalNotice: true });
     expectNothingLeavesTheApp(p);
@@ -243,6 +243,38 @@ describe('Cierre de un proceso con citas futuras: un solo aviso', () => {
     expect(patientNotices(p).map((n: any) => ({ title: n.title, body: n.body }))).toEqual([{ title, body }]);
     if (session.includes(otherProfessional)) expect(row(p, 'session', 'ses-b').status).toBe('SCHEDULED');
     expectNothingLeavesTheApp(p);
+
+    // Con una petición de cita nueva pendiente: sigue siendo un solo aviso, que además lo dice.
+    const q = seed({ session, appointmentRequest: [request('req-new', 'NEW')] });
+    await processes(q).changeStatus(WS, therapist, 'proc-a', 'CLOSED' as any, { cancelFutureSessions: true });
+    expect(row(q, 'appointmentRequest', 'req-new').status).toBe('REJECTED');
+    const withNew = body.replace('Contacta con', 'Tu solicitud de cita nueva no se ha podido aceptar. Contacta con');
+    expect(patientNotices(q).map((n: any) => ({ title: n.title, body: n.body }))).toEqual([{ title, body: withNew }]);
+    expectNothingLeavesTheApp(q);
+  });
+
+  it.each([
+    ['otro cambio pedido', [request('req-1', 'RESCHEDULE')]],
+    ['una cita nueva ya resuelta', [request('req-1', 'NEW', { status: 'CANCELLED', heldStartsAt: null })]],
+    ['una cita nueva pedida a otro profesional', [request('req-1', 'NEW', { therapistId: 't-b', clinicalProcessId: 'proc-b' })]],
+    ['una cita nueva de otro paciente', [request('req-1', 'NEW', { patientId: 'pat-2', clinicalProcessId: 'proc-2' })]],
+  ])('sin rechazar ninguna cita nueva (%s) el aviso no lo menciona', async (_label, appointmentRequest) => {
+    const p = seed({ appointmentRequest });
+    await processes(p).changeStatus(WS, therapist, 'proc-a', 'CLOSED' as any, { cancelFutureSessions: true });
+    expect(patientNotices(p).map((n: any) => n.body)).toEqual(['Se ha cancelado tu próxima cita. Contacta con tu consulta si tienes dudas.']);
+  });
+
+  it('si otra persona resuelve la cita nueva justo antes, el aviso no dice que se ha rechazado', async () => {
+    const p = seed({ appointmentRequest: [request('req-1', 'NEW')] });
+    const find = p.appointmentRequest.findMany.bind(p.appointmentRequest);
+    p.appointmentRequest.findMany = async (args: any) => {
+      const rows = (await find(args)).map((r: any) => ({ ...r }));
+      if (args.where?.clinicalProcessId === 'proc-a') row(p, 'appointmentRequest', 'req-1').status = 'CANCELLED';
+      return rows;
+    };
+    await processes(p).changeStatus(WS, therapist, 'proc-a', 'CLOSED' as any, { cancelFutureSessions: true });
+    expect(row(p, 'appointmentRequest', 'req-1').status).toBe('CANCELLED');
+    expect(patientNotices(p).map((n: any) => n.body)).toEqual(['Se ha cancelado tu próxima cita. Contacta con tu consulta si tienes dudas.']);
   });
 
   it('cancelación pendiente sobre una cita que se cancela: Aprobada, auditada y un solo aviso', async () => {

@@ -135,6 +135,28 @@ describeDb('Aviso de cita cancelada (PostgreSQL real)', () => {
     expect(await prisma.auditLog.count({ where: { workspaceId: ids.ws, entityId: request.id, action: 'APPOINTMENT_REQUEST_REJECTED' } })).toBe(0);
   });
 
+  it.each([true, false])('cerrar el proceso con una cita futura (petición de cita nueva pendiente: %s): un solo aviso, que lo dice solo si la había', async (withNew) => {
+    const s = await scenario();
+    if (withNew) {
+      const session = await prisma.session.findUniqueOrThrow({ where: { id: s.sessionId } });
+      const startsAt = new Date(session.startsAt.getTime() + 3 * 3_600_000);
+      await prisma.appointmentRequest.create({
+        data: {
+          workspaceId: ids.ws, patientId: s.patientId, therapistId: ids.therapist, clinicalProcessId: s.processId, type: 'NEW', status: 'PENDING',
+          startsAt, endsAt: new Date(startsAt.getTime() + 50 * 60_000), heldStartsAt: startsAt, requestedByAccountId: s.portal.portalAccountId, accessorType: 'PATIENT', expiresAt: startsAt,
+        },
+      });
+    }
+    await new ClinicalProcessesService(prisma as any).changeStatus(ids.ws, therapist(), s.processId, 'CLOSED', { cancelFutureSessions: true });
+    expect(await pending(s.patientId)).toBe(0);
+    expect(await prisma.appointmentRequest.count({ where: { workspaceId: ids.ws, patientId: s.patientId, status: 'REJECTED' } })).toBe(withNew ? 1 : 0);
+    const notices = await prisma.notification.findMany({ where: { workspaceId: ids.ws, patientId: s.patientId, audience: 'PATIENT' }, select: { title: true, body: true, deliveries: true } });
+    expect(notices).toEqual([{
+      title: 'Cita cancelada', deliveries: [],
+      body: `Se ha cancelado tu próxima cita. ${withNew ? 'Tu solicitud de cita nueva no se ha podido aceptar. ' : ''}Contacta con tu consulta si tienes dudas.`,
+    }]);
+  });
+
   it('cerrar el proceso con una petición sobre una cita que sigue en pie: Rechazada, con su aviso', async () => {
     const s = await scenario();
     const request = await new PortalBookingService(prisma as any).cancelRequest(s.portal, { sessionId: s.sessionId });
