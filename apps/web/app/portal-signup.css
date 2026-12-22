@@ -32,7 +32,7 @@
 .ps-dialog .agenda-modal-header{margin-bottom:16px}
 .ps-dialog .agenda-modal-header h2{margin:0;font-size:var(--fs-xl);line-height:1.3}
 .ps-dialog .agenda-modal-header h2:focus{outline:none}
-.ps-dialog-kicker{margin:0 0 4px;color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.ps-dialog-kicker{margin:0 0 4px;color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600}
 .ps-dialog-text{margin:0 0 16px;color:var(--text);font-size:var(--fs-md)}
 .ps-dialog-foot{margin:18px 0 0;color:var(--text-soft);font-size:var(--fs-sm)}
 .ps-dialog-foot a{color:var(--violet-ink);font-weight:600}
@@ -71,7 +71,7 @@
 .ps-qr-head p{margin:0}
 .ps-qr-body{display:grid;grid-template-columns:minmax(260px,320px) minmax(0,1fr);gap:28px;align-items:start}
 .ps-poster{display:grid;justify-items:center;gap:10px;padding:24px 20px;border:1px solid var(--border);border-radius:var(--r-lg);background:#fff;text-align:center}
-.ps-poster-kicker{margin:0;color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.ps-poster-kicker{margin:0;color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600}
 .ps-qr-svg{display:block;width:232px;height:232px}
 .ps-poster-title{margin:4px 0 0;color:var(--ink);font-size:var(--fs-lg);font-weight:600}
 .ps-poster-text{max-width:28ch;margin:0;color:var(--text-soft);font-size:var(--fs-md)}

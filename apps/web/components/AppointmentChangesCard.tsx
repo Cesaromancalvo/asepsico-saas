@@ -61,7 +61,7 @@ export default function AppointmentChangesCard({ reception = false }: { receptio
   return (
     <section className="dashboard-card attention-card agenda-changes-card" aria-labelledby="agenda-changes-title">
       <div className="card-heading">
-        <div><p className="eyebrow">AVISOS</p><h2 id="agenda-changes-title">Cambios de agenda</h2></div>
+        <div><p className="eyebrow">Avisos</p><h2 id="agenda-changes-title">Cambios de agenda</h2></div>
         {data.state === 'ready' && <span className="task-count" aria-label={`${data.items.length} sin leer`}>{data.items.length}</span>}
       </div>
       {actionError && <p className="bell-error" role="alert">{actionError}</p>}

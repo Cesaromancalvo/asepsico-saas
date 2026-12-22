@@ -54,7 +54,7 @@ export default function TasksToReviewPage() {
         <header className="patient-record-header">
           <div>
             <Link href="/" className="patient-record-back">← Volver a Mi jornada</Link>
-            <span className="eyebrow">TAREAS ENTREGADAS</span>
+            <span className="eyebrow">Tareas entregadas</span>
             <h1>Tareas por revisar</h1>
             <p>Lo que tus pacientes han entregado y espera tu revisión.</p>
           </div>

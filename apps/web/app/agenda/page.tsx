@@ -964,7 +964,7 @@ export default function AgendaPage() {
             <div className="card-heading">
               <div>
                 <p className="eyebrow">
-                  NUEVA SESIÓN
+                  Nueva sesión
                 </p>
 
                 <h2>Programar una cita</h2>

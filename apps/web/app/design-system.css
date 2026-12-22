@@ -137,7 +137,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .patient-record-page{background:transparent}
 .dashboard-header,.patient-record-header{gap:24px;margin-bottom:28px}
 .dashboard-header h1,.patient-record-header h1{margin:6px 0 8px;color:var(--ink);font-size:var(--fs-3xl);font-weight:600;line-height:1.15;letter-spacing:-.02em}
-.eyebrow,.patient-record-kicker{color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.eyebrow,.patient-record-kicker{color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600}
 .dashboard-subtitle{max-width:62ch;color:var(--text-soft);font-size:var(--fs-base);line-height:1.55}
 .dashboard-actions{gap:10px;padding-top:8px}
 .patient-record-back{display:inline-flex;align-items:center;gap:6px;margin-bottom:18px;color:var(--text-soft);font-size:var(--fs-sm);font-weight:500}
@@ -146,7 +146,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 /* ---------- 10. Tarjetas ---------- */
 .card,.dashboard-card,.patient-record-card,.patient-summary-card,.portal-card,.agenda-day{border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-sm)}
 .card-heading h2,.patient-unified-card-heading h2,.patient-card-heading h2{margin:6px 0 0;color:var(--ink);font-size:var(--fs-lg);font-weight:600;letter-spacing:-.01em}
-.card-heading .eyebrow,.patient-unified-card-heading>div>span{color:var(--text-light);font-size:var(--fs-xs);font-weight:600;letter-spacing:.08em}
+.card-heading .eyebrow,.patient-unified-card-heading>div>span{color:var(--text-light);font-size:var(--fs-xs);font-weight:600}
 
 /* ---------- 11. Mi jornada ---------- */
 .onboarding-card{padding:28px;border-color:#E3DEF8;background:var(--surface)}
@@ -233,7 +233,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .agenda-day.is-today{border-color:var(--mauve);box-shadow:0 0 0 1px var(--mauve),var(--shadow-md)}
 .agenda-day-header{min-height:64px;padding:12px 14px;background:var(--surface-soft);border-bottom:1px solid var(--border)}
 .agenda-day-header>div{display:flex;align-items:baseline;gap:6px}
-.agenda-day-header span{color:var(--text-light);font-size:var(--fs-xs);font-weight:600;letter-spacing:.06em}
+.agenda-day-header span{color:var(--text-light);font-size:var(--fs-xs);font-weight:600}
 .agenda-day-header strong{color:var(--ink);font-size:22px;font-weight:600}
 .agenda-day-header small{padding:2px 8px;border-radius:999px;background:var(--tint);color:var(--text-soft);font-size:var(--fs-xs);font-weight:500;white-space:nowrap}
 .agenda-day-content{gap:10px;padding:10px}
@@ -396,7 +396,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 }
 
 /* ---------- 15. Ajustes finos ---------- */
-.onboarding-copy p.eyebrow,.empty-next-session p.eyebrow{margin:0;color:var(--violet-ink);font-size:var(--fs-xs);letter-spacing:.08em}
+.onboarding-copy p.eyebrow,.empty-next-session p.eyebrow{margin:0;color:var(--violet-ink);font-size:var(--fs-xs)}
 .agenda-week{grid-template-columns:repeat(7,minmax(132px,1fr))}
 .agenda-day-content{grid-template-columns:minmax(0,1fr);padding:8px}
 .agenda-session{min-width:0;padding:11px 10px 11px 11px}
@@ -864,7 +864,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 .day:first-child{border-left:0;border-radius:var(--radius-md) 0 0 var(--radius-md)}
 .day:last-child{border-radius:0 var(--radius-md) var(--radius-md) 0}
 .day-head{padding:14px 12px 12px;border-bottom:1px solid var(--color-border)}
-.day-dow{color:var(--color-text-tertiary);font-size:var(--fs-xs);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.day-dow{color:var(--color-text-tertiary);font-size:var(--fs-xs);font-weight:600;text-transform:capitalize}
 .day-num{margin-left:4px;color:var(--color-text-strong);font-size:22px;font-weight:600;line-height:1.15}
 .day-head small{display:block;margin-top:2px;color:var(--color-text-tertiary);font-size:var(--fs-xs)}
 .day-body{display:flex;flex-direction:column;gap:8px;padding:10px 6px}

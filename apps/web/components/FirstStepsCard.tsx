@@ -26,7 +26,7 @@ import {
 
 // [CLIO] Textos nuevos de la tarjeta: ver Orquestador/producto/PENDIENTE-CLIO-tres-cosas-para-probar.md
 export const FIRST_STEPS_TEXT = {
-  eyebrow: 'ESPACIO DE PRUEBA',
+  eyebrow: 'Espacio de prueba',
   title: 'Tres cosas para probar',
   intro: 'Con los pacientes inventados que ya tienes en tu espacio.',
   agenda: {
