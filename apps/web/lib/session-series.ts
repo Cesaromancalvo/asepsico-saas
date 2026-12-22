@@ -174,11 +174,16 @@ export function movedResult(patientName: string, result: SessionSeriesReschedule
 export type SeriesAction = 'move' | 'cancel';
 export type SeriesChoice = 'one' | 'following';
 
-/** ¿Se puede elegir «Esta y las siguientes»? Si no, por qué (texto neutro). */
+/**
+ * ¿Se puede elegir «Esta y las siguientes»? Si no, por qué. Textos fijos y siempre «con este
+ * profesional»: la API solo cuenta las suyas, y no se dice si hay otras.
+ */
 export function followingUnavailable(scope: SessionSeriesScope, action: SeriesAction): string | null {
   if (!scope.changeable) return 'Esta cita ya no está programada o ya ha empezado.';
   if (scope[action].count > 1) return null;
-  return action === 'move' && scope.move.kept.length ? 'Las citas posteriores ya se movieron por separado.' : 'No hay citas posteriores.';
+  return action === 'move' && scope.move.kept.length 
+    ? 'Las citas posteriores con este profesional ya se movieron por separado.'
+    : 'No hay citas posteriores con este profesional.';
 }
 
 /**
