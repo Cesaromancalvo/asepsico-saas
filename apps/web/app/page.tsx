@@ -268,11 +268,11 @@ function ClinicalHome({ viewer }: { viewer: Viewer }) {
           </section>
         )}
 
-        <section className="dashboard-metrics" aria-label="Resumen de jornada">
-          <Link href="/agenda" className="dashboard-card metric-card metric-violet"><span><Icon name="calendar" /></span><div><strong>{data.summary.sessionsToday}</strong><small>Sesiones hoy</small></div></Link>
-          <Link href={tasksToReviewHref(reviewPatientIds)} className="dashboard-card metric-card metric-green"><span><Icon name="clipboard" /></span><div><strong>{data.summary.pendingReviews}</strong><small>Tareas por revisar</small></div></Link>
-          <Link href="/messages" className="dashboard-card metric-card metric-blue"><span><Icon name="message" /></span><div><strong>{data.summary.unreadMessages}</strong><small>Mensajes nuevos</small></div></Link>
-          <Link href="/follow-up" className="dashboard-card metric-card metric-amber"><span><Icon name="trend" /></span><div><strong>{data.summary.followUps}</strong><small>Seguimientos</small></div></Link>
+        <section className="dashboard-card dashboard-metrics" aria-label="Resumen de jornada">
+          <Link href="/agenda" className="metric-card"><span><Icon name="calendar" /></span><div><strong>{data.summary.sessionsToday}</strong><small>Sesiones hoy</small></div></Link>
+          <Link href={tasksToReviewHref(reviewPatientIds)} className={`metric-card${data.summary.pendingReviews > 0 ? ' needs-attention' : ''}`}><span><Icon name="clipboard" /></span><div><strong>{data.summary.pendingReviews}</strong><small>Tareas por revisar</small></div></Link>
+          <Link href="/messages" className="metric-card"><span><Icon name="message" /></span><div><strong>{data.summary.unreadMessages}</strong><small>Mensajes nuevos</small></div></Link>
+          <Link href="/follow-up" className="metric-card"><span><Icon name="trend" /></span><div><strong>{data.summary.followUps}</strong><small>Seguimientos</small></div></Link>
         </section>
 
         <div className="dashboard-grid">

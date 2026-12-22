@@ -147,24 +147,24 @@ export default function AdminDayView({ viewer }: { viewer: Viewer }) {
 
       <SampleDataNotice viewer={viewer} />
 
-      <section className="dashboard-metrics" aria-label="Resumen administrativo de hoy">
-        <Link href="/agenda" className="dashboard-card metric-card metric-violet">
+      <section className="dashboard-card dashboard-metrics" aria-label="Resumen administrativo de hoy">
+        <Link href="/agenda" className="metric-card">
           <span><Icon name="calendar" /></span>
           <div><strong>{sessions.state === 'ready' ? active.length : '–'}</strong><small>Citas hoy</small></div>
         </Link>
         {!billingHidden && (
           <>
-            <Link href="/management" className="dashboard-card metric-card metric-green">
+            <Link href="/management" className="metric-card">
               <span><Icon name="wallet" /></span>
               <div><strong>{summary.data ? money(summary.data.outstandingCents) : '–'}</strong><small>Pendiente de cobro</small></div>
             </Link>
-            <Link href="/management" className="dashboard-card metric-card metric-amber">
+            <Link href="/management" className={`metric-card${(summary.data?.overdueCount ?? 0) > 0 ? ' needs-attention' : ''}`}>
               <span><Icon name="clock" /></span>
               <div><strong>{summary.data ? summary.data.overdueCount : '–'}</strong><small>Cobros vencidos</small></div>
             </Link>
           </>
         )}
-        <Link href="/notifications" className="dashboard-card metric-card metric-blue">
+        <Link href="/notifications" className="metric-card">
           <span><Icon name="bell" /></span>
           <div><strong>{notices.state === 'ready' ? unreadNotices.length : '–'}</strong><small>Avisos sin leer</small></div>
         </Link>
