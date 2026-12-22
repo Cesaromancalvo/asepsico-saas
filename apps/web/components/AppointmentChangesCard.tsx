@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import Icon, { EmptyState } from './Icon';
 import {
-  CHANGE_LABEL,
+  changeLabel,
   changeTone,
   listStaffNotifications,
   markNotificationRead,
@@ -86,7 +86,7 @@ export default function AppointmentChangesCard({ reception = false }: { receptio
           const target = noticeTarget(n);
           return (
             <article key={n.id} className="agenda-change-row">
-              <span className={`ui-chip ${changeTone(change.change)}`}>{CHANGE_LABEL[change.change]}</span>
+              <span className={`ui-chip ${changeTone(change.change)}`}>{changeLabel(change)}</span>
               <p>{n.body}</p>
               <small>{relativeTime(n.createdAt)}</small>
               <div className="agenda-change-actions">

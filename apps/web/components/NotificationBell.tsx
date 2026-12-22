@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import Icon, { EmptyState } from './Icon';
 import {
   badgeText,
-  CHANGE_LABEL,
+  changeLabel,
   changeTone,
   fetchUnreadCount,
   isUnread,
@@ -216,7 +216,7 @@ export function PanelContent({ bell, id }: { bell: BellState; id: string }) {
                 <>
                   <span className={`bell-dot${unread ? ' is-unread' : ''}`} aria-hidden="true" />
                   <span className="bell-item-copy">
-                    {change ? <span className={`ui-chip ${changeTone(change.change)}`}>{CHANGE_LABEL[change.change]}</span> : <strong>{n.title}</strong>}
+                    {change ? <span className={`ui-chip ${changeTone(change.change)}`}>{changeLabel(change)}</span> : <strong>{n.title}</strong>}
                     <span className="bell-item-body">{noticeBody(n)}</span>
                     <small>
                       {unread && <span className="sr-only">Sin leer. </span>}
