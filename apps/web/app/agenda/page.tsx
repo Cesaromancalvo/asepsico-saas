@@ -1261,7 +1261,8 @@ export default function AgendaPage() {
                   </span>
                   <span className="day-num">{day.getDate()}</span>
                   {isToday && <span className="today-pill">Hoy</span>}
-                  <small>{dayStatus}</small>
+                  {/* Día vacío: en la vista de semana el texto queda solo para lectores de pantalla (no se repite siete veces). */}
+                  <small className={!loading && !loadFailed && daySessions.length === 0 ? 'day-empty' : undefined}>{dayStatus}</small>
                 </header>
 
                 <div className="day-body">

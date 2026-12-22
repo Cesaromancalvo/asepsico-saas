@@ -44,7 +44,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
   border-color:var(--violet);background:#fff;box-shadow:0 0 0 4px rgba(112,100,210,.16);outline:none}
 .patient-field>span{color:var(--ink);font-size:var(--fs-md);font-weight:500}
 /* Formularios en tarjeta de la agenda («Programar una cita») y de la biblioteca: mismo campo que .field, en rejilla. */
-.agenda-form-card{margin-bottom:20px}
+.agenda-form-card{margin-bottom:20px;padding:clamp(16px,2vw,24px)}
 .agenda-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 16px;margin-top:20px}
 .agenda-form>label{display:grid;align-content:start;gap:8px;min-width:0;margin-bottom:14px;color:var(--ink);font-size:var(--fs-md);font-weight:500}
 .agenda-form input,.agenda-form select,.agenda-form textarea{
@@ -175,8 +175,8 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .banner-secondary{color:#fff}
 .next-session,.empty-next-session{margin-bottom:20px}
 /* Las cifras del día en una sola franja: gris y negro. El ámbar solo aparece si hay algo que atender. */
-.dashboard-metrics{grid-template-columns:none;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:0;margin-bottom:20px;padding:0}
-.metric-card{gap:12px;padding:16px 20px;border-radius:var(--radius-md);transition:background .15s ease}
+.dashboard-metrics{grid-template-columns:none;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:0;margin-bottom:20px;padding:0;overflow:hidden}
+.metric-card{gap:12px;padding:16px 20px;transition:background .15s ease}
 .metric-card+.metric-card{border-left:1px solid var(--border)}
 .metric-card:hover{background:var(--tint)}
 .metric-card:focus-visible{outline-offset:-3px}
@@ -228,6 +228,10 @@ h1,h2,h3{color:var(--ink);font-weight:600}
   .empty-next-session{padding:20px}
   .session-row{grid-template-columns:52px 38px minmax(0,1fr);padding:12px}
   .session-avatar{width:38px;height:38px}
+  /* Recepción: «Ver cita» baja a su línea para que el nombre se lea entero. */
+  .session-row.admin-session-row{grid-template-columns:52px minmax(0,1fr)}
+  .admin-session-row .session-buttons{grid-column:1/-1;justify-content:stretch}
+  .admin-session-row .session-buttons>a{flex:1}
 }
 
 /* ---------- 12. Agenda ---------- */
@@ -820,6 +824,8 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 @media(min-width:901px){
   .app-layout{padding-left:224px}
   .sidebar{width:224px;padding:20px 12px 14px}
+  .sidebar-brand{gap:8px;padding:4px 0 4px 8px}
+  .sidebar-brand .brand-mark{width:32px;height:32px;flex-basis:32px}
   .sidebar-nav{gap:0;margin-top:18px}
   .sidebar-group{display:grid;gap:2px}
   .sidebar-group+.sidebar-group{margin-top:14px}
@@ -949,6 +955,12 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 .session-menu-item.is-danger,.session-menu-item.is-danger .ui-icon{color:var(--color-danger)}
 .session-menu-separator{margin:6px 0;border:0;border-top:1px solid var(--color-border)}
 
+/* Semana completa a la vista: un día sin citas no repite «Sin sesiones» (sigue ahí para lectores de pantalla). */
+@media(min-width:901px){
+  .day-head{min-height:77px}
+  .day-head small.day-empty{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+}
+
 /* Hasta 900 px, la semana se comporta como antes (columnas con desplazamiento horizontal).
    La versión móvil (lista del día) va en otra spec. */
 @media(max-width:900px){
@@ -958,7 +970,10 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 }
 @media(max-width:700px){
   .agenda-head-actions{width:100%;margin-left:0}
-  .agenda-head-actions .primary-action{flex:1}
+  .agenda-head-actions .btn-ghost{min-height:44px;padding:0 6px;gap:6px;font-size:var(--fs-sm);white-space:nowrap}
+  .agenda-head-actions .btn-ghost:first-child{margin-left:-6px}
+  .agenda-head-actions .primary-action{flex:1 0 100%;min-height:44px}
+  .agenda-toolbar{margin:16px 0 12px}
   .week{grid-template-columns:repeat(7,80%);scroll-snap-type:x mandatory}
   .day{scroll-snap-align:start}
   .day:nth-child(-n+2) .session-menu-panel{right:6px;left:auto}
