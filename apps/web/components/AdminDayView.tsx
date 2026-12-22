@@ -128,7 +128,7 @@ export default function AdminDayView({ viewer }: { viewer: Viewer }) {
     <main className="dashboard">
       <header className="dashboard-header">
         <div>
-          <p className="eyebrow">MI JORNADA{roleLabel ? ` · ${roleLabel.toUpperCase()}` : ''}</p>
+          <p className="eyebrow">Mi jornada{roleLabel ? ` · ${roleLabel}` : ''}</p>
           <h1>{greeting}</h1>
           <p className="dashboard-subtitle">
             {sessions.state === 'loading' && 'Cargando la agenda de hoy…'}
@@ -147,24 +147,24 @@ export default function AdminDayView({ viewer }: { viewer: Viewer }) {
 
       <SampleDataNotice viewer={viewer} />
 
-      <section className="dashboard-metrics" aria-label="Resumen administrativo de hoy">
-        <Link href="/agenda" className="dashboard-card metric-card metric-violet">
+      <section className="dashboard-card dashboard-metrics" aria-label="Resumen administrativo de hoy">
+        <Link href="/agenda" className="metric-card">
           <span><Icon name="calendar" /></span>
           <div><strong>{sessions.state === 'ready' ? active.length : '–'}</strong><small>Citas hoy</small></div>
         </Link>
         {!billingHidden && (
           <>
-            <Link href="/management" className="dashboard-card metric-card metric-green">
+            <Link href="/management" className="metric-card">
               <span><Icon name="wallet" /></span>
               <div><strong>{summary.data ? money(summary.data.outstandingCents) : '–'}</strong><small>Pendiente de cobro</small></div>
             </Link>
-            <Link href="/management" className="dashboard-card metric-card metric-amber">
+            <Link href="/management" className={`metric-card${(summary.data?.overdueCount ?? 0) > 0 ? ' needs-attention' : ''}`}>
               <span><Icon name="clock" /></span>
               <div><strong>{summary.data ? summary.data.overdueCount : '–'}</strong><small>Cobros vencidos</small></div>
             </Link>
           </>
         )}
-        <Link href="/notifications" className="dashboard-card metric-card metric-blue">
+        <Link href="/notifications" className="metric-card">
           <span><Icon name="bell" /></span>
           <div><strong>{notices.state === 'ready' ? unreadNotices.length : '–'}</strong><small>Avisos sin leer</small></div>
         </Link>
@@ -173,7 +173,7 @@ export default function AdminDayView({ viewer }: { viewer: Viewer }) {
       <div className="dashboard-grid">
         <section className="dashboard-card sessions-card" aria-labelledby="admin-today-title">
           <div className="card-heading">
-            <div><p className="eyebrow">HOY · TODO EL EQUIPO</p><h2 id="admin-today-title">Citas</h2></div>
+            <div><p className="eyebrow">Hoy · Todo el equipo</p><h2 id="admin-today-title">Citas</h2></div>
             <Link href="/agenda" className="text-link">Ver agenda completa</Link>
           </div>
           {outcomeMessage && <p className="patient-save-state" role="status">{outcomeMessage}</p>}
@@ -226,7 +226,7 @@ export default function AdminDayView({ viewer }: { viewer: Viewer }) {
           {!billingHidden && (
             <section className="dashboard-card attention-card" aria-labelledby="admin-billing-title">
               <div className="card-heading">
-                <div><p className="eyebrow">COBROS</p><h2 id="admin-billing-title">Pendientes de cobro</h2></div>
+                <div><p className="eyebrow">Cobros</p><h2 id="admin-billing-title">Pendientes de cobro</h2></div>
                 {invoices.state === 'ready' && <span className="task-count">{pendingInvoices.length}</span>}
               </div>
               <div className="task-list">
@@ -257,7 +257,7 @@ export default function AdminDayView({ viewer }: { viewer: Viewer }) {
 
           <section className="dashboard-card attention-card" aria-labelledby="admin-notices-title">
             <div className="card-heading">
-              <div><p className="eyebrow">AVISOS</p><h2 id="admin-notices-title">Avisos administrativos</h2></div>
+              <div><p className="eyebrow">Avisos</p><h2 id="admin-notices-title">Avisos administrativos</h2></div>
               {notices.state === 'ready' && <span className="task-count">{adminNotices.length}</span>}
             </div>
             <div className="task-list">
@@ -279,7 +279,7 @@ export default function AdminDayView({ viewer }: { viewer: Viewer }) {
           </section>
 
           <section className="dashboard-card quick-card">
-            <p className="eyebrow">ACCESO RÁPIDO</p>
+            <p className="eyebrow">Acceso rápido</p>
             <div className="quick-grid">
               <Link href="/agenda?new=true"><span><Icon name="calendar" size={18} /></span>Nueva cita</Link>
               <Link href="/patients?new=true"><span><Icon name="users" size={18} /></span>Nuevo paciente</Link>

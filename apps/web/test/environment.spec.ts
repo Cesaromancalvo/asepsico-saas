@@ -58,3 +58,34 @@ describe('fetchIsDemoEnvironment', () => {
     expect(api).toHaveBeenCalledTimes(2);
   });
 });
+
+/*
+ * M1 «Recordatorios»: al revés que el aviso, ante la duda NO se ofrece. Condición de Argos (22/12).
+ */
+describe('fetchIsConfirmedTrialSpace', () => {
+  beforeEach(() => { api.mockReset(); });
+
+  it('true solo con { demo: true }', async () => {
+    api.mockResolvedValueOnce({ demo: true });
+    await expect(loadModule().fetchIsConfirmedTrialSpace()).resolves.toBe(true);
+  });
+
+  it.each([[{ demo: false }], [{}], [null], [{ demo: 'true' }], [{ demo: 1 }], [{ demo: null }]])('false con %j', async (body) => {
+    api.mockResolvedValueOnce(body);
+    await expect(loadModule().fetchIsConfirmedTrialSpace()).resolves.toBe(false);
+  });
+
+  it('false si la llamada falla, mientras el aviso de entorno de prueba se mantiene', async () => {
+    const mod = loadModule();
+    api.mockRejectedValue(new Error('Error de conexión'));
+    await expect(mod.fetchIsConfirmedTrialSpace()).resolves.toBe(false);
+    await expect(mod.fetchIsDemoEnvironment()).resolves.toBe(true);
+  });
+
+  it('comparte la respuesta con el aviso: una sola petición', async () => {
+    const mod = loadModule();
+    api.mockResolvedValue({ demo: true });
+    await Promise.all([mod.fetchIsConfirmedTrialSpace(), mod.fetchIsDemoEnvironment()]);
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+});

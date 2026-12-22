@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import { api } from "@/lib/api";
 import { isForbidden, isStaffWithProcessAccess, modalityLabel, processLabel, sessionClinicalAccess, useViewer } from "@/lib/clinical";
-import { patientHref, processHref, queryId } from '@/lib/routes';
+import { patientHref, PREPARE_PARAM, processHref, queryId } from '@/lib/routes';
+import SessionPreparationPanel, { PreparationProblemView } from "@/components/SessionPreparationPanel";
+import SessionReminderNote from "@/components/SessionReminderNote";
+import { mayPrepare, preparationProblem, resolvePreparationAccess, type PreparationAccess } from "@/lib/session-preparation";
 import RescheduleSessionForm from "@/components/RescheduleSessionForm";
 import { agendaWeekHref, canRescheduleSession, PENDING_REQUESTS_NOTICE, rescheduleNoticeDate } from "@/lib/reschedule";
 
@@ -40,7 +43,10 @@ function fullName(person?: { firstName?: string | null; lastName?: string | null
 }
 
 export default function SessionDetailPage() {
-  const sessionId = queryId(useSearchParams().get("id")) || undefined;
+  const searchParams = useSearchParams();
+  const sessionId = queryId(searchParams.get("id")) || undefined;
+  // «Preparar» (Mi jornada, ficha del paciente) abre esta misma pantalla con el panel ya abierto.
+  const wantsPreparation = searchParams.get(PREPARE_PARAM) === "1";
   const viewer = useViewer();
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
@@ -51,6 +57,26 @@ export default function SessionDetailPage() {
   const [rescheduling, setRescheduling] = useState(false);
   // Tras mover la cita: aviso con enlace a la semana nueva de la agenda.
   const [moved, setMoved] = useState<{ startsAt: string; timeZone: string } | null>(null);
+
+  const [preparing, setPreparing] = useState(wantsPreparation);
+  const prepareButton = useRef<HTMLButtonElement>(null);
+  // Al cambiar de cita (p. ej. desde «Tu última nota») el panel vuelve a depender del enlace.
+  useEffect(() => { setPreparing(wantsPreparation); }, [sessionId, wantsPreparation]);
+
+  // «Preparar la sesión» solo se ofrece a quien trata al paciente o es autora: con un acceso
+  // excepcional las notas también llegan, pero la preparación se deniega (y se audita).
+  const [prepareAccess, setPrepareAccess] = useState<{ sessionId: string; value: PreparationAccess } | null>(null);
+  const [prepareCheck, setPrepareCheck] = useState(0);
+  const checkPreparation = mayPrepare(session, viewer);
+  useEffect(() => {
+    setPrepareAccess(null);
+    if (!session || !checkPreparation) return;
+    let cancelled = false;
+    void resolvePreparationAccess(session, viewer).then((value) => {
+      if (!cancelled) setPrepareAccess({ sessionId: session.id, value });
+    });
+    return () => { cancelled = true; };
+  }, [session?.id, checkPreparation, viewer, prepareCheck]);
 
   async function loadSession() {
     if (!sessionId) return;
@@ -117,6 +143,8 @@ export default function SessionDetailPage() {
   }
 
   const processStatus = session.clinicalProcess?.status ?? null;
+  const preparation = checkPreparation && prepareAccess?.sessionId === session.id ? prepareAccess.value : null;
+  const canPrepare = preparation === "yes";
   const canReschedule = canRescheduleSession(session, viewer);
 
   return (
@@ -128,7 +156,10 @@ export default function SessionDetailPage() {
           <h1>{fullName(session.patient)}</h1>
           <p className="muted">{formatDateTime(session.startsAt)}</p>
         </div>
-        {session.patient && <Link href={patientHref(session.patient.id)} className="button secondary">Abrir ficha del paciente</Link>}
+        <div className="sp-header-actions">
+          {canPrepare && !preparing && <button ref={prepareButton} type="button" className="button" onClick={() => setPreparing(true)}>Preparar la sesión</button>}
+          {session.patient && <Link href={patientHref(session.patient.id)} className="button secondary">Abrir ficha del paciente</Link>}
+        </div>
       </header>
 
       {error && <div className="agenda-error" role="alert">{error}</div>}
@@ -155,6 +186,22 @@ export default function SessionDetailPage() {
       )}
 
       <div className="e1-stack">
+        {canPrepare && preparing && (
+          <SessionPreparationPanel
+            key={session.id}
+            sessionId={session.id}
+            onClose={() => {
+              setPreparing(false);
+              // El botón vuelve a existir tras pintar: el foco no se pierde al cerrar.
+              window.requestAnimationFrame(() => prepareButton.current?.focus());
+            }}
+          />
+        )}
+
+        {preparation === "error" && preparing && (
+          <PreparationProblemView problem={preparationProblem(null)} onRetry={() => setPrepareCheck((n) => n + 1)} />
+        )}
+
         <section className="patient-record-card">
           <h2>Información de la sesión</h2>
           <dl className="e1-meta">
@@ -172,6 +219,7 @@ export default function SessionDetailPage() {
               </>
             )}
           </dl>
+          <SessionReminderNote session={session} viewer={viewer} />
           <div className="e1-actions">
             {canReschedule && !rescheduling && (
               <button type="button" className="button" onClick={() => { setMoved(null); setRescheduling(true); }}>Cambiar fecha u hora</button>

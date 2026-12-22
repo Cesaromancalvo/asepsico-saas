@@ -75,12 +75,13 @@ export function renderPatientEmail(params: {
     if (NON_NEUTRAL_WORDS.test(text) || /[\r\n]/.test(text)) throw new Error('Texto no neutro en asunto, saludo o primera línea');
   }
   const link = params.portalUrl && /^https:\/\/[^\s?#]+$/.test(params.portalUrl) ? params.portalUrl : null;
-  // La primera línea va antes del saludo: es lo que muestra la vista previa del cliente de correo.
-  const body = [first, '', params.greeting, ...rest, ...(link ? ['', `Tu portal: ${link}`] : [])];
+  // Saludo y después la primera línea: los dos se ven en la vista previa del cliente de correo y del
+  // móvil, y por eso los dos se comprueban arriba como neutros (M3).
+  const body = [params.greeting, '', first, ...rest, ...(link ? ['', `Tu portal: ${link}`] : [])];
   const text = `${body.join('\n')}\n\n--\n${PATIENT_FOOTER.join('\n')}\n`;
   const html = [
     '<!doctype html><html lang="es"><body style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;line-height:1.5">',
-    ...[first, params.greeting, ...rest].map((line) => `<p>${escapeHtml(line)}</p>`),
+    ...[params.greeting, first, ...rest].map((line) => `<p>${escapeHtml(line)}</p>`),
     link ? `<p><a href="${escapeHtml(link)}">Tu portal</a></p>` : '',
     `<hr><p style="font-size:12px;color:#6b7280">${PATIENT_FOOTER.map(escapeHtml).join('<br>')}</p>`,
     '</body></html>',

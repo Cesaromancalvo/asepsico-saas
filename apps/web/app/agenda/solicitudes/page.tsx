@@ -88,7 +88,7 @@ export default function RequestsPage() {
       <main className="dashboard">
         <header className="dashboard-header">
           <div>
-            <p className="eyebrow">AGENDA</p>
+            <p className="eyebrow">Agenda</p>
             <h1>Solicitudes de cita</h1>
             <p className="dashboard-subtitle">Lo que tus pacientes piden desde su portal. La cita no queda reservada hasta que la aceptes.</p>
           </div>

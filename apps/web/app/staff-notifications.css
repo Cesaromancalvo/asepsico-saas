@@ -6,7 +6,7 @@
 /* ---------- Campana ---------- */
 .sidebar-top{display:flex;align-items:center;gap:6px}
 .sidebar-top .sidebar-brand{flex:1;min-width:0}
-.bell-button{position:relative;display:inline-grid;flex:none;width:40px;height:40px;place-items:center;padding:0;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text-soft);cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease}
+.bell-button{position:relative;display:inline-grid;flex:none;width:40px;height:40px;place-items:center;padding:0;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text-soft);cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease}
 .bell-button:hover{background:var(--tint);border-color:var(--border-strong);color:var(--violet-ink)}
 .bell-button:focus-visible{outline:3px solid rgba(112,100,210,.45);outline-offset:2px}
 .bell-button[aria-expanded="true"]{background:var(--tint-2);border-color:var(--mauve);color:var(--violet-ink)}
@@ -24,12 +24,12 @@
   .mobile-topbar{position:sticky;z-index:40;top:var(--demo-banner-height,0px);display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 16px;border-bottom:1px solid var(--border);background:rgba(255,255,255,.96);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
   .mobile-topbar-brand{display:flex;min-width:0;align-items:center;gap:10px;color:var(--ink);font-size:var(--fs-md);font-weight:600;text-decoration:none}
   .mobile-topbar-brand>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .mobile-topbar-brand .brand-mark{display:inline-grid;flex:none;width:32px;height:32px;place-items:center;border-radius:10px;font-size:var(--fs-md)}
+  .mobile-topbar-brand .brand-mark{flex:none;width:32px;height:32px}
   .bell-topbar{width:44px;height:44px}
 }
 
 /* ---------- Desplegable ---------- */
-.bell-panel{position:fixed;z-index:70;top:calc(var(--demo-banner-height,0px) + 16px);left:276px;display:flex;width:400px;max-width:calc(100vw - 24px);max-height:calc(100vh - var(--demo-banner-height,0px) - 32px);flex-direction:column;overflow:hidden;border:1px solid var(--border);border-radius:18px;background:var(--surface);box-shadow:var(--shadow-lg)}
+.bell-panel{position:fixed;z-index:70;top:calc(var(--demo-banner-height,0px) + 16px);left:276px;display:flex;width:400px;max-width:calc(100vw - 24px);max-height:calc(100vh - var(--demo-banner-height,0px) - 32px);flex-direction:column;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);box-shadow:var(--shadow-lg)}
 @media(max-width:1120px){.bell-panel{left:244px}}
 @media(max-width:900px){.bell-panel{left:96px}}
 @media(max-width:700px){
@@ -38,10 +38,10 @@
 .bell-panel-header{display:flex;align-items:center;gap:8px;padding:14px 12px 12px 18px;border-bottom:1px solid var(--border)}
 .bell-panel-header h2{flex:1;margin:0;color:var(--ink);font-size:var(--fs-lg);font-weight:600}
 .bell-panel-header h2:focus{outline:none}
-.bell-panel-header h2:focus-visible{outline:3px solid rgba(112,100,210,.45);outline-offset:2px;border-radius:6px}
-.bell-mark-all{min-height:36px;padding:0 8px;border:0;border-radius:8px;background:transparent;cursor:pointer}
+.bell-panel-header h2:focus-visible{outline:3px solid rgba(112,100,210,.45);outline-offset:2px;border-radius:var(--radius-xs)}
+.bell-mark-all{min-height:36px;padding:0 8px;border:0;border-radius:var(--radius-xs);background:transparent;cursor:pointer}
 .bell-mark-all:disabled{color:var(--text-light);cursor:default;text-decoration:none}
-.bell-close{display:inline-grid;width:36px;height:36px;place-items:center;padding:0;border:0;border-radius:10px;background:transparent;color:var(--text-soft);cursor:pointer}
+.bell-close{display:inline-grid;width:36px;height:36px;place-items:center;padding:0;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-soft);cursor:pointer}
 .bell-close:hover{background:var(--tint);color:var(--ink)}
 .bell-mark-all:focus-visible,.bell-close:focus-visible{outline:3px solid rgba(112,100,210,.45);outline-offset:1px}
 .bell-panel-body{flex:1;overflow-y:auto;overscroll-behavior:contain}
@@ -49,12 +49,12 @@
 .bell-state strong{color:var(--ink)}
 .bell-state p{margin:0}
 .bell-panel-body .ui-empty{margin:12px}
-.bell-error{margin:10px 14px 0;padding:8px 12px;border-radius:10px;background:var(--danger-soft);color:var(--danger);font-size:var(--fs-sm)}
+.bell-error{margin:10px 14px 0;padding:8px 12px;border-radius:var(--radius-sm);background:var(--danger-soft);color:var(--danger);font-size:var(--fs-sm)}
 .bell-list{margin:0;padding:6px;list-style:none}
-.bell-item{display:grid;gap:6px;border-radius:12px}
+.bell-item{display:grid;gap:6px;border-radius:var(--radius-sm)}
 .bell-item+.bell-item{margin-top:2px}
 .bell-item.is-unread{background:var(--surface-soft)}
-.bell-item-main{display:flex;width:100%;align-items:flex-start;gap:10px;padding:12px;border:0;border-radius:12px;background:transparent;color:inherit;font:inherit;text-align:left}
+.bell-item-main{display:flex;width:100%;align-items:flex-start;gap:10px;padding:12px;border:0;border-radius:var(--radius-sm);background:transparent;color:inherit;font:inherit;text-align:left}
 button.bell-item-main{cursor:pointer}
 button.bell-item-main:hover{background:var(--tint)}
 button.bell-item-main:focus-visible{outline:3px solid rgba(112,100,210,.45);outline-offset:-3px}
@@ -83,23 +83,23 @@ button.bell-item-main:focus-visible{outline:3px solid rgba(112,100,210,.45);outl
 @media(prefers-reduced-motion:reduce){.bell-button{transition:none}}
 
 /* ---------- Portal del paciente: avisos sin leer arriba ---------- */
-.portal-unread-notice{display:flex;align-items:center;gap:12px;margin:0 0 16px;padding:14px 16px;border:1px solid var(--mauve);border-radius:16px;background:var(--tint);color:var(--ink);text-decoration:none;box-shadow:var(--shadow-sm)}
+.portal-unread-notice{display:flex;align-items:center;gap:12px;margin:0 0 16px;padding:14px 16px;border:1px solid var(--mauve);border-radius:var(--radius-md);background:var(--tint);color:var(--ink);text-decoration:none;box-shadow:var(--shadow-sm)}
 .portal-unread-notice:hover{background:var(--tint-2)}
 .portal-unread-notice:focus-visible{outline:3px solid rgba(112,100,210,.45);outline-offset:2px}
 .portal-unread-notice>span:nth-child(2){display:grid;flex:1;min-width:0;gap:2px}
 .portal-unread-notice strong{font-size:var(--fs-md);font-weight:600}
 .portal-unread-notice small{color:var(--text-soft);font-size:var(--fs-sm);line-height:1.45;overflow-wrap:anywhere}
 .portal-unread-notice>.ui-icon{flex:none;color:var(--violet-ink)}
-.portal-unread-icon{display:inline-grid;flex:none;width:36px;height:36px;place-items:center;border-radius:12px;background:var(--surface);color:var(--violet-ink)}
+.portal-unread-icon{display:inline-grid;flex:none;width:36px;height:36px;place-items:center;border-radius:var(--radius-sm);background:var(--surface);color:var(--violet-ink)}
 .portal-notifications{scroll-margin-top:calc(var(--demo-banner-height,0px) + 12px)}
 .portal-notifications .portal-item .button{min-height:44px}
 
 /* ---------- Mi cuenta → Avisos por email (N4) ---------- */
-.ep-privacy{margin:0 0 10px;padding:12px 14px;border-radius:14px;background:var(--tint);color:var(--ink);font-size:var(--fs-sm);line-height:1.5}
+.ep-privacy{margin:0 0 10px;padding:12px 14px;border-radius:var(--radius-md);background:var(--tint);color:var(--ink);font-size:var(--fs-sm);line-height:1.5}
 .ep-scope{margin:0 0 16px;font-size:var(--fs-sm);line-height:1.5}
 .ep-empty{margin:0;color:var(--text-soft)}
 .ep-list{display:grid;gap:10px;margin:0;padding:0;list-style:none}
-.ep-row{display:grid;gap:6px;padding:14px 16px;border:1px solid var(--border);border-radius:16px;background:var(--surface-soft)}
+.ep-row{display:grid;gap:6px;padding:14px 16px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-soft)}
 .ep-row-main{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
 .ep-switch{min-height:44px;line-height:1.35}
 .ep-hint{margin:0;color:var(--text-soft);font-size:var(--fs-sm);line-height:1.45}

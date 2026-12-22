@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { MailTransport, MIN_MAIL_PART_LENGTH, smtpTransport } from '../../mail/mail.service';
 import { SmtpConfig } from '../../mail/mail.config';
 import { EmailTemplateName, RenderedEmail, templateGroup } from './email-templates';
-import { NotificationEmailConfig, readNotificationEmailConfig } from './notification-email.config';
+import { groupEnabledFor, NotificationEmailConfig, readNotificationEmailConfig } from './notification-email.config';
 import { patientSenderName } from './patient-email-layout';
 
 export class EmailGroupDisabledError extends Error {}
@@ -46,6 +46,31 @@ export class NotificationMailer {
     if (/[\r\n]/.test(email.subject)) throw new Error('Asunto no válido');
     const from = this.senderFor(template, workspaceSenderName);
     const result = await this.transport.send({ from, to, subject: email.subject, text: email.text, html: email.html });
+    return { providerRef: (result && result.messageId) || null };
+  }
+
+  /**
+   * M1 · ¿Se puede mandar ahora la prueba del recordatorio en este espacio? El destinatario es del
+   * EQUIPO (la propia profesional), así que la gobierna el interruptor del equipo
+   * (STAFF_EMAIL_NOTIFICATIONS_ENABLED + su lista blanca), nunca el de pacientes.
+   */
+  canSendStaffPreview(workspaceId: string): boolean {
+    return Boolean(this.transport && this.config.patientFromAddress && groupEnabledFor(this.config, 'STAFF', workspaceId));
+  }
+
+  /**
+   * M1 · «Enviarme una prueba»: la plantilla del recordatorio al PACIENTE, con datos inventados, al
+   * correo de la propia profesional y con el mismo remitente que vería el paciente (nombre neutro
+   * del espacio + dirección de pacientes). Quien llama solo puede pasar el correo de la cuenta del
+   * usuario que lo pide (PatientRemindersService); nunca el de un paciente.
+   */
+  async sendPatientPreviewToStaff(workspaceId: string, to: string, email: RenderedEmail, workspaceSenderName?: string | null): Promise<{ providerRef: string | null }> {
+    if (!this.canSendStaffPreview(workspaceId)) throw new EmailGroupDisabledError('Grupo STAFF apagado');
+    if (!/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(to)) throw new Error('INVALID_RECIPIENT');
+    if (email.subject.length < MIN_MAIL_PART_LENGTH || email.text.length < MIN_MAIL_PART_LENGTH) throw new Error('Asunto y cuerpo deben tener al menos 10 caracteres');
+    if (/[\r\n]/.test(email.subject)) throw new Error('Asunto no válido');
+    const from = this.senderFor('PATIENT_APPOINTMENT_REMINDER', workspaceSenderName);
+    const result = await this.transport!.send({ from, to, subject: email.subject, text: email.text, html: email.html });
     return { providerRef: (result && result.messageId) || null };
   }
 }

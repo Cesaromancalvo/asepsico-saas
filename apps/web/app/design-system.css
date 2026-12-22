@@ -20,14 +20,14 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 /* ---------- 3. Botones ---------- */
 .button,.primary-action,.search-action,.small-primary,.small-secondary,.banner-primary,.banner-secondary,.agenda-navigation-button{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;
-  border-radius:12px;font-family:inherit;font-size:var(--fs-md);font-weight:600;line-height:1.2;letter-spacing:0;
+  border-radius:var(--radius-sm);font-family:inherit;font-size:var(--fs-md);font-weight:600;line-height:1.2;letter-spacing:0;
   white-space:nowrap;cursor:pointer;transition:background .15s ease,box-shadow .15s ease,transform .15s ease,border-color .15s ease}
 .button,.primary-action,.small-primary{border:1px solid var(--violet);background:var(--violet);color:#fff;box-shadow:0 1px 2px rgba(43,41,56,.08)}
 .button:hover,.primary-action:hover,.small-primary:hover{background:var(--violet-dark);border-color:var(--violet-dark);box-shadow:0 1px 2px rgba(43,41,56,.12)}
 .button.secondary,.secondary,.search-action,.small-secondary,.agenda-navigation-button{border:1px solid var(--border-strong);background:var(--surface);color:var(--violet-ink);box-shadow:var(--shadow-sm)}
 .button.secondary:hover,.search-action:hover,.small-secondary:hover,.agenda-navigation-button:hover{border-color:var(--violet);background:var(--tint);color:var(--violet-dark)}
 .button:disabled,.primary-action:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
-.small-primary,.small-secondary{min-height:38px;padding:0 14px;font-size:var(--fs-sm);border-radius:10px}
+.small-primary,.small-secondary{min-height:38px;padding:0 14px;font-size:var(--fs-sm);border-radius:var(--radius-sm)}
 .search-action{min-width:0}
 .text-link{color:var(--violet-ink);font-size:var(--fs-sm);font-weight:600}
 .text-link:hover{color:var(--violet-dark);text-decoration:underline;text-underline-offset:3px}
@@ -35,7 +35,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 /* ---------- 4. Formularios ---------- */
 .field{gap:8px;margin-bottom:18px;color:var(--ink);font-size:var(--fs-md);font-weight:500}
 .field input,.field textarea,.field select,.patient-field textarea,.portal-login input{
-  min-height:48px;padding:12px 14px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);
+  min-height:48px;padding:12px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);
   color:var(--text);font-family:inherit;font-size:var(--fs-base);line-height:1.5;transition:border-color .15s ease,box-shadow .15s ease}
 .field textarea,.patient-field textarea{min-height:120px}
 .field input::placeholder,.field textarea::placeholder,.patient-field textarea::placeholder{color:var(--color-text-placeholder)}
@@ -44,11 +44,11 @@ h1,h2,h3{color:var(--ink);font-weight:600}
   border-color:var(--violet);background:#fff;box-shadow:0 0 0 4px rgba(112,100,210,.16);outline:none}
 .patient-field>span{color:var(--ink);font-size:var(--fs-md);font-weight:500}
 /* Formularios en tarjeta de la agenda («Programar una cita») y de la biblioteca: mismo campo que .field, en rejilla. */
-.agenda-form-card{margin-bottom:20px}
+.agenda-form-card{margin-bottom:20px;padding:clamp(16px,2vw,24px)}
 .agenda-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 16px;margin-top:20px}
 .agenda-form>label{display:grid;align-content:start;gap:8px;min-width:0;margin-bottom:14px;color:var(--ink);font-size:var(--fs-md);font-weight:500}
 .agenda-form input,.agenda-form select,.agenda-form textarea{
-  width:100%;min-width:0;min-height:48px;padding:12px 14px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);
+  width:100%;min-width:0;min-height:48px;padding:12px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);
   color:var(--text);font-family:inherit;font-size:var(--fs-base);line-height:1.5;transition:border-color .15s ease,box-shadow .15s ease}
 .agenda-form textarea{min-height:96px;resize:vertical}
 .agenda-form input::placeholder,.agenda-form textarea::placeholder{color:var(--color-text-placeholder)}
@@ -76,11 +76,11 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 
 /* ---------- 6. Estados vacíos ---------- */
 .ui-empty{display:grid;justify-items:center;gap:6px;padding:36px 16px;text-align:center;color:var(--text-soft)}
-.ui-empty-icon{display:grid;width:56px;height:56px;margin-bottom:6px;place-items:center;border-radius:18px;background:var(--tint-2);color:var(--violet-ink);box-shadow:inset 0 0 0 1px rgba(112,100,210,.12)}
+.ui-empty-icon{display:grid;width:56px;height:56px;margin-bottom:6px;place-items:center;border-radius:var(--radius-md);background:var(--tint-2);color:var(--violet-ink);box-shadow:inset 0 0 0 1px rgba(112,100,210,.12)}
 .ui-empty strong{color:var(--ink);font-size:var(--fs-base);font-weight:600}
 .ui-empty p{max-width:34ch;margin:0;font-size:var(--fs-md);line-height:1.5}
 .ui-empty.is-compact{padding:20px 8px}
-.ui-empty.is-compact .ui-empty-icon{width:44px;height:44px;border-radius:14px}
+.ui-empty.is-compact .ui-empty-icon{width:44px;height:44px;border-radius:var(--radius-md)}
 .dashboard-empty,.agenda-empty,.patient-empty-compact p{font-size:var(--fs-md);color:var(--text-soft)}
 
 /* ---------- 7. Aviso "Entorno de prueba": banda fina ---------- */
@@ -99,11 +99,11 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .app-layout{padding-left:264px}
 .sidebar{width:264px;padding:22px 16px 18px;background:var(--surface);color:var(--text);border-right:1px solid var(--border);box-shadow:none}
 .sidebar-brand{gap:12px;padding:4px 10px}
-.brand-mark{width:40px;height:40px;flex-basis:40px;border-radius:12px;background:var(--violet);font-size:18px;font-weight:700;box-shadow:none}
+.brand-mark{width:36px;height:36px;flex-basis:36px}
 .sidebar-brand strong{color:var(--ink);font-size:17px;font-weight:600;letter-spacing:-.01em}
 .sidebar-brand span{color:var(--text-light);font-size:var(--fs-xs)}
 .sidebar-nav{gap:2px;margin-top:28px}
-.sidebar-link{min-height:42px;gap:12px;padding:0 12px;border-radius:12px;color:var(--text-soft);font-size:var(--fs-md);font-weight:500}
+.sidebar-link{min-height:42px;gap:12px;padding:0 12px;border-radius:var(--radius-sm);color:var(--text-soft);font-size:var(--fs-md);font-weight:500}
 .sidebar-icon{display:inline-grid;width:22px;place-items:center;color:#8A86A3;transition:color .15s ease}
 .sidebar-link>span:first-child{width:22px;color:#8A86A3;font-size:inherit}
 .sidebar-link:hover{background:var(--tint);color:var(--ink);transform:none}
@@ -116,7 +116,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .sidebar-profile strong{color:var(--ink);font-size:var(--fs-sm);font-weight:600}
 .sidebar-profile small{color:var(--text-light);font-size:var(--fs-xs)}
 .sidebar-logout{color:var(--text-soft)}
-.sidebar-terms-notice{margin:0 4px;padding:10px 12px;border-radius:12px;background:var(--warning-soft);color:var(--warning);font-size:var(--fs-xs)}
+.sidebar-terms-notice{margin:0 4px;padding:10px 12px;border-radius:var(--radius-sm);background:var(--warning-soft);color:var(--warning);font-size:var(--fs-xs)}
 @media(max-width:1120px){.app-layout{padding-left:232px}.sidebar{width:232px}}
 @media(max-width:900px){
   .app-layout{padding-left:84px}.sidebar{width:84px;align-items:center;padding-right:12px;padding-left:12px}
@@ -128,7 +128,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
   .app-layout{padding-left:0}
   .sidebar{top:auto;width:100%;height:72px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--border);border-right:0;background:rgba(255,255,255,.96);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 -8px 24px rgba(43,41,56,.06);overflow:hidden}
   .sidebar-nav{grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
-  .sidebar-link,.sidebar-link:not(.active),.sidebar-link.active{min-height:58px;gap:3px;padding:6px 2px;border-radius:14px;font-size:12px;font-weight:500;box-shadow:none}
+  .sidebar-link,.sidebar-link:not(.active),.sidebar-link.active{min-height:58px;gap:3px;padding:6px 2px;border-radius:var(--radius-md);font-size:12px;font-weight:500;box-shadow:none}
   .sidebar-link.active{background:var(--tint-2);font-weight:600}
 }
 
@@ -137,16 +137,16 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .patient-record-page{background:transparent}
 .dashboard-header,.patient-record-header{gap:24px;margin-bottom:28px}
 .dashboard-header h1,.patient-record-header h1{margin:6px 0 8px;color:var(--ink);font-size:var(--fs-3xl);font-weight:600;line-height:1.15;letter-spacing:-.02em}
-.eyebrow,.patient-record-kicker{color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.eyebrow,.patient-record-kicker{color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600}
 .dashboard-subtitle{max-width:62ch;color:var(--text-soft);font-size:var(--fs-base);line-height:1.55}
 .dashboard-actions{gap:10px;padding-top:8px}
 .patient-record-back{display:inline-flex;align-items:center;gap:6px;margin-bottom:18px;color:var(--text-soft);font-size:var(--fs-sm);font-weight:500}
 .patient-record-back:hover{color:var(--violet-ink)}
 
 /* ---------- 10. Tarjetas ---------- */
-.card,.dashboard-card,.patient-record-card,.patient-summary-card,.portal-card,.agenda-day{border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-sm)}
+.card,.dashboard-card,.patient-record-card,.patient-summary-card,.portal-card,.agenda-day{border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);box-shadow:var(--shadow-sm)}
 .card-heading h2,.patient-unified-card-heading h2,.patient-card-heading h2{margin:6px 0 0;color:var(--ink);font-size:var(--fs-lg);font-weight:600;letter-spacing:-.01em}
-.card-heading .eyebrow,.patient-unified-card-heading>div>span{color:var(--text-light);font-size:var(--fs-xs);font-weight:600;letter-spacing:.08em}
+.card-heading .eyebrow,.patient-unified-card-heading>div>span{color:var(--text-light);font-size:var(--fs-xs);font-weight:600}
 
 /* ---------- 11. Mi jornada ---------- */
 .onboarding-card{padding:28px;border-color:#E3DEF8;background:var(--surface)}
@@ -156,7 +156,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .onboarding-progress{height:8px;background:var(--tint-2)}
 .onboarding-progress span{background:var(--violet)}
 .onboarding-list{gap:8px}
-.onboarding-list a{grid-template-columns:24px 1fr 18px;min-height:48px;padding:10px 14px;border-color:var(--border);border-radius:12px;font-size:var(--fs-md);color:var(--ink)}
+.onboarding-list a{grid-template-columns:24px 1fr 18px;min-height:48px;padding:10px 14px;border-color:var(--border);border-radius:var(--radius-sm);font-size:var(--fs-md);color:var(--ink)}
 .onboarding-list a:hover{border-color:var(--border-strong);box-shadow:var(--shadow-sm)}
 .onboarding-list a.done{background:transparent;border-style:dashed;color:var(--text-light)}
 .onboarding-list a.done strong{font-weight:500;text-decoration:none}
@@ -166,28 +166,31 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .onboarding-list button{min-height:36px;color:var(--text-soft);font-size:var(--fs-sm);font-weight:500}
 .empty-next-session{gap:20px;padding:24px 28px}
 .empty-next-session>div{flex:1}
-.empty-next-icon{display:grid;width:56px;height:56px;flex:none;place-items:center;border-radius:18px;background:var(--warning-soft);color:#9A6400}
+.empty-next-icon{display:grid;width:56px;height:56px;flex:none;place-items:center;border-radius:var(--radius-md);background:var(--warning-soft);color:#9A6400}
 .next-session{min-height:170px;padding:30px 32px;border-radius:var(--r-xl);background:var(--color-primary-hover);box-shadow:var(--shadow-sm)}
 .next-session-label{gap:6px;min-height:28px;padding:0 12px;font-size:var(--fs-xs);font-weight:600;letter-spacing:0;color:#fff}
 .next-session h2{margin:14px 0 6px;color:#fff;font-size:28px;font-weight:600;letter-spacing:-.02em}
 .next-session p{color:rgba(255,255,255,.88);font-size:var(--fs-md)}
 .banner-primary{border:0;color:var(--violet-dark)}
 .banner-secondary{color:#fff}
-.dashboard-metrics{gap:16px;margin-bottom:24px}
-.metric-card{gap:14px;padding:18px 20px;transition:transform .15s ease,box-shadow .15s ease}
-.metric-card:hover{box-shadow:var(--shadow-md)}
-.metric-card>span{width:46px;height:46px;flex:none;border-radius:14px;background:var(--tint-2);color:var(--violet-ink)}
-.metric-card.metric-green>span{background:var(--success-soft);color:var(--success)}
-.metric-card.metric-blue>span{background:var(--info-soft);color:var(--info)}
-.metric-card.metric-amber>span{background:var(--warning-soft);color:var(--warning)}
-.metric-card strong{color:var(--ink);font-size:28px;font-weight:600;line-height:1.1}
-.metric-card small{margin-top:2px;color:var(--text-soft);font-size:var(--fs-sm)}
+.next-session,.empty-next-session{margin-bottom:20px}
+/* Las cifras del día en una sola franja: gris y negro. El ámbar solo aparece si hay algo que atender. */
+.dashboard-metrics{grid-template-columns:none;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:0;margin-bottom:20px;padding:0;overflow:hidden}
+.metric-card{gap:12px;padding:16px 20px;transition:background .15s ease}
+.metric-card+.metric-card{border-left:1px solid var(--border)}
+.metric-card:hover{background:var(--tint)}
+/* Anillo hacia dentro (la franja recorta lo que sobresale). El selector largo gana a la regla general de foco. */
+.dashboard-metrics>a.metric-card:focus-visible{border-radius:inherit;outline-offset:-3px}
+.metric-card>span{width:auto;height:auto;flex:none;background:none;color:var(--color-text-tertiary)}
+.metric-card strong{color:var(--ink);font-size:var(--fs-2xl);font-weight:600;line-height:1.2}
+.metric-card small{margin-top:0;color:var(--text-soft);font-size:var(--fs-sm)}
+.metric-card.needs-attention>span,.metric-card.needs-attention strong{color:var(--color-warning)}
 .dashboard-grid{gap:var(--gap);margin-top:0}
 .sessions-card{padding:24px}
 .attention-card,.quick-card{padding:22px}
 .attention-card h2{font-size:var(--fs-lg)}
 .sessions-list{gap:10px}
-.session-row{grid-template-columns:64px 42px minmax(0,1fr) auto;gap:14px;min-height:84px;padding:14px 16px;border:1px solid var(--border);border-radius:16px;background:var(--surface-soft)}
+.session-row{grid-template-columns:64px 42px minmax(0,1fr) auto;gap:14px;min-height:84px;padding:14px 16px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-soft)}
 .session-row:hover{border-color:var(--border-strong);background:#fff;box-shadow:var(--shadow-md)}
 .session-time strong{color:var(--ink);font-size:var(--fs-lg);font-weight:600}
 .session-time span{color:var(--text-light);font-size:var(--fs-xs)}
@@ -201,7 +204,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .task-row{grid-template-columns:36px minmax(0,1fr) 18px;gap:12px;padding:12px 6px;border-bottom:1px solid var(--border);border-radius:0;transition:background .15s ease}
 .task-row:hover{background:var(--surface-soft)}
 .task-row:last-child{border-bottom:0}
-.task-checkbox{display:grid;width:36px;height:36px;place-items:center;border:0;border-radius:12px;background:var(--tint-2);color:var(--violet-ink)}
+.task-checkbox{display:grid;width:36px;height:36px;place-items:center;border:0;border-radius:var(--radius-sm);background:var(--tint-2);color:var(--violet-ink)}
 .task-checkbox.task-message{background:var(--info-soft);color:var(--info)}
 .task-checkbox.task-review{background:var(--success-soft);color:var(--success)}
 .task-checkbox.task-follow{background:var(--warning-soft);color:var(--warning)}
@@ -209,8 +212,8 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .task-row small{color:var(--text-light);font-size:var(--fs-xs)}
 .task-row>.ui-icon:last-child{color:#A29EB8}
 .quick-grid{gap:10px}
-.quick-grid a,.quick-grid button{min-height:56px;gap:10px;padding:10px 12px;border-radius:14px;background:var(--surface-soft);color:var(--ink);font-size:var(--fs-sm);font-weight:500}
-.quick-grid span{width:34px;height:34px;flex-basis:34px;border-radius:10px;background:var(--tint-2);color:var(--violet-ink)}
+.quick-grid a,.quick-grid button{min-height:56px;gap:10px;padding:10px 12px;border-radius:var(--radius-sm);background:var(--surface-soft);color:var(--ink);font-size:var(--fs-sm);font-weight:500}
+.quick-grid span{width:34px;height:34px;flex-basis:34px;border-radius:var(--radius-sm);background:var(--tint-2);color:var(--violet-ink)}
 .dashboard-loading,.dashboard-error{padding:36px;font-size:var(--fs-base)}
 @media(max-width:1120px){.search-action{min-width:0;width:auto;padding:0 16px;font-size:var(--fs-md)}}
 @media(max-width:700px){
@@ -218,27 +221,33 @@ h1,h2,h3{color:var(--ink);font-weight:600}
   .dashboard-header h1,.patient-record-header h1{font-size:28px}
   .dashboard-actions{display:grid;grid-template-columns:1fr 1fr;width:100%}
   .search-action{justify-content:center;padding:0 12px;font-size:var(--fs-md)}
-  .dashboard-metrics{grid-template-columns:1fr 1fr;gap:12px}
-  .metric-card{padding:14px;gap:12px}.metric-card>span{width:40px;height:40px}.metric-card strong{font-size:24px}
+  .dashboard-metrics{grid-template-columns:1fr 1fr;grid-auto-flow:row}
+  .metric-card{padding:12px 14px;gap:10px}
+  .metric-card:nth-child(odd){border-left:0}
+  .metric-card:nth-child(n+3){border-top:1px solid var(--border)}
   .onboarding-card{padding:20px}
   .empty-next-session{padding:20px}
   .session-row{grid-template-columns:52px 38px minmax(0,1fr);padding:12px}
   .session-avatar{width:38px;height:38px}
+  /* Recepción: «Ver cita» baja a su línea para que el nombre se lea entero. */
+  .session-row.admin-session-row{grid-template-columns:52px minmax(0,1fr)}
+  .admin-session-row .session-buttons{grid-column:1/-1;justify-content:stretch}
+  .admin-session-row .session-buttons>a{flex:1}
 }
 
 /* ---------- 12. Agenda ---------- */
 .agenda-navigation-button{width:auto;min-width:44px;padding:0 14px;color:var(--ink)}
 .agenda-week{gap:12px;grid-template-columns:repeat(7,minmax(168px,1fr))}
-.agenda-day{min-height:560px;border-radius:18px}
+.agenda-day{min-height:560px;border-radius:var(--radius-md)}
 .agenda-day.is-today{border-color:var(--mauve);box-shadow:0 0 0 1px var(--mauve),var(--shadow-md)}
 .agenda-day-header{min-height:64px;padding:12px 14px;background:var(--surface-soft);border-bottom:1px solid var(--border)}
 .agenda-day-header>div{display:flex;align-items:baseline;gap:6px}
-.agenda-day-header span{color:var(--text-light);font-size:var(--fs-xs);font-weight:600;letter-spacing:.06em}
+.agenda-day-header span{color:var(--text-light);font-size:var(--fs-xs);font-weight:600}
 .agenda-day-header strong{color:var(--ink);font-size:22px;font-weight:600}
 .agenda-day-header small{padding:2px 8px;border-radius:999px;background:var(--tint);color:var(--text-soft);font-size:var(--fs-xs);font-weight:500;white-space:nowrap}
 .agenda-day-content{gap:10px;padding:10px}
 .agenda-empty{margin:28px 0;color:var(--text-light);font-size:var(--fs-sm)}
-.agenda-session{padding:12px;border:1px solid var(--border);border-left:4px solid var(--violet);border-radius:14px;background:#fff;box-shadow:0 1px 2px rgba(43,41,56,.04);transition:box-shadow .15s ease,transform .15s ease}
+.agenda-session{padding:12px;border:1px solid var(--border);border-left:4px solid var(--violet);border-radius:var(--radius-md);background:#fff;box-shadow:0 1px 2px rgba(43,41,56,.04);transition:box-shadow .15s ease,transform .15s ease}
 .agenda-session:hover{box-shadow:var(--shadow-md)}
 .agenda-session-completed{border-left-color:var(--success);background:#fff}
 .agenda-session-cancelled,.agenda-session-no_show{border-left-color:#B9B6C6;background:#FAFAFC;opacity:.85}
@@ -263,9 +272,9 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .agenda-session .agenda-session-meta{margin:8px 0 0;color:var(--text-soft);font-size:var(--fs-xs);line-height:1.45}
 .agenda-session .agenda-session-meta a{color:var(--violet-ink);font-weight:600}
 .agenda-session-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
-.agenda-session-actions button{flex:1 1 auto;min-height:32px;padding:0 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface-soft);color:var(--text-soft);font-family:inherit;font-size:var(--fs-xs);font-weight:500}
+.agenda-session-actions button{flex:1 1 auto;min-height:32px;padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-xs);background:var(--surface-soft);color:var(--text-soft);font-family:inherit;font-size:var(--fs-xs);font-weight:500}
 .agenda-session-actions button:hover{border-color:var(--violet);background:var(--tint);color:var(--violet-ink)}
-.agenda-error{padding:14px 16px;border:1px solid #F1C3C8;border-radius:14px;background:var(--danger-soft);color:var(--danger);font-size:var(--fs-md);font-weight:500}
+.agenda-error{padding:14px 16px;border:1px solid #F1C3C8;border-radius:var(--radius-md);background:var(--danger-soft);color:var(--danger);font-size:var(--fs-md);font-weight:500}
 .agenda-modal{border-radius:var(--r-xl);box-shadow:var(--shadow-lg)}
 @media(max-width:1280px){.agenda-nav-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}}
 @media(max-width:700px){
@@ -277,12 +286,12 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 }
 
 /* ---------- 13. Ficha del paciente y proceso ---------- */
-.patient-record-avatar{width:64px;height:64px;flex-basis:64px;border-radius:20px;background:var(--violet);font-size:22px;font-weight:600;box-shadow:none}
+.patient-record-avatar{width:64px;height:64px;flex-basis:64px;border-radius:var(--radius-lg);background:var(--violet);font-size:22px;font-weight:600;box-shadow:none}
 .patient-record-title-row{gap:18px}
 .patient-record-meta{gap:10px;margin-top:10px;color:var(--text-soft);font-size:var(--fs-sm)}
 .patient-record-actions{gap:10px}
-.patient-unified-tabs{gap:4px;margin:4px 0 24px;padding:4px;width:max-content;max-width:100%;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
-.patient-unified-tabs button{min-height:40px;padding:0 16px;border:0;border-radius:10px;color:var(--text-soft);font-family:inherit;font-size:var(--fs-md);font-weight:500}
+.patient-unified-tabs{gap:4px;margin:4px 0 24px;padding:4px;width:max-content;max-width:100%;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface)}
+.patient-unified-tabs button{min-height:40px;padding:0 16px;border:0;border-radius:var(--radius-sm);color:var(--text-soft);font-family:inherit;font-size:var(--fs-md);font-weight:500}
 .patient-unified-tabs button:hover{color:var(--ink);background:var(--tint)}
 .patient-unified-tabs button.active{background:var(--tint-2);color:var(--violet-ink);font-weight:600;border-bottom:0}
 .patient-next-action{gap:24px;padding:26px 30px;border-radius:var(--r-xl);background:var(--color-primary-hover);box-shadow:var(--shadow-sm);margin-bottom:24px}
@@ -308,14 +317,14 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .patient-compact-item>span.priority-1{background:var(--danger-soft);color:var(--danger)}
 .patient-compact-item>span.priority-2{background:var(--warning-soft);color:var(--warning)}
 .patient-compact-item>span.priority-3{background:var(--success-soft);color:var(--success)}
-.patient-empty-compact{padding:18px;border:1px dashed var(--border-strong);border-radius:14px;background:var(--surface-soft)}
+.patient-empty-compact{padding:18px;border:1px dashed var(--border-strong);border-radius:var(--radius-md);background:var(--surface-soft)}
 .patient-empty-compact a{color:var(--violet-ink);font-weight:600}
 .patient-process-details div{padding:12px 0;border-color:var(--border)}
 .patient-process-details dt{color:var(--text-soft);font-size:var(--fs-sm)}
 .patient-process-details dd{color:var(--ink);font-size:var(--fs-md);font-weight:600}
 .patient-card-button{width:100%;margin-top:16px}
 .patient-quick-links{display:grid;gap:8px}
-.patient-quick-links a{display:grid;gap:2px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:var(--surface-soft);transition:border-color .15s ease,background .15s ease}
+.patient-quick-links a{display:grid;gap:2px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-soft);transition:border-color .15s ease,background .15s ease}
 .patient-quick-links a:hover{border-color:var(--border-strong);background:var(--tint)}
 .patient-quick-links strong{color:var(--ink);font-size:var(--fs-md);font-weight:600}
 .patient-quick-links span{color:var(--text-light);font-size:var(--fs-xs)}
@@ -323,19 +332,19 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .patient-mini-timeline article>span{color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600}
 .patient-mini-timeline strong{color:var(--ink);font-size:var(--fs-md);font-weight:500}
 .patient-mini-timeline small{color:var(--text-light);font-size:var(--fs-xs)}
-.patient-card-heading>div>span{width:32px;height:32px;flex-basis:32px;border-radius:10px;background:var(--tint-2);color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600}
+.patient-card-heading>div>span{width:32px;height:32px;flex-basis:32px;border-radius:var(--radius-sm);background:var(--tint-2);color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600}
 .patient-card-heading p,.patient-form-footer{color:var(--text-soft);font-size:var(--fs-sm)}
-.patient-save-state{border-radius:12px;font-size:var(--fs-sm);font-weight:500}
-.e1-notice{gap:12px;padding:16px 18px;border-radius:16px;font-size:var(--fs-md)}
+.patient-save-state{border-radius:var(--radius-sm);font-size:var(--fs-sm);font-weight:500}
+.e1-notice{gap:12px;padding:16px 18px;border-radius:var(--radius-md);font-size:var(--fs-md)}
 .e1-notice.info{border-color:#DCD6FA;background:var(--tint);color:#3F348F}
-.e1-notice.info::before{display:grid;width:36px;height:36px;flex:none;place-items:center;border-radius:12px;background:#fff;color:var(--violet-ink);font-weight:700;content:"i";box-shadow:var(--shadow-sm)}
-.e1-row{padding:16px 18px;border-radius:16px;background:var(--surface-soft)}
+.e1-notice.info::before{display:grid;width:36px;height:36px;flex:none;place-items:center;border-radius:var(--radius-sm);background:#fff;color:var(--violet-ink);font-weight:700;content:"i";box-shadow:var(--shadow-sm)}
+.e1-row{padding:16px 18px;border-radius:var(--radius-md);background:var(--surface-soft)}
 .e1-row strong{color:var(--ink);font-weight:600}
 .e1-meta{gap:12px}
-.e1-meta div{padding:14px 16px;border-radius:14px;background:var(--surface-soft)}
+.e1-meta div{padding:14px 16px;border-radius:var(--radius-md);background:var(--surface-soft)}
 .e1-meta dt{color:var(--text-soft);font-size:var(--fs-xs);font-weight:500}
 .e1-meta dd{color:var(--ink);font-size:var(--fs-base);font-weight:600}
-.e1-readonly-text{padding:14px 16px;border-radius:14px;background:var(--surface-soft);font-size:var(--fs-md);line-height:1.6}
+.e1-readonly-text{padding:14px 16px;border-radius:var(--radius-md);background:var(--surface-soft);font-size:var(--fs-md);line-height:1.6}
 .patient-record-card h2{color:var(--ink);font-size:var(--fs-lg);font-weight:600}
 .patient-record-card h3{color:var(--ink);font-size:var(--fs-md);font-weight:600}
 @media(max-width:700px){
@@ -347,7 +356,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
   .patient-summary-card{min-height:104px;padding:16px}
   .patient-summary-card>strong{font-size:var(--fs-lg);white-space:normal}
   .patient-record-card{padding:20px}
-  .patient-record-avatar{width:56px;height:56px;flex-basis:56px;border-radius:18px;font-size:19px}
+  .patient-record-avatar{width:56px;height:56px;flex-basis:56px;border-radius:var(--radius-md);font-size:19px}
 }
 
 /* ---------- 14. Portal del paciente ---------- */
@@ -357,20 +366,20 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .portal-header .eyebrow{color:rgba(255,255,255,.9)}
 .portal-shell .portal-header h1{margin:6px 0;color:#fff;font-size:30px;font-weight:600;letter-spacing:-.02em}
 .portal-shell .portal-header p{color:rgba(255,255,255,.9);font-size:var(--fs-md)}
-.portal-shell .portal-header .portal-logout{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid rgba(255,255,255,.35);border-radius:12px;background:rgba(255,255,255,.14);color:#fff;font-family:inherit;font-size:var(--fs-md);font-weight:500;white-space:nowrap}
+.portal-shell .portal-header .portal-logout{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid rgba(255,255,255,.35);border-radius:var(--radius-sm);background:rgba(255,255,255,.14);color:#fff;font-family:inherit;font-size:var(--fs-md);font-weight:500;white-space:nowrap}
 .portal-shell .portal-header .portal-logout:hover{background:rgba(255,255,255,.24)}
 .portal-loading{padding:40px 0;color:var(--text-soft);text-align:center}
 .portal-grid{gap:16px}
 .portal-card{padding:24px}
 .portal-card-title{display:flex;align-items:center;gap:10px;margin:0 0 14px;color:var(--ink);font-size:var(--fs-lg);font-weight:600}
-.portal-card-icon{display:grid;width:36px;height:36px;flex:none;place-items:center;border-radius:12px;background:var(--tint-2);color:var(--violet-ink)}
+.portal-card-icon{display:grid;width:36px;height:36px;flex:none;place-items:center;border-radius:var(--radius-sm);background:var(--tint-2);color:var(--violet-ink)}
 .portal-card-intro{margin:0 0 8px;color:var(--text-soft);font-size:var(--fs-sm);line-height:1.55}
 .portal-item{gap:6px;padding:16px 0;border-top:1px solid var(--border)}
 .portal-item>strong{color:var(--ink);font-size:var(--fs-base);font-weight:600}
 .portal-item span,.portal-item small{color:var(--text-soft);font-size:var(--fs-md)}
 .portal-item a{color:var(--violet-ink);font-size:var(--fs-md);font-weight:600}
 .portal-task{position:relative;gap:8px}
-.portal-task.portal-task-open{margin:12px 0 4px;padding:18px;border:1px solid #E1DCF8;border-radius:18px;background:var(--surface-soft)}
+.portal-task.portal-task-open{margin:12px 0 4px;padding:18px;border:1px solid #E1DCF8;border-radius:var(--radius-md);background:var(--surface-soft)}
 .portal-task>.ui-chip{margin-bottom:2px}
 .portal-task>.ui-chip,.portal-item>.ui-chip{color:inherit}
 .portal-item>.ui-chip.chip-violet{color:var(--violet-ink)}.portal-item>.ui-chip.chip-blue{color:var(--info)}.portal-item>.ui-chip.chip-green{color:var(--success)}.portal-item>.ui-chip.chip-amber{color:var(--warning)}
@@ -380,23 +389,23 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .portal-task .patient-record-actions{display:grid;grid-template-columns:1fr 1.3fr;gap:10px}
 .portal-task .patient-record-actions .button{width:100%;white-space:normal;text-align:center}
 .portal-shell .patient-save-state{margin:0 0 16px;padding:12px 14px;border-color:#CDE8D8;background:var(--success-soft);color:var(--success)}
-.message-bubble{border-radius:18px}
+.message-bubble{border-radius:var(--radius-md)}
 .portal-login{background:var(--background)}
 .portal-login section{border-color:var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-lg)}
 .portal-login h1{color:var(--ink);font-size:30px;font-weight:600}
 .portal-login label{color:var(--ink);font-size:var(--fs-md);font-weight:500}
 @media(max-width:760px){
   .portal-shell{padding:12px 12px 32px}
-  .portal-header{padding:22px 20px;border-radius:22px}
+  .portal-header{padding:22px 20px;border-radius:var(--radius-lg)}
   .portal-shell>header.portal-header{flex-direction:column;align-items:flex-start;gap:14px}
   .portal-shell .portal-header h1{font-size:26px}
   .portal-shell .portal-header .portal-logout{min-height:40px;font-size:var(--fs-sm)}
-  .portal-card{padding:20px 18px;border-radius:20px}
+  .portal-card{padding:20px 18px}
   .portal-task.portal-task-open{margin:10px -6px 4px;padding:16px}
 }
 
 /* ---------- 15. Ajustes finos ---------- */
-.onboarding-copy p.eyebrow,.empty-next-session p.eyebrow{margin:0;color:var(--violet-ink);font-size:var(--fs-xs);letter-spacing:.08em}
+.onboarding-copy p.eyebrow,.empty-next-session p.eyebrow{margin:0;color:var(--violet-ink);font-size:var(--fs-xs)}
 .agenda-week{grid-template-columns:repeat(7,minmax(132px,1fr))}
 .agenda-day-content{grid-template-columns:minmax(0,1fr);padding:8px}
 .agenda-session{min-width:0;padding:11px 10px 11px 11px}
@@ -431,10 +440,10 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .patient-plan-header p{color:var(--text-soft);font-size:var(--fs-base)}
 .section-heading h2,.patient-card>h2,.card>h2,.task-list-heading h2,.patient-plan-section-heading h2{color:var(--ink);font-size:var(--fs-lg);font-weight:600;letter-spacing:-.01em}
 .patient-plan-section-heading p,.task-list-heading p,.document-help{color:var(--text-soft);font-size:var(--fs-sm)}
-.patient-plan-section-heading>div>span{width:32px;height:32px;flex-basis:32px;border-radius:10px;background:var(--tint-2);color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600}
+.patient-plan-section-heading>div>span{width:32px;height:32px;flex-basis:32px;border-radius:var(--radius-sm);background:var(--tint-2);color:var(--violet-ink);font-size:var(--fs-xs);font-weight:600}
 
 /* Secciones planas que pasan a tarjeta */
-.patient-card,.assessment-form,.assessment-history,.document-form,.therapy-goal-card,.therapeutic-task-card,.follow-up-card,.resource-card,.document-list article,.assessment-history article{border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-sm)}
+.patient-card,.assessment-form,.assessment-history,.document-form,.therapy-goal-card,.therapeutic-task-card,.follow-up-card,.resource-card,.document-list article,.assessment-history article{border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);box-shadow:var(--shadow-sm)}
 .patient-card{margin-bottom:var(--gap);padding:26px}
 .patient-card h2{margin:0 0 14px}
 .therapy-goal-card,.therapeutic-task-card,.follow-up-card,.resource-card{transition:box-shadow .15s ease,border-color .15s ease}
@@ -442,7 +451,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 
 /* Tarjetas de resumen (KPI) con acento malva, como en la ficha */
 .therapy-overview-grid,.assessment-summary-grid,.document-summary-grid,.billing-kpis{gap:16px}
-.therapy-overview-grid article,.assessment-summary-grid article,.document-summary-grid article,.billing-kpis article{position:relative;overflow:hidden;padding:20px 22px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-sm)}
+.therapy-overview-grid article,.assessment-summary-grid article,.document-summary-grid article,.billing-kpis article{position:relative;overflow:hidden;padding:20px 22px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);box-shadow:var(--shadow-sm)}
 .therapy-overview-grid article::before,.assessment-summary-grid article::before,.document-summary-grid article::before,.billing-kpis article::before{position:absolute;inset:0 auto 0 0;width:4px;background:var(--mauve);content:""}
 .therapy-overview-grid span,.assessment-summary-grid span,.document-summary-grid span,.billing-kpis span{color:var(--text-soft);font-size:var(--fs-sm);font-weight:500;letter-spacing:0;text-transform:none}
 .therapy-overview-grid strong,.assessment-summary-grid strong,.document-summary-grid strong,.billing-kpis strong{color:var(--ink);font-size:28px;font-weight:600;line-height:1.15}
@@ -451,8 +460,8 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .therapy-progress i{background:var(--violet);border-radius:inherit}
 
 /* Pestañas tipo segmento */
-.timeline-filters,.document-tabs{display:flex;flex-wrap:wrap;gap:4px;width:fit-content;max-width:100%;padding:4px;border:1px solid var(--border);border-radius:14px;background:var(--surface)}
-.timeline-filters button,.document-tabs button{min-height:36px;padding:0 14px;border:0;border-radius:10px;background:transparent;color:var(--text-soft);font-family:inherit;font-size:var(--fs-sm);font-weight:500;cursor:pointer}
+.timeline-filters,.document-tabs{display:flex;flex-wrap:wrap;gap:4px;width:fit-content;max-width:100%;padding:4px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface)}
+.timeline-filters button,.document-tabs button{min-height:36px;padding:0 14px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-soft);font-family:inherit;font-size:var(--fs-sm);font-weight:500;cursor:pointer}
 .timeline-filters button:hover,.document-tabs button:hover{background:var(--tint);color:var(--ink)}
 .timeline-filters button.active,.document-tabs button.active{background:var(--tint-2);color:var(--violet-ink);font-weight:600}
 
@@ -465,21 +474,21 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .task-date,.task-goal{background:var(--surface-soft);border:1px solid var(--border);font-weight:500}
 
 /* Filas de listas */
-.billing-row{padding:16px 18px;border-color:var(--border);border-radius:16px;background:var(--surface-soft)}
+.billing-row{padding:16px 18px;border-color:var(--border);border-radius:var(--radius-md);background:var(--surface-soft)}
 .billing-row strong{color:var(--ink);font-size:var(--fs-md);font-weight:600}
 .billing-row small,.billing-row span{color:var(--text-soft);font-size:var(--fs-sm)}
-.billing-actions button,.document-row-actions button,.therapy-goal-actions button{min-height:36px;border-radius:10px;font-family:inherit;font-size:var(--fs-sm);font-weight:500}
+.billing-actions button,.document-row-actions button,.therapy-goal-actions button{min-height:36px;border-radius:var(--radius-sm);font-family:inherit;font-size:var(--fs-sm);font-weight:500}
 .billing-form label,.document-form label>span,.therapy-goal-form label>span,.assessment-form label>span{color:var(--ink);font-size:var(--fs-sm);font-weight:500}
-.billing-form input,.billing-form select,.document-form input,.document-form select,.document-form textarea,.therapy-goal-form input,.therapy-goal-form textarea,.therapy-goal-form select,.assessment-form select,.assessment-form input,.assessment-form textarea,.task-notes-grid textarea{min-height:44px;border:1px solid var(--border-strong);border-radius:12px;background:#fff;color:var(--text);font-family:inherit;font-size:var(--fs-md)}
+.billing-form input,.billing-form select,.document-form input,.document-form select,.document-form textarea,.therapy-goal-form input,.therapy-goal-form textarea,.therapy-goal-form select,.assessment-form select,.assessment-form input,.assessment-form textarea,.task-notes-grid textarea{min-height:44px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:#fff;color:var(--text);font-family:inherit;font-size:var(--fs-md)}
 .billing-form input:focus,.billing-form select:focus,.document-form :is(input,select,textarea):focus,.therapy-goal-form :is(input,select,textarea):focus,.assessment-form :is(input,select,textarea):focus,.task-notes-grid textarea:focus{border-color:var(--violet);box-shadow:0 0 0 4px rgba(112,100,210,.16);outline:none}
 .demo-hint{color:var(--warning);font-size:var(--fs-xs)}
-.patient{border-color:var(--border);border-radius:14px;background:var(--surface-soft)}
+.patient{border-color:var(--border);border-radius:var(--radius-md);background:var(--surface-soft)}
 .patient strong{color:var(--ink);font-weight:600}
 .notice-message{padding:14px 18px;color:var(--success);background:var(--success-soft);border-color:#CDE8D8}
 
 /* Escalas: opciones de respuesta como tarjetas seleccionables */
-.assessment-questions fieldset{border-color:var(--border);border-radius:16px}
-.assessment-questions label{border-color:var(--border);border-radius:12px;transition:border-color .15s ease,background .15s ease}
+.assessment-questions fieldset{border-color:var(--border);border-radius:var(--radius-md)}
+.assessment-questions label{border-color:var(--border);border-radius:var(--radius-sm);transition:border-color .15s ease,background .15s ease}
 .assessment-questions label:hover{border-color:var(--border-strong)}
 .assessment-questions label.selected{border-color:var(--violet);background:var(--tint);box-shadow:0 0 0 1px var(--violet)}
 .assessment-questions label:has(input:focus-visible){outline:2px solid var(--violet-ink);outline-offset:2px}
@@ -491,16 +500,16 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .timeline-item time,.timeline-item p{color:var(--text-light);font-size:var(--fs-xs)}
 
 /* Estados vacíos sin componente: ilustración en CSS (dos formas en tonos de marca) */
-.therapy-empty,.empty-state,.dashboard-empty{position:relative;display:grid;justify-items:center;gap:6px;padding:76px 16px 30px;border:1px dashed var(--border-strong);border-radius:var(--r-lg);background:var(--surface-soft);text-align:center;color:var(--text-soft)}
-.therapy-empty::before,.empty-state::before,.dashboard-empty::before{position:absolute;top:22px;left:50%;width:44px;height:44px;margin-left:-22px;border-radius:14px;background:var(--tint-2);box-shadow:inset 0 0 0 1px rgba(112,100,210,.18);content:""}
+.therapy-empty,.empty-state,.dashboard-empty{position:relative;display:grid;justify-items:center;gap:6px;padding:76px 16px 30px;border:1px dashed var(--border-strong);border-radius:var(--radius-md);background:var(--surface-soft);text-align:center;color:var(--text-soft)}
+.therapy-empty::before,.empty-state::before,.dashboard-empty::before{position:absolute;top:22px;left:50%;width:44px;height:44px;margin-left:-22px;border-radius:var(--radius-md);background:var(--tint-2);box-shadow:inset 0 0 0 1px rgba(112,100,210,.18);content:""}
 .therapy-empty::after,.empty-state::after,.dashboard-empty::after{position:absolute;top:36px;left:50%;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--mauve);content:""}
 .therapy-empty strong,.empty-state strong,.dashboard-empty strong{color:var(--ink);font-size:var(--fs-base);font-weight:600}
 .therapy-empty p,.empty-state p,.dashboard-empty p{max-width:40ch;margin:0;font-size:var(--fs-sm)}
 .dashboard-empty.compact{padding:66px 12px 22px}
 
 /* Mensajes */
-.messages-page .card,.messages-page section{border-radius:var(--r-lg)}
-.message-bubble{border-radius:18px;font-size:var(--fs-md)}
+.messages-page .card,.messages-page section{border-radius:var(--radius-md)}
+.message-bubble{border-radius:var(--radius-md);font-size:var(--fs-md)}
 
 /* Pantallas de acceso (login, registro, invitación, condiciones, textos legales) */
 .shell{width:min(1180px,calc(100% - 32px));padding:48px 0}
@@ -508,7 +517,7 @@ body:has(>.shell),body:has(.shell){background:var(--background)}
 .shell .card{padding:32px;border-radius:var(--r-xl);box-shadow:var(--shadow-lg)}
 .shell .card h1{color:var(--ink);font-size:28px;font-weight:600;letter-spacing:-.02em}
 .brand{display:inline-flex;align-items:center;gap:10px;color:var(--ink);font-size:20px;font-weight:600;letter-spacing:-.01em}
-.brand .brand-mark{width:36px;height:36px;flex-basis:36px;border-radius:11px;font-size:16px}
+.brand .brand-mark{width:36px;height:36px;flex-basis:36px}
 .legal-text{color:var(--text);font-size:var(--fs-md);line-height:1.7}
 .legal-text-heading{color:var(--ink);font-weight:600}
 /* Pacientes: lista + expediente seleccionado (antes con estilos en línea, sin versión móvil) */
@@ -516,7 +525,7 @@ body:has(>.shell),body:has(.shell){background:var(--background)}
 .patients-row-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}
 @media(max-width:1000px){.patients-layout{grid-template-columns:1fr}}
 .resource-summary-grid{gap:16px}
-.resource-summary-grid article{position:relative;overflow:hidden;padding:20px 22px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-sm)}
+.resource-summary-grid article{position:relative;overflow:hidden;padding:20px 22px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);box-shadow:var(--shadow-sm)}
 .resource-summary-grid article::before{position:absolute;inset:0 auto 0 0;width:4px;background:var(--mauve);content:""}
 .resource-summary-grid span{color:var(--text-soft);font-size:var(--fs-sm);font-weight:500;letter-spacing:0;text-transform:none}
 .resource-summary-grid strong{color:var(--ink);font-size:28px;font-weight:600}
@@ -525,7 +534,7 @@ body:has(>.shell),body:has(.shell){background:var(--background)}
 label.patient{flex-direction:row!important;align-items:center!important;justify-content:space-between;min-height:48px;cursor:pointer}
 label.patient input[type=checkbox]{width:20px;height:20px;accent-color:var(--violet)}
 .patients-layout>*,.patients-layout .card{min-width:0}
-.therapy-goal-form{grid-template-columns:minmax(0,1fr);border-color:var(--border);border-radius:16px;background:var(--surface-soft)}
+.therapy-goal-form{grid-template-columns:minmax(0,1fr);border-color:var(--border);border-radius:var(--radius-md);background:var(--surface-soft)}
 .therapy-goal-form label,.therapy-goal-form select,.therapy-goal-form input,.therapy-goal-form textarea{min-width:0;max-width:100%}
 .patients-layout [style*="display: flex"]{flex-wrap:wrap}
 @media(max-width:700px){
@@ -579,12 +588,12 @@ label.patient input[type=checkbox]{width:20px;height:20px;accent-color:var(--vio
 .bk-month-nav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .bk-month-nav strong{color:var(--ink);font-size:var(--fs-base);font-weight:600}
 .bk-month-nav strong::first-letter,.bk-times-title::first-letter{text-transform:uppercase}
-.bk-icon-button{display:grid;width:44px;height:44px;place-items:center;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);color:var(--violet-ink);cursor:pointer}
+.bk-icon-button{display:grid;width:44px;height:44px;place-items:center;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--violet-ink);cursor:pointer}
 .bk-icon-button:hover:not(:disabled){border-color:var(--violet);background:var(--tint)}
 .bk-icon-button:disabled{opacity:.4;cursor:not-allowed}
 .bk-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
 .bk-weekday{padding:4px 0;color:var(--text-light);font-size:var(--fs-xs);font-weight:600;text-align:center}
-.bk-day{min-height:44px;border:1px solid transparent;border-radius:12px;background:transparent;color:var(--text-light);font:inherit;font-size:var(--fs-md);cursor:default}
+.bk-day{min-height:44px;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--text-light);font:inherit;font-size:var(--fs-md);cursor:default}
 .bk-day:disabled{opacity:.55}
 .bk-day.has-slots{border-color:#DCD6FA;background:var(--tint);color:var(--ink);font-weight:600;cursor:pointer}
 .bk-day.has-slots:hover{border-color:var(--violet);background:var(--tint-2)}
@@ -592,10 +601,10 @@ label.patient input[type=checkbox]{width:20px;height:20px;accent-color:var(--vio
 .bk-times{margin-top:16px}
 .bk-times-title{margin:0 0 10px;color:var(--ink);font-size:var(--fs-md);font-weight:600}
 .bk-time-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:8px}
-.bk-time{min-height:44px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);color:var(--violet-ink);font:inherit;font-size:var(--fs-md);font-weight:600;cursor:pointer}
+.bk-time{min-height:44px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--violet-ink);font:inherit;font-size:var(--fs-md);font-weight:600;cursor:pointer}
 .bk-time:hover{border-color:var(--violet);background:var(--tint)}
 .bk-time.is-selected{border-color:var(--violet);background:var(--violet);color:#fff}
-.bk-confirm{margin-top:16px;padding:16px;border:1px solid #DCD6FA;border-radius:16px;background:var(--surface-soft)}
+.bk-confirm{margin-top:16px;padding:16px;border:1px solid #DCD6FA;border-radius:var(--radius-md);background:var(--surface-soft)}
 .bk-confirm p{margin:0;color:var(--ink);font-size:var(--fs-md)}
 .bk-confirm .bk-hint{margin-top:6px}
 .bk-emergency{display:flex;align-items:flex-start;gap:8px;margin:18px 0 0;color:var(--text-soft);font-size:var(--fs-sm);line-height:1.5}
@@ -604,15 +613,15 @@ label.patient input[type=checkbox]{width:20px;height:20px;accent-color:var(--vio
 .bk-retry{display:grid;justify-items:start;gap:10px}
 .bk-list{display:grid;gap:0;margin:0;padding:0;list-style:none}
 .bk-request .bk-small,.bk-list .bk-actions{margin-top:6px}
-.bk-inline-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px;padding:12px;border-radius:14px;background:var(--warning-soft)}
+.bk-inline-confirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:8px;padding:12px;border-radius:var(--radius-md);background:var(--warning-soft)}
 .bk-inline-confirm>span{color:var(--warning);font-size:var(--fs-md);font-weight:600}
 
 /* Bandeja del profesional */
-.bk-tabs{display:inline-flex;gap:6px;margin-bottom:16px;padding:4px;border-radius:14px;background:var(--tint)}
-.bk-tab{min-height:40px;padding:0 18px;border:0;border-radius:11px;background:transparent;color:var(--text-soft);font:inherit;font-size:var(--fs-md);font-weight:500;cursor:pointer}
+.bk-tabs{display:inline-flex;gap:6px;margin-bottom:16px;padding:4px;border-radius:var(--radius-md);background:var(--tint)}
+.bk-tab{min-height:40px;padding:0 18px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--text-soft);font:inherit;font-size:var(--fs-md);font-weight:500;cursor:pointer}
 .bk-tab.is-active{background:var(--surface);color:var(--violet-ink);font-weight:600;box-shadow:var(--shadow-sm)}
 .bk-req-list{display:grid;gap:14px;margin:0;padding:0;list-style:none}
-.bk-req{display:grid;gap:12px;padding:20px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-sm)}
+.bk-req{display:grid;gap:12px;padding:20px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);box-shadow:var(--shadow-sm)}
 .bk-req-head{display:grid;gap:6px}
 .bk-req-patient{color:var(--ink);font-size:var(--fs-lg);font-weight:600}
 .bk-req-meta{color:var(--text-soft);font-size:var(--fs-md)}
@@ -630,14 +639,14 @@ label.patient input[type=checkbox]{width:20px;height:20px;accent-color:var(--vio
 .bk-switch{display:flex;min-height:44px;line-height:1.4}
 .bk-warn{margin:14px 0 0}
 .bk-week{display:grid;gap:12px;margin-top:14px}
-.bk-day-row{display:grid;gap:10px;margin:0;padding:14px 16px;border:1px solid var(--border);border-radius:16px;background:var(--surface-soft)}
+.bk-day-row{display:grid;gap:10px;margin:0;padding:14px 16px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-soft)}
 .bk-day-row legend{padding:0 6px;color:var(--ink);font-size:var(--fs-md);font-weight:600}
 .bk-closed{margin:0;color:var(--text-light);font-size:var(--fs-md)}
 .bk-window{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 14px}
 .bk-window label{display:grid;gap:4px;color:var(--text-soft);font-size:var(--fs-sm)}
-.bk-window select{min-height:44px;padding:0 10px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;font-size:var(--fs-md)}
+.bk-window select{min-height:44px;padding:0 10px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--fs-md)}
 .bk-day-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-.bk-copy{padding:12px 14px;border-radius:14px;background:var(--tint)}
+.bk-copy{padding:12px 14px;border-radius:var(--radius-md);background:var(--tint)}
 .bk-copy p{margin:0 0 6px;color:var(--text-soft);font-size:var(--fs-sm)}
 .bk-copy-days{display:flex;flex-wrap:wrap;gap:4px 16px}
 .bk-settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 18px}
@@ -649,7 +658,7 @@ label.patient input[type=checkbox]{width:20px;height:20px;accent-color:var(--vio
 .bk-blocks .bk-link-button{margin-left:auto}
 .bk-radio-group{display:grid;gap:4px;margin:14px 0;padding:0;border:0}
 .bk-radio-group legend{margin-bottom:6px;color:var(--ink);font-size:var(--fs-md);font-weight:600}
-.bk-radio{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border:1px solid var(--border);border-radius:12px;color:var(--ink);font-size:var(--fs-md);cursor:pointer}
+.bk-radio{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--ink);font-size:var(--fs-md);cursor:pointer}
 .bk-radio input{width:20px;height:20px;accent-color:var(--violet)}
 .bk-radio:has(input:checked){border-color:var(--violet);background:var(--tint)}
 .bk-agenda-links{display:flex;flex-wrap:wrap;gap:8px 18px;margin:-8px 0 18px}
@@ -711,15 +720,13 @@ label.patient input[type=checkbox]{width:20px;height:20px;accent-color:var(--vio
   /* Si la ventana es baja y aparece la barra de desplazamiento vertical, no debe salir también la horizontal. */
   .sidebar{overflow-x:hidden;scrollbar-width:thin}
 }
-/* Barra ancha: el nombre del espacio puede ocupar dos líneas en lugar de cortarse («Consulta de e…»). */
-@media(min-width:901px){
-  .sidebar-brand span{display:-webkit-box;overflow:hidden;white-space:normal;text-overflow:clip;line-height:1.3;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
-}
+/* Nombre del espacio en dos líneas como máximo, con puntos suspensivos; completo en el title y en el aria-label del enlace. */
+.sidebar-brand span{display:-webkit-box;overflow:hidden;line-height:1.35;white-space:normal;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
 /* «¿Se hizo esta sesión?» (citas que ya han empezado y siguen programadas). */
-.session-outcome{display:grid;gap:8px;margin-top:12px;padding:10px 12px;border:1px solid #F2DFB0;border-radius:12px;background:var(--warning-soft)}
+.session-outcome{display:grid;gap:8px;margin-top:12px;padding:10px 12px;border:1px solid #F2DFB0;border-radius:var(--radius-sm);background:var(--warning-soft)}
 .session-outcome .session-outcome-question{margin:0;color:var(--warning);font-size:var(--fs-xs);font-weight:600}
 .session-outcome-buttons{display:flex;flex-wrap:wrap;gap:6px}
-.session-outcome-buttons button{flex:1 1 auto;min-height:36px;padding:0 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface,#fff);color:var(--text);font-family:inherit;font-size:var(--fs-xs);font-weight:600;cursor:pointer}
+.session-outcome-buttons button{flex:1 1 auto;min-height:36px;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-xs);background:var(--surface,#fff);color:var(--text);font-family:inherit;font-size:var(--fs-xs);font-weight:600;cursor:pointer}
 .session-outcome-buttons button:hover:not(:disabled){border-color:var(--violet);color:var(--violet-ink)}
 .session-outcome-buttons button:focus-visible{outline:2px solid var(--violet);outline-offset:2px}
 .session-outcome-buttons button:disabled{opacity:.6;cursor:default}
@@ -777,7 +784,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 /* 2.8 Sin «saltitos» decorativos al pasar el ratón (red de seguridad; los transform ya se quitaron
    de las reglas de origen). Solo cambian color, fondo, borde y sombra. Sin animación de entrada. */
 :where(.button,.primary-action,.small-primary,.small-secondary,.search-action,.banner-primary,.banner-secondary,.metric-card,.session-row,.agenda-session,.sidebar-link,.quick-grid a,.quick-grid button,.notification-action,.agenda-navigation-button):hover{transform:none}
-.dashboard-header,.next-session,.dashboard-grid{animation:none}
 
 /* ==========================================================================
    Revisión visual de Atelier (fase 1, 28/11/2026)
@@ -819,6 +825,8 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 @media(min-width:901px){
   .app-layout{padding-left:224px}
   .sidebar{width:224px;padding:20px 12px 14px}
+  .sidebar-brand{gap:8px;padding:4px 0 4px 8px}
+  .sidebar-brand .brand-mark{width:32px;height:32px;flex-basis:32px}
   .sidebar-nav{gap:0;margin-top:18px}
   .sidebar-group{display:grid;gap:2px}
   .sidebar-group+.sidebar-group{margin-top:14px}
@@ -864,7 +872,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 .day:first-child{border-left:0;border-radius:var(--radius-md) 0 0 var(--radius-md)}
 .day:last-child{border-radius:0 var(--radius-md) var(--radius-md) 0}
 .day-head{padding:14px 12px 12px;border-bottom:1px solid var(--color-border)}
-.day-dow{color:var(--color-text-tertiary);font-size:var(--fs-xs);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.day-dow{color:var(--color-text-tertiary);font-size:var(--fs-xs);font-weight:600;text-transform:capitalize}
 .day-num{margin-left:4px;color:var(--color-text-strong);font-size:22px;font-weight:600;line-height:1.15}
 .day-head small{display:block;margin-top:2px;color:var(--color-text-tertiary);font-size:var(--fs-xs)}
 .day-body{display:flex;flex-direction:column;gap:8px;padding:10px 6px}
@@ -892,7 +900,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 .appt-time{color:var(--color-text-strong);font-size:var(--fs-base);font-weight:600}
 .appt-dur{color:var(--color-text-tertiary);font-size:var(--fs-xs);white-space:nowrap}
 .appt-tools{display:flex;gap:2px;margin-left:auto}
-.appt-tool{position:relative;z-index:2;display:grid;width:28px;height:28px;place-items:center;padding:0;border:0;border-radius:8px;background:transparent;color:var(--color-text-secondary);cursor:pointer}
+.appt-tool{position:relative;z-index:2;display:grid;width:28px;height:28px;place-items:center;padding:0;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--color-text-secondary);cursor:pointer}
 .appt-tool:hover,.appt-tool[aria-expanded=true]{background:var(--color-primary-subtle);color:var(--color-primary-hover)}
 .appt-tool.is-video{color:var(--color-primary-text)}
 .appt-name{display:block;overflow:hidden;margin-top:2px;color:var(--color-text-strong);font-size:var(--fs-md);font-weight:600;line-height:20px;text-overflow:ellipsis;white-space:nowrap}
@@ -911,7 +919,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 .s-done{color:var(--color-success)}
 .s-noshow{color:var(--color-warning)}
 .s-cancelled{color:var(--color-danger)}
-.appt-complete{position:relative;z-index:2;display:inline-flex;flex:none;align-items:center;justify-content:center;gap:4px;min-width:28px;height:24px;margin-left:auto;padding:0 5px;border:1px solid var(--color-primary);border-radius:8px;background:var(--color-primary);color:var(--color-text-on-primary);font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:22px;cursor:pointer}
+.appt-complete{position:relative;z-index:2;display:inline-flex;flex:none;align-items:center;justify-content:center;gap:4px;min-width:28px;height:24px;margin-left:auto;padding:0 5px;border:1px solid var(--color-primary);border-radius:var(--radius-xs);background:var(--color-primary);color:var(--color-text-on-primary);font:inherit;font-size:var(--fs-xs);font-weight:600;line-height:22px;cursor:pointer}
 .appt-complete .ui-icon{stroke-width:2.2}
 .appt-complete:hover{border-color:var(--color-primary-hover);background:var(--color-primary-hover)}
 
@@ -941,12 +949,18 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 .session-menu-info dl>div{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px}
 .session-menu-info dt{color:var(--color-text-tertiary)}
 .session-menu-info dd{margin:0;overflow-wrap:anywhere;color:var(--color-text)}
-.session-menu-item{display:flex;width:100%;min-height:36px;align-items:center;gap:10px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--color-text);font:inherit;font-size:var(--fs-sm);font-weight:500;text-align:left;cursor:pointer}
+.session-menu-item{display:flex;width:100%;min-height:36px;align-items:center;gap:10px;padding:0 10px;border:0;border-radius:var(--radius-xs);background:transparent;color:var(--color-text);font:inherit;font-size:var(--fs-sm);font-weight:500;text-align:left;cursor:pointer}
 .session-menu-item .ui-icon{flex:none;color:var(--color-text-tertiary)}
 .session-menu-item:hover,.session-menu-item:focus{background:var(--color-primary-tint)}
 .session-menu-item:focus-visible{outline-offset:-2px}
 .session-menu-item.is-danger,.session-menu-item.is-danger .ui-icon{color:var(--color-danger)}
 .session-menu-separator{margin:6px 0;border:0;border-top:1px solid var(--color-border)}
+
+/* Semana completa a la vista: un día sin citas no repite «Sin sesiones» (sigue ahí para lectores de pantalla). */
+@media(min-width:901px){
+  .day-head{min-height:77px}
+  .day-head small.day-empty{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+}
 
 /* Hasta 900 px, la semana se comporta como antes (columnas con desplazamiento horizontal).
    La versión móvil (lista del día) va en otra spec. */
@@ -957,8 +971,35 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 }
 @media(max-width:700px){
   .agenda-head-actions{width:100%;margin-left:0}
-  .agenda-head-actions .primary-action{flex:1}
+  .agenda-head-actions .btn-ghost{min-height:44px;padding:0 6px;gap:6px;font-size:var(--fs-sm);white-space:nowrap}
+  .agenda-head-actions .btn-ghost:first-child{margin-left:-6px}
+  .agenda-head-actions .primary-action{flex:1 0 100%;min-height:44px}
+  .agenda-toolbar{margin:16px 0 12px}
   .week{grid-template-columns:repeat(7,80%);scroll-snap-type:x mandatory}
   .day{scroll-snap-align:start}
   .day:nth-child(-n+2) .session-menu-panel{right:6px;left:auto}
+}
+
+/* La «×» del aviso del espacio de prueba, siempre al lado del botón. */
+.sample-notice .e1-notice-actions{flex:none;flex-wrap:nowrap}
+/* Tareas: las tarjetas se encogen con la pantalla en lugar de imponer su ancho mínimo. */
+.patient-tasks-layout,.therapeutic-task-list{grid-template-columns:minmax(0,1fr)}
+.patient-tasks-layout>*,.therapeutic-task-card,.task-card-main{min-width:0;max-width:100%}
+.patient-tasks-layout .task-form-row>*{min-width:0}
+.therapeutic-task-card .therapy-goal-top{flex-wrap:wrap}
+.therapeutic-task-card .task-goal{max-width:100%;white-space:normal}
+
+/* Móvil: nada desborda a lo ancho en Mi jornada (aviso del espacio de prueba), Pacientes ni Tareas. */
+@media(max-width:700px){
+  .e1-notice.sample-notice{flex-wrap:wrap;align-items:flex-start}
+  .sample-notice>div:first-child{flex:1 1 0;min-width:0}
+  .sample-notice .e1-notice-actions{flex:1 1 100%;flex-wrap:nowrap}
+  .sample-notice .search-action{min-width:0;white-space:normal}
+  .sample-notice .sample-notice-close{flex:none}
+  .patients-layout .stack{grid-template-columns:minmax(0,1fr)}
+  .patients-layout .patient{min-width:0;overflow-wrap:anywhere}
+  .therapeutic-task-card .task-card-main{width:100%}
+  /* Barra inferior: una palabra que no cabe («Recordatorios», «Seguimiento») se parte con guion.
+     Las palabras cortas no se tocan (mínimo de letras a cada lado). */
+  .sidebar-nav .sidebar-icon+span{max-width:100%;line-height:1.25;-webkit-hyphens:auto;hyphens:auto;hyphenate-limit-chars:10 4 4;-webkit-hyphenate-limit-before:4;-webkit-hyphenate-limit-after:4}
 }

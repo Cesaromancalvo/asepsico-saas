@@ -41,6 +41,11 @@ export function patientTasksToReviewHref(patientId: string): string {
   return `${patientHref(patientId, 'tasks')}&filtro=${TASKS_TO_REVIEW_FILTER}`;
 }
 
+/** Tareas de un paciente con una tarea concreta a la vista (enlace «Ver la respuesta»). */
+export function patientTaskHref(patientId: string, taskId: string): string {
+  return `${patientHref(patientId, 'tasks')}&tarea=${q(taskId)}`;
+}
+
 /** Pantalla con todas las tareas entregadas pendientes de revisar (de varios pacientes). */
 export const TASKS_TO_REVIEW_PAGE = '/follow-up/revisar/';
 
@@ -66,6 +71,22 @@ export function processHref(patientId: string, processId: string): string {
 
 export function sessionHref(sessionId: string): string {
   return `/agenda/session/?id=${q(sessionId)}`;
+}
+
+/** Parámetro con el que el detalle de la cita se abre ya con «Preparar la sesión». */
+export const PREPARE_PARAM = 'preparar';
+
+/**
+ * «Preparar la sesión» (M2): es la MISMA pantalla del detalle de la cita, con ese panel abierto.
+ * No hay otra ruta: así solo hay un sitio donde se ve y uno donde se decide si se enseña.
+ */
+export function prepareSessionHref(sessionId: string): string {
+  return `${sessionHref(sessionId)}&${PREPARE_PARAM}=1`;
+}
+
+/** Mensajes con la conversación de un paciente abierta. */
+export function patientMessagesHref(patientId: string): string {
+  return `/messages/?patientId=${q(patientId)}`;
 }
 
 /**

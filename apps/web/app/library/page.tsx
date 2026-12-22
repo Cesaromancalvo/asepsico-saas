@@ -188,7 +188,7 @@ export default function LibraryPage() {
       <main className="dashboard">
         <header className="dashboard-header">
           <div>
-            <p className="eyebrow">BIBLIOTECA</p>
+            <p className="eyebrow">Biblioteca</p>
             <h1>Recursos para tus pacientes</h1>
             <p className="dashboard-subtitle">
               Psicoeducación, ejercicios y material de apoyo que puedes compartir directamente con el portal de cada paciente.
@@ -236,7 +236,7 @@ export default function LibraryPage() {
           <section className="dashboard-card agenda-form-card">
             <div className="card-heading">
               <div>
-                <p className="eyebrow">NUEVO RECURSO</p>
+                <p className="eyebrow">Nuevo recurso</p>
                 <h2>Añadir a la biblioteca</h2>
               </div>
               <button type="button" className="small-secondary" onClick={closeNewResourceForm}>

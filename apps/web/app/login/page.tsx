@@ -5,6 +5,7 @@ import { invalidateViewer } from '@/lib/clinical';
 import { api, ApiError } from '@/lib/api';
 import { OTP_AUTOFILL_CHECKS_MS, acceptOtpInput, isUserInsertion } from '@/lib/otp';
 import { nextFromLocation } from '@/lib/login-redirect';
+import BrandMark from '@/components/BrandMark';
 
 /** Destino tras entrar si no se viene de ninguna pantalla concreta. */
 const DEFAULT_AFTER_LOGIN = '/patients';
@@ -145,7 +146,7 @@ export default function LoginPage() {
     return (
       <main className="shell">
         <div className="card" style={{ maxWidth: 460, margin: '80px auto' }}>
-          <div className="brand"><span className="brand-mark" aria-hidden="true">A</span>AsePsico</div>
+          <div className="brand"><BrandMark />AsePsico</div>
           <h1>Verificación en dos pasos</h1>
           <p className="muted">Introduce el código de 6 dígitos de tu app de autenticación, o uno de tus códigos de recuperación.</p>
           <form onSubmit={submitMfaCode}>
@@ -203,7 +204,7 @@ export default function LoginPage() {
   return (
     <main className="shell">
       <div className="card" style={{ maxWidth: 460, margin: '80px auto' }}>
-        <div className="brand"><span className="brand-mark" aria-hidden="true">A</span>AsePsico</div>
+        <div className="brand"><BrandMark />AsePsico</div>
         <h1>Accede a tu consulta</h1>
         {sessionEnded && !notice && (
           <div className="e1-notice info" role="status">

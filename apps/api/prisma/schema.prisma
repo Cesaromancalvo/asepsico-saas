@@ -194,6 +194,14 @@ model Workspace {
   /// TermsAcceptance y AuditLog (bloqueados) la referencian con Restrict; el nombre pasa a
   /// «Espacio eliminado» y ya no queda ningún miembro, así que nadie puede entrar.
   purgedAt                    DateTime?
+  /// M1 · Recordatorios de cita por email a pacientes, interruptor del espacio (OWNER/ADMIN).
+  /// Apagado por defecto. Fuera del entorno de prueba (DEMO_ENVIRONMENT=false) la API no deja
+  /// encenderlo hasta el visto bueno legal y de Argos. Encenderlo NO envía nada a pacientes: en el
+  /// espacio de prueba solo activa la vista previa por cita y el «envíame una prueba».
+  patientRemindersEnabled     Boolean                          @default(false)
+  /// M1 · Nombre visible del remitente de los avisos a pacientes. null = «Avisos de cita». Se
+  /// neutraliza siempre con patientSenderName (sin «psico», «terapia», «salud»...).
+  patientRemindersSenderName  String?
 }
 
 model User {

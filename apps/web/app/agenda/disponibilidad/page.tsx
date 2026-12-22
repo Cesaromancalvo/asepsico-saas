@@ -162,7 +162,7 @@ export default function AvailabilityPage() {
       <main className="dashboard">
         <header className="dashboard-header">
           <div>
-            <p className="eyebrow">AGENDA</p>
+            <p className="eyebrow">Agenda</p>
             <h1>{role === 'THERAPIST' ? 'Mi disponibilidad' : 'Disponibilidad'}</h1>
             <p className="dashboard-subtitle">Cuándo se puede pedir cita. Los pacientes solo ven las horas libres, nunca tu agenda.</p>
           </div>
