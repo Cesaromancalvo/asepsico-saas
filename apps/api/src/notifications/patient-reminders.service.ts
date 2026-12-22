@@ -60,7 +60,8 @@ export function maskEmail(email: string | null | undefined): string | null {
  *  - manda «una prueba» al correo de la cuenta de quien la pide (User.email leído de la BD, nunca
  *    del cuerpo de la petición), con límite diario y auditoría;
  *  - calcula, por cita, cuándo saldría el recordatorio (sin enviarlo).
- * «Espacio de prueba» = entorno demo (DEMO_ENVIRONMENT distinto de "false"; solo datos inventados).
+ * «Espacio de prueba» = entorno demo con DEMO_ENVIRONMENT = "true" EXACTO (patientRemindersTrialMode;
+ * solo datos inventados). Sin la variable o con cualquier otro valor, la función está apagada.
  * Fuera de él la función sigue apagada hasta el visto bueno legal y de Argos (decisión del 07/11).
  */
 @Injectable()
