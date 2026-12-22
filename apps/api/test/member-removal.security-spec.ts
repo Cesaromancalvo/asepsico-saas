@@ -173,7 +173,7 @@ describe('POST /workspace-members/:userId/remove — baja con reasignación', ()
     expect(row(prisma, 'clinicalProcess', 'p-active').therapistId).toBe('ther-1');
 
     const later = await svc(prisma).reassignWork(WS, actor('owner-1', 'OWNER'), 'ther-1', { toUserId: 'admin-2' });
-    expect(later.reassignment).toEqual({ toUserId: 'admin-2', processes: 2, futureSessions: 1, archivedProcessNotes: 0 });
+    expect(later.reassignment).toEqual({ toUserId: 'admin-2', processes: 2, futureSessions: 1 });
     expect(later.pending).toEqual({ activeProcesses: 0, pausedProcesses: 0, futureSessions: 0, pendingAppointmentRequests: 0 });
     expect(row(prisma, 'clinicalProcess', 'p-active').therapistId).toBe('admin-2');
     expect(row(prisma, 'clinicalProcess', 'p-closed').therapistId).toBe('ther-1');
@@ -432,7 +432,7 @@ describe('Qué citas se mueven y qué no lee el destino (condición de Argos)', 
     for (const id of ['s-future', 's-noproc', 's-private']) expect(row(prisma, 'session', id)).toMatchObject({ therapistId: 'ther-2', internalSummary: null });
     expect(row(prisma, 'session', 's-closed-future').therapistId).toBe('ther-1');
     expect(row(prisma, 'session', 's-foreign-process').therapistId).toBe('ther-1');
-    expect(result.reassignment).toEqual({ toUserId: 'ther-2', processes: 2, futureSessions: 3, archivedProcessNotes: 0 });
+    expect(result.reassignment).toEqual({ toUserId: 'ther-2', processes: 2, futureSessions: 3 });
     // El resumen se conserva cifrado tal cual, con su autor; auditado sin contenido ni cita.
     const archived = prisma.__store.sessionPrivateNote;
     expect(archived).toEqual([expect.objectContaining({ workspaceId: WS, sessionId: 's-private', authorId: 'ther-1', notes: cipher, reason: 'REASSIGNED' })]);
@@ -459,6 +459,40 @@ describe('Qué citas se mueven y qué no lee el destino (condición de Argos)', 
       return JSON.parse(JSON.stringify([preview, { ...removed, removedAt: 'fecha' }, later]));
     };
     expect(await outcome(encryptField(SUMMARY))).toEqual(await outcome(null));
+  });
+
+  it('reassign incluye las citas que quedaron a su nombre cuando el proceso abierto ya es del destino, y solo esas', async () => {
+    const outcome = async (summary: string | null) => {
+      const prisma = setup();
+      row(prisma, 'session', 's-private').internalSummary = summary;
+      // Baja anterior: los procesos ya pasaron a ther-2 y las citas siguen a nombre de ther-1.
+      Object.assign(memberOf(prisma, WS, 'ther-1'), { status: 'REMOVED' });
+      for (const id of ['p-active', 'p-paused']) row(prisma, 'clinicalProcess', id).therapistId = 'ther-2';
+      prisma.__store.session = prisma.__store.session.filter((x: any) => x.id !== 's-noproc');
+      const owner = actor('owner-1', 'OWNER');
+      const other = await svc(prisma).reassignWork(WS, owner, 'ther-1', { toUserId: 'admin-2' });
+      expect(other.reassignment.futureSessions).toBe(1); // solo la del proceso de admin-2
+      expect(row(prisma, 'session', 's-foreign-process').therapistId).toBe('admin-2');
+      const result = await svc(prisma).reassignWork(WS, owner, 'ther-1', { toUserId: 'ther-2' });
+      for (const id of ['s-future', 's-private']) expect(row(prisma, 'session', id)).toMatchObject({ therapistId: 'ther-2', internalSummary: null });
+      for (const id of ['s-closed-future', 's-past', 's-past-scheduled', 's-cancelled', 's-ws2']) expect(row(prisma, 'session', id).therapistId).toBe('ther-1');
+      expect(prisma.__store.sessionPrivateNote.map((n: any) => [n.sessionId, n.authorId, n.notes])).toEqual(summary ? [['s-private', 'ther-1', summary]] : []);
+      return JSON.parse(JSON.stringify([other, result]));
+    };
+    const plain = await outcome(null);
+    expect(plain[1].reassignment).toEqual({ toUserId: 'ther-2', processes: 0, futureSessions: 2 });
+    expect(await outcome(encryptField(SUMMARY)!)).toEqual(plain);
+  });
+
+  it('esas citas también se comprueban contra la agenda del destino: 409 y nada cambia', async () => {
+    const prisma = setup();
+    Object.assign(memberOf(prisma, WS, 'ther-1'), { status: 'REMOVED' });
+    for (const id of ['p-active', 'p-paused']) row(prisma, 'clinicalProcess', id).therapistId = 'ther-2';
+    const s = row(prisma, 'session', 's-private');
+    prisma.__store.session.push({ id: 's-busy', workspaceId: WS, patientId: 'pat-2', therapistId: 'ther-2', clinicalProcessId: 'p-paused', status: 'SCHEDULED', startsAt: s.startsAt, endsAt: s.endsAt });
+    const before = JSON.stringify(prisma.__store);
+    await expect(svc(prisma).reassignWork(WS, actor('owner-1', 'OWNER'), 'ther-1', { toUserId: 'ther-2' })).rejects.toMatchObject({ response: { code: 'REASSIGN_SCHEDULE_CONFLICT', conflicts: 1 } });
+    expect(JSON.stringify(prisma.__store)).toBe(before);
   });
 
   it('el destino no lee el resumen interno anterior; el suyo no toca el archivado', async () => {
@@ -539,7 +573,7 @@ describe('Notas internas del proceso: tienen autor y la reasignación no lo camb
     const prisma = setup();
     const cipher = row(prisma, 'clinicalProcess', 'p-active').internalNotes;
     const result = await svc(prisma).remove(WS, actor('owner-1', 'OWNER'), 'ther-1', { reassignToUserId: 'ther-2' });
-    expect(result.reassignment).toMatchObject({ archivedProcessNotes: 1 });
+    expect(result.reassignment).toEqual({ toUserId: 'ther-2', processes: 2, futureSessions: 1 });
     expect(row(prisma, 'clinicalProcess', 'p-active')).toMatchObject({ therapistId: 'ther-2', internalNotes: null });
     const archived = prisma.__store.clinicalProcessPrivateNote;
     expect(archived).toEqual([expect.objectContaining({ workspaceId: WS, processId: 'p-active', authorId: 'ther-1', notes: cipher, reason: 'REASSIGNED' })]);
@@ -580,6 +614,16 @@ describe('Notas internas del proceso: tienen autor y la reasignación no lo camb
     await svc(prisma).remove(WS, actor('owner-1', 'OWNER'), 'ther-1', { reassignToUserId: 'ther-2' });
     const asAdmin = await new ClinicalProcessesService(prisma).get(WS, actor('admin-2', 'ADMIN'), 'p-active').catch((e) => e);
     expect(JSON.stringify(asAdmin)).not.toContain(OLD_NOTE);
+  });
+
+  it('la respuesta es idéntica con y sin notas internas en el proceso', async () => {
+    const outcome = async (notes: string | null) => {
+      const prisma = setup();
+      row(prisma, 'clinicalProcess', 'p-active').internalNotes = notes;
+      const result = await svc(prisma).remove(WS, actor('owner-1', 'OWNER'), 'ther-1', { reassignToUserId: 'ther-2' });
+      return JSON.parse(JSON.stringify({ ...result, removedAt: 'fecha' }));
+    };
+    expect(await outcome(encryptField(OLD_NOTE)!)).toEqual(await outcome(null));
   });
 
   it('desde otro workspace el proceso no existe (404) y nada se filtra', async () => {

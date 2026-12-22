@@ -58,7 +58,7 @@ describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)'
     ];
     const past = await s.session(inDays(-3), { status: 'COMPLETED', internalSummary: cipher });
     const result = await removal().remove(s.ws, s.owner, s.leaving.sub, { reassignToUserId: s.target.sub });
-    expect(result.reassignment).toEqual({ toUserId: s.target.sub, processes: 1, futureSessions: 4, archivedProcessNotes: 0 });
+    expect(result.reassignment).toEqual({ toUserId: s.target.sub, processes: 1, futureSessions: 4 });
     expect(result.pending.futureSessions).toBe(0);
 
     const rows = await prisma.session.findMany({ where: { id: { in: future.map((f) => f.id) } } });
@@ -102,6 +102,37 @@ describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)'
     await expect(new SessionsService(interleaved as any).updateNotes(s.ws, s.leaving, row.id, { internalSummary: SUMMARY } as any)).rejects.toMatchObject({ status: 404 });
     expect(await prisma.session.findUnique({ where: { id: row.id } })).toMatchObject({ therapistId: s.target.sub, internalSummary: null });
     expect(await prisma.auditLog.count({ where: { workspaceId: s.ws, action: 'SESSION_NOTES_UPDATED' } })).toBe(0);
+  });
+
+  it('si el proceso cambia de profesional o de estado mientras se edita, 409 y no se escribe nada en él', async () => {
+    const processes = (change: () => Promise<unknown>) => new ClinicalProcessesService(prisma.$extends({ query: { clinicalProcess: { async updateMany({ args, query }) {
+      await change();
+      return query(args);
+    } } } }) as any);
+    const s = await space();
+    const edit = (service: ClinicalProcessesService) => service.update(s.ws, s.leaving, s.processId, { internalNotes: SUMMARY, title: 'Título nuevo ficticio' } as any);
+    await expect(edit(processes(() => prisma.clinicalProcess.update({ where: { id: s.processId }, data: { status: 'CLOSED' } })))).rejects.toMatchObject({ status: 409 });
+    await prisma.clinicalProcess.update({ where: { id: s.processId }, data: { status: 'ACTIVE' } });
+    await expect(edit(processes(() => removal().remove(s.ws, s.owner, s.leaving.sub, { reassignToUserId: s.target.sub })))).rejects.toMatchObject({ status: 409 });
+    expect(await prisma.clinicalProcess.findUnique({ where: { id: s.processId } })).toMatchObject({ therapistId: s.target.sub, internalNotes: null, title: 'Proceso ficticio' });
+    expect(await prisma.auditLog.count({ where: { workspaceId: s.ws, action: 'CLINICAL_PROCESS_UPDATED' } })).toBe(0);
+  });
+
+  it('bajas anteriores: reassign recoge las citas cuyo proceso abierto ya es del destino, sin tocar otro espacio', async () => {
+    const s = await space();
+    const other = await space();
+    const cipher = encryptField(SUMMARY)!;
+    const kept = [await s.session(inDays(3), { internalSummary: cipher }), await s.session(inDays(4))];
+    const closed = await prisma.clinicalProcess.create({ data: { workspaceId: s.ws, patientId: s.patientId, therapistId: s.target.sub, title: 'Cerrado ficticio', status: 'CLOSED' } });
+    const untouched = [await s.session(inDays(5), { clinicalProcessId: closed.id }), await s.session(inDays(-2)), await s.session(inDays(6), { status: 'CANCELLED' }), await other.session(inDays(3), { therapistId: s.leaving.sub, internalSummary: cipher })];
+    await prisma.workspaceMember.updateMany({ where: { workspaceId: s.ws, userId: s.leaving.sub }, data: { status: 'REMOVED', removedAt: new Date() } });
+    await prisma.clinicalProcess.update({ where: { id: s.processId }, data: { therapistId: s.target.sub } });
+    const result = await removal().reassignWork(s.ws, s.owner, s.leaving.sub, { toUserId: s.target.sub });
+    expect(result.reassignment).toEqual({ toUserId: s.target.sub, processes: 0, futureSessions: 2 });
+    for (const k of kept) expect(await prisma.session.findUnique({ where: { id: k.id } })).toMatchObject({ therapistId: s.target.sub, internalSummary: null });
+    for (const u of untouched) expect(await prisma.session.findUnique({ where: { id: u.id } })).toEqual(u);
+    expect(await prisma.sessionPrivateNote.findMany({ where: { workspaceId: s.ws } })).toEqual([expect.objectContaining({ sessionId: kept[0].id, authorId: s.leaving.sub, notes: cipher })]);
+    expect(await prisma.sessionPrivateNote.count({ where: { workspaceId: other.ws } })).toBe(0);
   });
 
   it('una nota guardada a la vez que la reasignación nunca queda a la vista del destino', async () => {

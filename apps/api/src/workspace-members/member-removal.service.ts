@@ -229,13 +229,18 @@ export class MemberRemovalService {
     }
 
     const processIds = processesToMove.map((p) => p.id);
-    // Citas futuras que se mueven: las sin proceso o de un proceso que se reasigna ahora (las de un
-    // proceso cerrado o ajeno conservan su profesional). Tener o no resumen interno no cambia nada:
-    // se archiva a nombre de su autor en reassignSessions.
+    // Citas futuras que se mueven: las sin proceso, las de un proceso que se reasigna ahora y las que
+    // se quedaron a su nombre aunque su proceso abierto ya es del destino (las de un proceso cerrado o
+    // de otro profesional conservan el suyo). Tener o no resumen interno no cambia nada: se archiva a
+    // nombre de su autor en reassignSessions.
     const sessions = await tx.session.findMany({
       where: {
         workspaceId, therapistId: from.userId, status: 'SCHEDULED', startsAt: { gte: now },
-        OR: [{ clinicalProcessId: null }, { clinicalProcessId: { in: processIds } }],
+        OR: [
+          { clinicalProcessId: null },
+          { clinicalProcessId: { in: processIds } },
+          { clinicalProcess: { workspaceId, therapistId: toUserId, status: { in: [...OPEN_PROCESS_STATUSES] } } },
+        ],
       },
       orderBy: { startsAt: 'asc' },
       select: { id: true, startsAt: true, endsAt: true, internalSummary: true },
@@ -299,7 +304,7 @@ export class MemberRemovalService {
         },
       },
     });
-    return { toUserId, processes: processes.count, futureSessions, archivedProcessNotes: archived.length };
+    return { toUserId, processes: processes.count, futureSessions };
   }
 
   /** Recuentos de lo que sigue a nombre del miembro (sin pacientes ni contenido). */

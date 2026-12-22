@@ -50,6 +50,7 @@ export function fakeClinicalDb(seed: Partial<Store>) {
     if (model === 'user' && out.tokenVersion === undefined) out.tokenVersion = 0;
     if ('patientId' in row && model !== 'patient') out.patient = minimal(byId('patient', row.patientId));
     if (model === 'therapeuticTask') out.session = row.sessionId ? minimal(byId('session', row.sessionId)) : null;
+    if (model === 'session') out.clinicalProcess = byId('clinicalProcess', row.clinicalProcessId) ?? null;
     if (model === 'message') out.conversation = minimal(byId('conversation', row.conversationId));
     return out;
   };
@@ -86,7 +87,7 @@ export function fakeClinicalDb(seed: Partial<Store>) {
   };
 
   const strip = (row: Row) => {
-    const { patient: _p, session: _s, conversation: _c, ...rest } = row;
+    const { patient: _p, session: _s, conversation: _c, clinicalProcess: _cp, ...rest } = row;
     return { ...rest, ...(row.sessionId !== undefined ? {} : {}) };
   };
 
