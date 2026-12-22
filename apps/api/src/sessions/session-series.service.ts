@@ -13,7 +13,7 @@ import { DEFAULT_TIME_ZONE, isValidTimeZone } from '../scheduling/time-zone.util
 import { CreateSessionSeriesDto, RescheduleSessionSeriesDto } from './dto/session-series.dto';
 import { lockActiveProcess, resolveBookingTarget } from './session-booking.util';
 import { assertRescheduleTarget, assertSessionRange, notifyPatientOfSeriesReschedule, rescheduleError } from './session-reschedule.util';
-import { conflictOf, moveConflicts, SeriesConflictReason, SeriesDate, seriesDates, seriesError, SeriesKeptReason, shiftedDate } from './session-series.util';
+import { assertSeriesHorizon, conflictOf, moveConflicts, SeriesConflictReason, SeriesDate, seriesDates, seriesError, SeriesKeptReason, shiftedDate } from './session-series.util';
 
 type Tx = Prisma.TransactionClient;
 type Db = Pick<Tx, 'session' | 'appointmentRequest' | 'workspace'>;
@@ -21,15 +21,10 @@ type Db = Pick<Tx, 'session' | 'appointmentRequest' | 'workspace'>;
 /** Solo metadatos de agenda: nunca notas ni resumen interno. */
 const MEMBER_SELECT = {
   id: true, patientId: true, therapistId: true, clinicalProcessId: true, status: true,
-  startsAt: true, endsAt: true, seriesId: true, seriesSlotAt: true,
+  startsAt: true, endsAt: true, seriesId: true, seriesSlotAt: true, updatedAt: true,
 } as const satisfies Prisma.SessionSelect;
 type Member = Prisma.SessionGetPayload<{ select: typeof MEMBER_SELECT }>;
 type Anchor = Member & { seriesId: string };
-
-/** Sin nota de sesión ni resumen interno: las que los tienen no se cambian nunca en bloque. */
-const WITHOUT_NOTES = {
-  AND: [{ OR: [{ notes: null }, { notes: '' }] }, { OR: [{ internalSummary: null }, { internalSummary: '' }] }],
-} satisfies Prisma.SessionWhereInput;
 
 /** Hasta 26 citas fila a fila con el lock de la agenda tomado: margen sobre los 5 s por defecto. */
 const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
@@ -48,8 +43,13 @@ const range = (s: { startsAt: Date; endsAt: Date }) => ({ startsAt: s.startsAt.t
  *
  * Mismas reglas que una cita suelta: paciente no archivado, proceso ACTIVO (salvo cancelar), lock de la
  * agenda del profesional, choques comprobados dentro de la transacción, THERAPIST solo lo suyo. «Esta y
- * las siguientes» solo toca citas programadas, futuras y sin nota de sesión. Una entrada de auditoría y
- * un aviso por operación, no por cita. Las respuestas solo llevan ids y horas.
+ * las siguientes» solo toca citas programadas y futuras de ese profesional. Que una cita tenga nota no
+ * cambia nada, ni en el resultado ni en la respuesta: si cambiara, recepción podría deducirlo. Las notas
+ * no se leen ni se escriben aquí.
+ *
+ * Auditoría: una entrada por operación (entityType SessionSeries) y, al mover o cancelar, otra por cita
+ * (entityType Session, con seriesId) para poder buscarla por su id. Un solo aviso por operación. Las
+ * respuestas solo llevan ids y horas.
  */
 @Injectable()
 export class SessionSeriesService {
@@ -109,15 +109,14 @@ export class SessionSeriesService {
   async scope(workspaceId: string, actor: AuthUser, id: string) {
     const anchor = await this.anchorFor(workspaceId, actor, id);
     const now = new Date();
-    const { rows, clean } = await this.upcoming(this.prisma, workspaceId, anchor, now);
-    const changeable = anchor.status === SessionStatus.SCHEDULED && anchor.startsAt > now && clean.has(anchor.id);
-    const summary = (change: Member[], keep: ReturnType<typeof kept>[]) => {
+    const rows = await this.upcoming(this.prisma, workspaceId, anchor, now);
+    const changeable = anchor.status === SessionStatus.SCHEDULED && anchor.startsAt > now;
+    const summary = (change: Member[]) => {
       const all = changeable ? [anchor, ...change] : [];
-      return { count: all.length, lastStartsAt: all.length ? all.reduce((a, b) => (b.startsAt > a.startsAt ? b : a)).startsAt : null, kept: changeable ? keep : [] };
+      return { count: all.length, lastStartsAt: all.length ? all.reduce((a, b) => (b.startsAt > a.startsAt ? b : a)).startsAt : null };
     };
-    const cancel = this.toCancel(rows, clean, anchor);
-    const move = this.toMove(rows, clean, anchor);
-    return { seriesId: anchor.seriesId, changeable, cancel: summary(cancel.change, cancel.keep), move: summary(move.change, move.keep) };
+    const move = this.toMove(rows, anchor);
+    return { seriesId: anchor.seriesId, changeable, cancel: summary(this.toCancel(rows, anchor)), move: { ...summary(move.change), kept: changeable ? move.keep : [] } };
   }
 
   async cancel(workspaceId: string, actor: AuthUser, id: string) {
@@ -125,13 +124,12 @@ export class SessionSeriesService {
     return this.prisma.$transaction(async (tx) => {
       await lockTherapistSchedule(tx, workspaceId, before.therapistId);
       const now = new Date();
-      const { anchor, rows, clean } = await this.lockedAnchor(tx, workspaceId, before, now, 'cancelar');
-      const { change, keep } = this.toCancel(rows, clean, anchor);
-      const cancelled = [anchor, ...change];
+      const { anchor, rows } = await this.lockedAnchor(tx, workspaceId, before, now, 'cancelar');
+      const cancelled = [anchor, ...this.toCancel(rows, anchor)];
       const ids = cancelled.map((s) => s.id);
 
       const { count } = await tx.session.updateMany({
-        where: { workspaceId, id: { in: ids }, therapistId: anchor.therapistId, status: SessionStatus.SCHEDULED, startsAt: { gt: now }, ...WITHOUT_NOTES },
+        where: { workspaceId, id: { in: ids }, therapistId: anchor.therapistId, status: SessionStatus.SCHEDULED, startsAt: { gt: now } },
         data: { status: SessionStatus.CANCELLED },
       });
       if (count !== ids.length) throw this.changed();
@@ -141,10 +139,16 @@ export class SessionSeriesService {
         data: {
           workspaceId, actorId: actor.sub, action: 'SESSION_SERIES_CANCELLED', entityType: 'SessionSeries', entityId: anchor.seriesId,
           metadata: {
-            patientId: anchor.patientId, therapistId: anchor.therapistId, fromSessionId: anchor.id, cancelled: ids.length, notCancelled: keep.length,
-            sessions: cancelled.map((s) => ({ sessionId: s.id, startsAt: s.startsAt.toISOString() })), closedRequestIds, patientPortalNotice: true,
+            patientId: anchor.patientId, therapistId: anchor.therapistId, fromSessionId: anchor.id, cancelled: ids.length,
+            sessionIds: ids, closedRequestIds, patientPortalNotice: true,
           },
         },
+      });
+      await tx.auditLog.createMany({
+        data: cancelled.map((s) => ({
+          workspaceId, actorId: actor.sub, action: 'SESSION_CANCELLED_IN_SERIES', entityType: 'Session', entityId: s.id,
+          metadata: { patientId: anchor.patientId, therapistId: anchor.therapistId, seriesId: anchor.seriesId, from: SessionStatus.SCHEDULED, to: SessionStatus.CANCELLED, startsAt: s.startsAt.toISOString() },
+        })),
       });
       await notifyPatientOfBulkCancellation(tx, { workspaceId, patientId: anchor.patientId, sessionIds: ids, newRequestRejected: false, now });
       await notifyStaffOfAppointmentChange(tx, {
@@ -155,7 +159,7 @@ export class SessionSeriesService {
           from: slot(anchor.startsAt, anchor.endsAt), to: null, ...(ids.length > 1 ? { seriesCount: ids.length } : {}),
         },
       });
-      return { seriesId: anchor.seriesId, cancelled: cancelled.map(slotView), notCancelled: keep };
+      return { seriesId: anchor.seriesId, cancelled: cancelled.map(slotView) };
     }, TX_OPTIONS);
   }
 
@@ -167,13 +171,14 @@ export class SessionSeriesService {
     return this.prisma.$transaction(async (tx) => {
       await lockTherapistSchedule(tx, workspaceId, before.therapistId);
       const now = new Date();
-      const { anchor, rows, clean } = await this.lockedAnchor(tx, workspaceId, before, now, 'mover');
+      const { anchor, rows } = await this.lockedAnchor(tx, workspaceId, before, now, 'mover');
       assertRescheduleTarget(target, anchor, now);
+      assertSeriesHorizon(target.startsAt, now, 'No se puede mover una cita a más de dos años vista');
       await lockActiveProcess(tx, workspaceId, anchor.clinicalProcessId);
 
       // Hora nueva de cada posterior: mismos días de desplazamiento y misma hora local que esta. Cada una
       // conserva su duración salvo que se cambie la de esta.
-      const { change, keep, later } = this.toMove(rows, clean, anchor);
+      const { change, keep, later } = this.toMove(rows, anchor);
       const duration = target.endsAt.getTime() - target.startsAt.getTime();
       const sameDuration = duration === anchor.endsAt.getTime() - anchor.startsAt.getTime();
       const dates = new Map<string, SeriesDate>(later.map((row) => [
@@ -205,15 +210,20 @@ export class SessionSeriesService {
       const rejectedRequestIds = await rejectPendingRequestsOfMovedSeries(tx, workspaceId, movedIds, actor.sub);
       for (const { row, startsAt, endsAt } of moved) {
         const { count } = await tx.session.updateMany({
-          where: { id: row.id, workspaceId, therapistId: anchor.therapistId, status: SessionStatus.SCHEDULED, startsAt: row.startsAt, endsAt: row.endsAt, ...WITHOUT_NOTES },
+          where: { id: row.id, workspaceId, therapistId: anchor.therapistId, status: SessionStatus.SCHEDULED, startsAt: row.startsAt, endsAt: row.endsAt },
           data: { startsAt, endsAt, seriesSlotAt: startsAt },
         });
         if (count !== 1) throw this.changed();
       }
       // Las que se quedan donde estaban solo actualizan la hora de pauta (dato interno, ni hora ni estado):
       // así quedan fuera de la pauta nueva y otro movimiento en bloque no las arrastra descolocadas.
-      for (const row of later.filter((r) => !movedIds.includes(r.id))) {
-        await tx.session.updateMany({ where: { id: row.id, workspaceId, status: SessionStatus.SCHEDULED }, data: { seriesSlotAt: dates.get(row.id)!.startsAt } });
+      // Conservan su updatedAt: para quien las mira, no han cambiado.
+      const slotOnly = later.filter((r) => !movedIds.includes(r.id));
+      for (const row of slotOnly) {
+        await tx.session.updateMany({
+          where: { id: row.id, workspaceId, therapistId: anchor.therapistId, status: SessionStatus.SCHEDULED, startsAt: { gt: now } },
+          data: { seriesSlotAt: dates.get(row.id)!.startsAt, updatedAt: row.updatedAt },
+        });
       }
 
       const notMoved = [...keep, ...clashing.map((row) => kept(row, conflicts.get(row.id)!))].sort(byStart);
@@ -222,9 +232,15 @@ export class SessionSeriesService {
           workspaceId, actorId: actor.sub, action: 'SESSION_SERIES_RESCHEDULED', entityType: 'SessionSeries', entityId: anchor.seriesId,
           metadata: {
             patientId: anchor.patientId, therapistId: anchor.therapistId, fromSessionId: anchor.id, moved: moved.length, notMoved: notMoved.length,
-            sessions: moved.map(({ row, startsAt, endsAt }) => ({ sessionId: row.id, from: range(row), to: range({ startsAt, endsAt }) })), rejectedRequestIds, source: 'AGENDA',
+            sessionIds: movedIds, slotOnlySessionIds: slotOnly.map((r) => r.id), rejectedRequestIds, source: 'AGENDA',
           },
         },
+      });
+      await tx.auditLog.createMany({
+        data: moved.map(({ row, startsAt, endsAt }) => ({
+          workspaceId, actorId: actor.sub, action: 'SESSION_RESCHEDULED_IN_SERIES', entityType: 'Session', entityId: row.id,
+          metadata: { patientId: anchor.patientId, therapistId: anchor.therapistId, seriesId: anchor.seriesId, from: range(row), to: range({ startsAt, endsAt }), source: 'AGENDA' },
+        })),
       });
       await notifyPatientOfSeriesReschedule(tx, {
         workspaceId, patientId: anchor.patientId, seriesId: anchor.seriesId, startsAt: moved.map((m) => m.startsAt), requestRejected: rejectedRequestIds.length > 0, timeZone, now,
@@ -248,7 +264,9 @@ export class SessionSeriesService {
     assertStaffRole(actor);
     const first = { startsAt: new Date(dto.startsAt), endsAt: new Date(dto.endsAt) };
     assertSessionRange(first);
-    if (first.startsAt <= new Date()) throw rescheduleError(400, 'START_IN_PAST', 'La primera cita de la serie debe ser futura');
+    const now = new Date();
+    if (first.startsAt <= now) throw rescheduleError(400, 'START_IN_PAST', 'La primera cita de la serie debe ser futura');
+    assertSeriesHorizon(first.startsAt, now, 'La primera cita de la serie no puede ser a más de dos años vista');
     const { clinicalProcess, therapistId } = await resolveBookingTarget(this.prisma, workspaceId, actor, dto);
     const timeZone = await this.timeZone(workspaceId);
     return { therapistId, clinicalProcessId: clinicalProcess.id, timeZone, dates: seriesDates(first, dto.recurrence, timeZone) };
@@ -284,45 +302,35 @@ export class SessionSeriesService {
     return row as Anchor;
   }
 
-  /**
-   * Citas programadas y futuras de la serie (misma persona, mismo profesional y mismo proceso que la
-   * elegida) y cuáles no tienen notas. Las notas no se leen: solo se filtra por ellas.
-   */
+  /** Citas programadas y futuras de la serie: misma persona, mismo profesional y mismo proceso que la elegida. */
   private async upcoming(db: Db, workspaceId: string, anchor: Anchor, now: Date) {
     const where = {
       workspaceId, seriesId: anchor.seriesId, patientId: anchor.patientId, therapistId: anchor.therapistId,
       clinicalProcessId: anchor.clinicalProcessId, status: SessionStatus.SCHEDULED, startsAt: { gt: now },
     } satisfies Prisma.SessionWhereInput;
-    const rows = await db.session.findMany({ where, orderBy: { startsAt: 'asc' }, select: MEMBER_SELECT });
-    const clean = await db.session.findMany({ where: { ...where, ...WITHOUT_NOTES }, select: { id: true } });
-    return { rows, clean: new Set(clean.map((s) => s.id)) };
+    return db.session.findMany({ where, orderBy: { startsAt: 'asc' }, select: MEMBER_SELECT });
   }
 
-  /** Relectura con el lock tomado: la cita elegida sigue programada, futura y sin notas. */
+  /** Relectura con el lock tomado: la cita elegida sigue programada y es futura. */
   private async lockedAnchor(tx: Tx, workspaceId: string, before: Anchor, now: Date, verb: 'mover' | 'cancelar') {
     const current = await tx.session.findFirst({ where: { id: before.id, workspaceId, therapistId: before.therapistId, seriesId: before.seriesId }, select: MEMBER_SELECT });
     if (!current) throw this.changed();
     if (current.status !== SessionStatus.SCHEDULED) throw rescheduleError(409, 'SESSION_NOT_SCHEDULED', `Solo se puede ${verb} una cita que sigue programada`);
     if (current.startsAt <= now) throw rescheduleError(409, 'SESSION_ALREADY_STARTED', `No se puede ${verb} una cita que ya ha empezado o ha pasado`);
     const anchor = current as Anchor;
-    const { rows, clean } = await this.upcoming(tx, workspaceId, anchor, now);
-    if (!clean.has(anchor.id)) {
-      throw seriesError(409, 'SERIES_NOT_CHANGEABLE', 'Esta cita no se puede cambiar junto con las siguientes: cámbiala por separado');
-    }
-    return { anchor, rows, clean };
+    return { anchor, rows: await this.upcoming(tx, workspaceId, anchor, now) };
   }
 
   /** Cancelar: las que empiezan después de esta, también las movidas por separado. */
-  private toCancel(rows: Member[], clean: ReadonlySet<string>, anchor: Anchor) {
-    const later = rows.filter((row) => row.id !== anchor.id && row.startsAt > anchor.startsAt);
-    return { change: later.filter((row) => clean.has(row.id)), keep: later.filter((row) => !clean.has(row.id)).map((row) => kept(row, 'NOT_CHANGEABLE')) };
+  private toCancel(rows: Member[], anchor: Anchor) {
+    return rows.filter((row) => row.id !== anchor.id && row.startsAt > anchor.startsAt);
   }
 
   /** Mover: las posteriores según la pauta. Una movida antes por separado conserva su hora. */
-  private toMove(rows: Member[], clean: ReadonlySet<string>, anchor: Anchor) {
+  private toMove(rows: Member[], anchor: Anchor) {
     const later = rows.filter((row) => row.id !== anchor.id && slotOf(row) > slotOf(anchor));
-    const change = later.filter((row) => clean.has(row.id) && onPattern(row));
-    const keep = later.filter((row) => !change.includes(row)).map((row) => kept(row, clean.has(row.id) ? 'MOVED_SEPARATELY' : 'NOT_CHANGEABLE'));
+    const change = later.filter(onPattern);
+    const keep = later.filter((row) => !onPattern(row)).map((row) => kept(row, 'MOVED_SEPARATELY'));
     return { later, change, keep };
   }
 

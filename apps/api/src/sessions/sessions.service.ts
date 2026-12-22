@@ -210,6 +210,9 @@ export class SessionsService {
           workspaceId,
         },
 
+        // Hora de pauta de la serie: uso interno, no sale en el detalle.
+        omit: { seriesSlotAt: true },
+
         include: {
           patient: {
             select: {

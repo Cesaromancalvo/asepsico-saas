@@ -32,7 +32,7 @@ export interface CreateSessionSeriesRequest {
   clinicalProcessId?: string;
   /** Si falta, el responsable del proceso (igual que en POST /sessions). */
   therapistId?: string;
-  /** Primera cita: en el futuro. */
+  /** Primera cita: en el futuro y como mucho a dos años vista. */
   startsAt: string;
   endsAt: string;
   type?: 'INDIVIDUAL' | 'COUPLE' | 'FAMILY' | 'GROUP' | 'FOLLOW_UP' | 'ASSESSMENT';
@@ -79,20 +79,18 @@ export interface SessionSeriesCreated {
 export type SessionSeriesKeptReason =
   | SessionSeriesConflictReason
   /** Solo al mover: esa cita se movió antes por separado y conserva su hora. */
-  | 'MOVED_SEPARATELY'
-  /** No se cambia en bloque; hay que hacerlo desde la propia cita. */
-  | 'NOT_CHANGEABLE';
+  | 'MOVED_SEPARATELY';
 
 /** Cita posterior que NO se ha tocado: conserva la hora indicada. */
 export interface SessionSeriesKept extends SessionSeriesSlot { reason: SessionSeriesKeptReason; }
 
-/** Para confirmar antes de actuar. `changeable: false`: la propia cita ya no se puede cambiar en bloque. */
+/** Para confirmar antes de actuar. `changeable: false`: la cita ya no está programada o ya ha empezado. */
 export interface SessionSeriesScope {
   seriesId: string;
   changeable: boolean;
   /** `count` incluye esta cita. */
-  cancel: { count: number; lastStartsAt: string | null; kept: SessionSeriesKept[] };
-  /** Sin contar los choques, que dependen de la hora nueva. */
+  cancel: { count: number; lastStartsAt: string | null };
+  /** Sin contar los choques, que dependen de la hora nueva. `kept`: las movidas antes por separado. */
   move: { count: number; lastStartsAt: string | null; kept: SessionSeriesKept[] };
 }
 
@@ -105,19 +103,19 @@ export interface RescheduleSessionSeriesRequest {
 }
 
 export interface SessionSeriesRescheduled { seriesId: string; moved: SessionSeriesSlot[]; notMoved: SessionSeriesKept[]; }
-export interface SessionSeriesCancelled { seriesId: string; cancelled: SessionSeriesSlot[]; notCancelled: SessionSeriesKept[]; }
+export interface SessionSeriesCancelled { seriesId: string; cancelled: SessionSeriesSlot[]; }
 
 export type SessionSeriesErrorCode =
   /** 400: ni `count` ni `until`, los dos a la vez, o una fecha límite que no deja ninguna repetición. */
   | 'INVALID_RECURRENCE'
   /** 400: más de 26 citas. */
   | 'SERIES_TOO_LONG'
+  /** 400: la primera cita, o la hora nueva al mover, está a más de dos años vista. */
+  | 'START_TOO_FAR'
   /** 409 (crear): chocan todas las fechas; no se ha creado nada. Lleva `skipped`. */
   | 'NO_DATES_AVAILABLE'
   /** 400: la cita no pertenece a ninguna serie. */
   | 'NOT_IN_SERIES'
-  /** 409: esta cita no se puede cambiar en bloque; usar «solo esta». */
-  | 'SERIES_NOT_CHANGEABLE'
   /** 409 (mover): alguna de las siguientes choca y no se envió `skipConflicts`. Lleva `conflicts` y `movable`. */
   | 'SERIES_CONFLICTS'
   /** 409: algo cambió mientras se guardaba; no se ha aplicado nada. */

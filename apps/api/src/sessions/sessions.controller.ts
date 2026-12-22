@@ -14,6 +14,7 @@ import {
   ApiBearerAuth,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 
 import {
   AuthUser,
@@ -33,6 +34,9 @@ import { SessionSeriesService } from './session-series.service';
 import { CreateSessionSeriesDto, RescheduleSessionSeriesDto } from './dto/session-series.dto';
 import { SessionsService } from './sessions.service';
 import { SessionPreparationService } from './session-preparation.service';
+
+/** Alta, mover y cancelar en bloque: hasta 26 citas por petición, así que menos peticiones por minuto. */
+const SERIES_WRITE_THROTTLE = { default: { limit: 20, ttl: 60_000 } };
 
 @ApiTags('sessions')
 @ApiBearerAuth()
@@ -126,12 +130,14 @@ export class SessionsController {
    * cita suelta. Contrato y códigos de error en packages/contracts/src/session-series.ts.
    */
   @Post('series/preview')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @HttpCode(200)
   previewSeries(@CurrentUser() user: AuthUser, @Body() dto: CreateSessionSeriesDto) {
     return this.series.preview(user.workspaceId, user, dto);
   }
 
   @Post('series')
+  @Throttle(SERIES_WRITE_THROTTLE)
   createSeries(@CurrentUser() user: AuthUser, @Body() dto: CreateSessionSeriesDto) {
     return this.series.create(user.workspaceId, user, dto);
   }
@@ -142,11 +148,13 @@ export class SessionsController {
   }
 
   @Patch(':id/series/reschedule')
+  @Throttle(SERIES_WRITE_THROTTLE)
   moveSeries(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: RescheduleSessionSeriesDto) {
     return this.series.reschedule(user.workspaceId, user, id, dto);
   }
 
   @Patch(':id/series/cancel')
+  @Throttle(SERIES_WRITE_THROTTLE)
   cancelSeries(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.series.cancel(user.workspaceId, user, id);
   }

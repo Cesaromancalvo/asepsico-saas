@@ -15,14 +15,22 @@ const DAY_MS = 86_400_000;
 
 export type SeriesErrorCode =
   | 'INVALID_RECURRENCE' | 'SERIES_TOO_LONG' | 'NO_DATES_AVAILABLE' | 'NOT_IN_SERIES'
-  | 'SERIES_NOT_CHANGEABLE' | 'SERIES_CONFLICTS' | 'SERIES_CHANGED';
+  | 'SERIES_CONFLICTS' | 'SERIES_CHANGED' | 'START_TOO_FAR';
 export type SeriesConflictReason = 'SESSION_OVERLAP' | 'SLOT_NOT_AVAILABLE' | 'TIME_DOES_NOT_EXIST';
-export type SeriesKeptReason = SeriesConflictReason | 'MOVED_SEPARATELY' | 'NOT_CHANGEABLE';
+export type SeriesKeptReason = SeriesConflictReason | 'MOVED_SEPARATELY';
 
 export function seriesError(status: 400 | 409, code: SeriesErrorCode, message: string, extra: Record<string, unknown> = {}) {
   return status === 409
     ? new ConflictException({ statusCode: 409, error: 'Conflict', code, message, ...extra })
     : new BadRequestException({ statusCode: 400, error: 'Bad Request', code, message, ...extra });
+}
+
+/** Tope de la primera cita y del destino al mover: dos años (defensa ante errores al escribir el año). */
+export const MAX_SERIES_START_YEARS = 2;
+export function assertSeriesHorizon(startsAt: Date, now: Date, message: string) {
+  const limit = new Date(now);
+  limit.setUTCFullYear(limit.getUTCFullYear() + MAX_SERIES_START_YEARS);
+  if (startsAt > limit) throw seriesError(400, 'START_TOO_FAR', message);
 }
 
 /** Fecha prevista. startsAt/endsAt null: esa hora local no existe ese día (salto de marzo). */
