@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { ClinicalProcessStatus, Prisma, SessionStatus } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { rejectPendingRequestsOfProcess } from '../scheduling/appointment-request-lifecycle.util';
+import { notifyPatientOfBulkCancellation } from '../notifications/patient-cancellation-notice.util';
 import { lockPatientBooking, lockTherapistSchedule } from '../scheduling/schedule-lock.util';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { encryptField } from '../common/crypto/field-encryption';
@@ -366,12 +367,6 @@ export class ClinicalProcessesService {
       const { count } = await tx.clinicalProcess.updateMany({ where: { id, workspaceId, status: process.status }, data: { status, endedAt, pausedAt } });
       if (count === 0) throw new ConflictException('El proceso ha cambiado mientras se actualizaba; recarga e inténtalo de nuevo');
 
-      // Criterio 21 de la reserva desde el portal: un proceso que deja de estar ACTIVO no deja
-      // solicitudes de cita pendientes (pasan a REJECTED, "contacta con la consulta").
-      if (status !== 'ACTIVE') {
-        await rejectPendingRequestsOfProcess(tx, workspaceId, id, actor.sub, `CLINICAL_PROCESS_${status}`);
-      }
-
       // 2) Citas futuras programadas, leídas ya con la fila bloqueada. Si las hay y no se pidió
       //    cancelarlas, el 409 revierte también el paso 1.
       const futureWhere: Prisma.SessionWhereInput = { workspaceId, clinicalProcessId: id, status: SessionStatus.SCHEDULED, startsAt: { gte: now } };
@@ -389,6 +384,14 @@ export class ClinicalProcessesService {
       }
 
       const cancelledIds = future.map((session) => session.id);
+
+      // Criterio 21 de la reserva desde el portal: un proceso que deja de estar ACTIVO no deja
+      // solicitudes de cita pendientes (pasan a REJECTED, "contacta con la consulta"). Si además se
+      // cancelan citas, el paciente recibe un solo aviso: el de citas canceladas, más abajo.
+      if (status !== 'ACTIVE') {
+        await rejectPendingRequestsOfProcess(tx, workspaceId, id, actor.sub, `CLINICAL_PROCESS_${status}`, { notifyPatient: cancelledIds.length === 0 });
+      }
+
       if (cancelledIds.length) {
         const { count: cancelled } = await tx.session.updateMany({
           where: { ...futureWhere, id: { in: cancelledIds } },
@@ -403,10 +406,12 @@ export class ClinicalProcessesService {
             metadata: { from: SessionStatus.SCHEDULED, to: SessionStatus.CANCELLED, reason: `CLINICAL_PROCESS_${status}`, clinicalProcessId: id },
           })),
         });
+        // Un solo aviso en el portal, sin mencionar el cierre. Sin correo ni SMS.
+        await notifyPatientOfBulkCancellation(tx, { workspaceId, patientId: process.patientId, sessionIds: cancelledIds, now });
       }
 
       await tx.auditLog.create({
-        data: { workspaceId, actorId: actor.sub, action: 'CLINICAL_PROCESS_STATUS_CHANGED', entityType: 'ClinicalProcess', entityId: id, metadata: { from: process.status, to: status, cancelledFutureSessions: cancelledIds.length } },
+        data: { workspaceId, actorId: actor.sub, action: 'CLINICAL_PROCESS_STATUS_CHANGED', entityType: 'ClinicalProcess', entityId: id, metadata: { from: process.status, to: status, cancelledFutureSessions: cancelledIds.length, patientPortalNotice: cancelledIds.length > 0 } },
       });
       if (opening.kind === 'OVER_HISTORY') {
         await recordOpeningOverHistory(tx, {

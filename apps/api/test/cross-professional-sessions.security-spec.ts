@@ -257,7 +257,7 @@ describe('Cerrar o dar de alta un proceso con citas futuras', () => {
     expect(sessionAudit[0]).toMatchObject({ workspaceId: WS, actorId: 't-a', entityId: 'ses-a-future', metadata: { from: 'SCHEDULED', to: 'CANCELLED', reason: 'CLINICAL_PROCESS_CLOSED', clinicalProcessId: 'proc-a' } });
     const processAudit = store.auditLog.filter((row: any) => row.action === 'CLINICAL_PROCESS_STATUS_CHANGED');
     expect(processAudit).toHaveLength(1);
-    expect(processAudit[0].metadata).toEqual({ from: 'ACTIVE', to: 'CLOSED', cancelledFutureSessions: 1 });
+    expect(processAudit[0].metadata).toEqual({ from: 'ACTIVE', to: 'CLOSED', cancelledFutureSessions: 1, patientPortalNotice: true });
     expectNoContent(store.auditLog);
   });
 

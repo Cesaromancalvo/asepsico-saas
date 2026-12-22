@@ -1,0 +1,58 @@
+import { Prisma } from '@prisma/client';
+import { DEFAULT_TIME_ZONE, isValidTimeZone } from '../scheduling/time-zone.util';
+import { patientDateLabel } from './email/patient-email-layout';
+
+/**
+ * Avisos DENTRO del portal al paciente cuando la consulta cancela citas (mismo mecanismo que «Tu cita
+ * ha cambiado», ver sessions/session-reschedule.util.ts): van por workspaceId + patientId y los leen
+ * las cuentas de portal activas de ese paciente (la suya o la de su tutor).
+ *
+ *  - Se guardan como SENT, sin NotificationDelivery: nunca correo ni SMS, ni nada en cola. Este texto
+ *    (lleva fecha) no se reutiliza en correos.
+ *  - Sin quién cancela ni por qué, ni profesional, proceso, terapia o tipo de sesión.
+ *  - Siempre en la transacción que cancela: o se guardan la cancelación y su aviso, o ninguna.
+ */
+type Tx = Prisma.TransactionClient;
+
+export const APPOINTMENTS_CANCELLED_TEXT = {
+  title: 'Citas canceladas',
+  all: 'Se han cancelado tus próximas citas. Contacta con tu consulta si tienes dudas.',
+  /** Al paciente le quedan otras citas programadas (p. ej. con otro profesional): no decirle que no tiene ninguna. */
+  some: 'Se han cancelado algunas de tus próximas citas. Las que siguen en pie están en «Próximas citas». Contacta con tu consulta si tienes dudas.',
+} as const;
+
+function portalNotice(params: { workspaceId: string; patientId: string; title: string; body: string; now: Date; dedupeKey: string }) {
+  const { now, ...rest } = params;
+  return { ...rest, audience: 'PATIENT' as const, type: 'SYSTEM' as const, actionUrl: '/portal', status: 'SENT' as const, scheduledAt: now, sentAt: now };
+}
+
+/** Una cita futura cancelada por la consulta. Quien llama comprueba que era futura. */
+export async function notifyPatientOfCancellation(tx: Tx, params: { workspaceId: string; patientId: string; sessionId: string; startsAt: Date; now: Date }) {
+  const { workspaceId, patientId, sessionId, startsAt, now } = params;
+  const workspace = await tx.workspace.findFirst({ where: { id: workspaceId }, select: { timeZone: true } });
+  const timeZone = isValidTimeZone(workspace?.timeZone) ? workspace!.timeZone : DEFAULT_TIME_ZONE;
+  await tx.notification.create({
+    data: portalNotice({
+      workspaceId, patientId, now, title: 'Cita cancelada',
+      body: `Tu cita del ${patientDateLabel(startsAt, timeZone)} se ha cancelado. Si quieres otra, contacta con tu consulta.`,
+      dedupeKey: `session-cancelled:${sessionId}`,
+    }),
+  });
+}
+
+/**
+ * Varias citas futuras canceladas de una vez (cierre de un proceso): UN solo aviso, sin fechas y sin
+ * mencionar el cierre. Llamar después de cancelarlas: mira si al paciente le queda alguna.
+ */
+export async function notifyPatientOfBulkCancellation(tx: Tx, params: { workspaceId: string; patientId: string; sessionIds: string[]; now: Date }) {
+  const { workspaceId, patientId, sessionIds, now } = params;
+  if (!sessionIds.length) return;
+  const remaining = await tx.session.count({ where: { workspaceId, patientId, status: 'SCHEDULED', startsAt: { gte: now } } });
+  await tx.notification.create({
+    data: portalNotice({
+      workspaceId, patientId, now, title: APPOINTMENTS_CANCELLED_TEXT.title,
+      body: remaining > 0 ? APPOINTMENTS_CANCELLED_TEXT.some : APPOINTMENTS_CANCELLED_TEXT.all,
+      dedupeKey: `sessions-cancelled:${sessionIds[0]}`,
+    }),
+  });
+}

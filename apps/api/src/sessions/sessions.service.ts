@@ -25,9 +25,10 @@ import { SESSION_ADMIN_DETAIL_SELECT, SESSION_LIST_SELECT, SESSION_RECEPTION_SEL
 import { projectSelect } from '../patients/patient-view.util';
 import { ClinicalAccessService, readsWholeRecord } from '../clinical-access/clinical-access.service';
 import { findScheduleConflict, lockTherapistSchedule } from '../scheduling/schedule-lock.util';
-import { rejectPendingRequestsOfSession } from '../scheduling/appointment-request-lifecycle.util';
+import { closePendingRequestsOfCancelledSession, rejectPendingRequestsOfSession } from '../scheduling/appointment-request-lifecycle.util';
 import { assertRescheduleTarget, notifyPatientOfReschedule, rescheduleError } from './session-reschedule.util';
 import { notifyStaffOfAppointmentChange, slot } from '../notifications/appointment-change-notice.util';
+import { notifyPatientOfCancellation } from '../notifications/patient-cancellation-notice.util';
 
 const THERAPIST_CAPABLE_ROLES = [
   'OWNER',
@@ -658,9 +659,22 @@ export class SessionsService {
       );
     }
 
-    // Cambio de estado, auditoría y aviso en una sola transacción. updateMany con workspaceId y
+    // Cambio de estado, auditoría y avisos en una sola transacción. updateMany con workspaceId y
     // compare-and-set del estado: nunca solo por id.
+    const cancelling = target === SessionStatus.CANCELLED;
     await this.prisma.$transaction(async (tx) => {
+      // Cancelar libera agenda y cierra solicitudes del portal: mismo lock que mover, aprobar o pedir
+      // desde el portal. La hora se relee con el lock: es la que se le dice al paciente.
+      let slotNow = { startsAt: session.startsAt, endsAt: session.endsAt };
+      if (cancelling) {
+        await lockTherapistSchedule(tx, workspaceId, session.therapistId);
+        const locked = await tx.session.findFirst({
+          where: { id, workspaceId, therapistId: session.therapistId },
+          select: { startsAt: true, endsAt: true },
+        });
+        if (!locked) throw new ConflictException('La cita ha cambiado mientras se cancelaba; recarga e inténtalo de nuevo');
+        slotNow = { startsAt: locked.startsAt, endsAt: locked.endsAt };
+      }
       const { count: closedCount } = await tx.session.updateMany({
         where: { id, workspaceId, status: SessionStatus.SCHEDULED },
         data: { status: target },
@@ -668,20 +682,27 @@ export class SessionsService {
       if (closedCount === 0) {
         throw new BadRequestException('La sesión ya está cerrada');
       }
+      const now = new Date();
+      // Aviso en el portal solo si la cita no había empezado. Nunca correo ni SMS.
+      const patientPortalNotice = cancelling && slotNow.startsAt > now;
+      const closedRequestIds = cancelling ? await closePendingRequestsOfCancelledSession(tx, workspaceId, id, actor.sub) : [];
       await tx.auditLog.create({
         data: {
           workspaceId, actorId: actor.sub, action: 'SESSION_STATUS_CHANGED', entityType: 'Session', entityId: id,
-          metadata: { from: SessionStatus.SCHEDULED, to: target },
+          metadata: { from: SessionStatus.SCHEDULED, to: target, ...(cancelling ? { patientPortalNotice, closedRequestIds } : {}) },
         },
       });
+      if (patientPortalNotice) {
+        await notifyPatientOfCancellation(tx, { workspaceId, patientId: session.patientId, sessionId: id, startsAt: slotNow.startsAt, now });
+      }
       // Cancelación hecha por otra persona (recepción, OWNER, ADMIN): aviso en la app al profesional.
-      if (target === SessionStatus.CANCELLED) {
+      if (cancelling) {
         await notifyStaffOfAppointmentChange(tx, {
           workspaceId, patientId: session.patientId, actorId: actor.sub, recipients: [session.therapistId],
           dedupeBase: `appointment-change:session:${id}:cancelled`,
           meta: {
             change: 'CANCELLED_BY_STAFF', therapistId: session.therapistId, sessionId: id, requestId: null, requestType: null,
-            from: slot(session.startsAt, session.endsAt), to: null,
+            from: slot(slotNow.startsAt, slotNow.endsAt), to: null,
           },
         });
       }

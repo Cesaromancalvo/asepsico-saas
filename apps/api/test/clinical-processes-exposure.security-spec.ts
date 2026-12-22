@@ -233,7 +233,11 @@ function sessionsPrisma() {
     workspaceMember: { findFirst: jest.fn(async () => ({ role: 'THERAPIST' })), findMany: jest.fn(async () => [{ userId: 'therapist-1' }]) },
     auditLog: { create: jest.fn(async () => ({})) },
     // Aviso en la app al profesional cuando otra persona cancela su cita.
-    notification: { createMany: jest.fn(async () => ({ count: 1 })) },
+    notification: { createMany: jest.fn(async () => ({ count: 1 })), create: jest.fn(async () => ({})) },
+    // Cancelar toma el lock de la agenda y cierra las solicitudes del portal de esa cita.
+    appointmentRequest: { findMany: jest.fn(async () => []) },
+    workspace: { findFirst: jest.fn(async () => ({ timeZone: 'Europe/Madrid' })) },
+    $executeRaw: jest.fn(async () => 1),
   };
   prisma.$transaction = jest.fn(async (cb: any) => cb(prisma));
   return prisma;

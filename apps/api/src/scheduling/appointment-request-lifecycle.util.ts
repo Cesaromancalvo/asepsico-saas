@@ -122,9 +122,17 @@ export async function expireDueRequests(tx: Tx, workspaceId: string, scope: { th
 
 /**
  * Criterio 21: el proceso deja de estar ACTIVO → sus solicitudes pendientes pasan a REJECTED con
- * el motivo "contacta con la consulta", en la misma transacción que el cambio de estado.
+ * el motivo "contacta con la consulta", en la misma transacción que el cambio de estado. Con
+ * `notifyPatient: false` no se crea el aviso por solicitud: lo cubre el aviso único de citas canceladas.
  */
-export async function rejectPendingRequestsOfProcess(tx: Tx, workspaceId: string, clinicalProcessId: string, actorId: string, cause: string) {
+export async function rejectPendingRequestsOfProcess(
+  tx: Tx,
+  workspaceId: string,
+  clinicalProcessId: string,
+  actorId: string,
+  cause: string,
+  options: { notifyPatient?: boolean } = {},
+) {
   const pending = await tx.appointmentRequest.findMany({ where: { workspaceId, clinicalProcessId, status: 'PENDING' }, orderBy: { id: 'asc' }, select: PENDING_SELECT });
   const changed = await closeRows(tx, workspaceId, pending, { status: 'REJECTED', rejectionReason: 'CONTACT_PRACTICE', resolvedById: actorId });
   if (changed.length) {
@@ -134,7 +142,7 @@ export async function rejectPendingRequestsOfProcess(tx: Tx, workspaceId: string
         metadata: { patientId: row.patientId, therapistId: row.therapistId, type: row.type, reason: 'CONTACT_PRACTICE', cause, clinicalProcessId },
       })),
     });
-    await notifyPatientOfRequestUpdates(tx, workspaceId, changed, 'REJECTED');
+    if (options.notifyPatient !== false) await notifyPatientOfRequestUpdates(tx, workspaceId, changed, 'REJECTED');
   }
   return changed.map((row) => row.id);
 }
@@ -183,6 +191,36 @@ export async function rejectPendingRequestsOfSession(tx: Tx, workspaceId: string
     await notifyPatientOfRequestUpdates(tx, workspaceId, changed, 'REJECTED');
   }
   return changed.map((row) => row.id);
+}
+
+/**
+ * La consulta cancela la cita desde la agenda: sus solicitudes del portal PENDIENTES se cierran en la
+ * misma transacción. Una petición de cancelación queda APPROVED (la cita se ha cancelado, que es lo que
+ * pidió: «Rechazada» le haría pensar que sigue en pie); un cambio de hora, REJECTED con "contacta con la
+ * consulta". Auditoría por solicitud y SIN aviso propio: el paciente ya recibe el de cita cancelada.
+ * Llamar con el lock de la agenda del profesional tomado.
+ */
+export async function closePendingRequestsOfCancelledSession(tx: Tx, workspaceId: string, sessionId: string, actorId: string) {
+  const pending = await tx.appointmentRequest.findMany({
+    where: { workspaceId, sessionId, status: 'PENDING', type: { in: ['RESCHEDULE', 'CANCEL'] } },
+    orderBy: { id: 'asc' },
+    select: PENDING_SELECT,
+  });
+  const cancels = await closeRows(tx, workspaceId, pending.filter((row) => row.type === 'CANCEL'), { status: 'APPROVED', resolvedById: actorId });
+  const others = await closeRows(tx, workspaceId, pending.filter((row) => row.type !== 'CANCEL'), { status: 'REJECTED', rejectionReason: 'CONTACT_PRACTICE', resolvedById: actorId });
+  const audit = (row: PendingRow, action: string, extra: Record<string, string>) => ({
+    workspaceId, actorId, action, entityType: 'AppointmentRequest', entityId: row.id,
+    metadata: { patientId: row.patientId, therapistId: row.therapistId, type: row.type, ...extra, cause: 'SESSION_CANCELLED_BY_STAFF', sessionId },
+  });
+  if (cancels.length + others.length) {
+    await tx.auditLog.createMany({
+      data: [
+        ...cancels.map((row) => audit(row, 'APPOINTMENT_REQUEST_APPROVED', {})),
+        ...others.map((row) => audit(row, 'APPOINTMENT_REQUEST_REJECTED', { reason: 'CONTACT_PRACTICE' })),
+      ],
+    });
+  }
+  return [...cancels, ...others].map((row) => row.id);
 }
 
 /**
