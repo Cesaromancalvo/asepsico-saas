@@ -8,6 +8,8 @@ import { projectSelect } from '../patients/patient-view.util';
  * (regla dura 2). Las notas solo se sirven en el detalle GET /sessions/:id y
  * GET /clinical-processes/:id.
  *
+ * Tampoco updatedAt: no es un dato de agenda, cambia con cualquier escritura de la fila.
+ *
  * Si se añade un campo a Session, NO se expone por defecto: hay que añadirlo aquí a propósito.
  */
 export const SESSION_SUMMARY_SELECT = {
@@ -25,7 +27,6 @@ export const SESSION_SUMMARY_SELECT = {
   // Citas periódicas: id opaco de la serie (null = cita suelta). Dato de agenda, también para recepción.
   seriesId: true,
   createdAt: true,
-  updatedAt: true,
 } as const satisfies Prisma.SessionSelect;
 
 /**

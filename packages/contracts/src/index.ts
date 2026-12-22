@@ -37,7 +37,6 @@ export interface FullAgendaSessionContract extends BusySessionContract {
   /** Serie de citas periódicas a la que pertenece; null = cita suelta. */
   seriesId?: string | null;
   createdAt: string;
-  updatedAt: string;
   patient: { id: string; firstName: string; lastName: string } | null;
   clinicalProcess?: { id: string; modality: string; status: string } | null;
 }
