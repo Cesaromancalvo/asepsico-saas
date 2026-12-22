@@ -1,10 +1,12 @@
 import { describe, expect, it, jest } from '@jest/globals';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type {
   PortalAppointmentRequestContract, PortalBookingOptionsContract, StaffAppointmentRequestContract,
 } from '@asepsico/contracts';
-import { BookingPanel, BookingPanelProps, RequestsList, SlotPicker } from '../components/PortalBooking';
-import PortalBookingToggle from '../components/PortalBookingToggle';
+import { BookingAnnouncer, BookingFeedback, BookingPanel, BookingPanelProps, RequestsList, SlotPicker } from '../components/PortalBooking';
+import PortalBookingToggle, { SAMPLE_SCHEDULE_NOTICE } from '../components/PortalBookingToggle';
 import RequestCard from '../components/RequestCard';
 import WeeklyWindows from '../components/WeeklyWindows';
 
@@ -31,8 +33,8 @@ const slots = {
 };
 
 const panel = (patch: Partial<BookingPanelProps> = {}): BookingPanelProps => ({
-  options: options(), requests: [], slots, slotsState: 'ready', therapistId: 'th1', busy: false, notice: '', error: '', rescheduleOf: null,
-  onTherapist: noop, onStartReschedule: noop, onStopReschedule: noop, onSubmitSlot: noop, onCancelAppointment: noop, onWithdraw: noop, onRetrySlots: noop,
+  options: options(), requests: [], slots, slotsState: 'ready', therapistId: 'th1', busy: false, feedback: null, rescheduleOf: null,
+  onTherapist: noop, onStartReschedule: noop, onStopReschedule: noop, onSubmitSlot: noop, onCancelAppointment: noop, onWithdraw: noop, onRetrySlots: noop, onDismissFeedback: noop,
   ...patch,
 });
 
@@ -74,11 +76,44 @@ describe('Portal: Pedir cita', () => {
     expect(empty).toContain('Ahora mismo no hay horas libres');
   });
 
-  it('muestra el aviso de éxito y el error con el rol correcto para lectores de pantalla', () => {
-    const html = renderToStaticMarkup(<BookingPanel {...panel({ notice: 'Solicitud enviada. La consulta te confirmará la cita.', error: 'Ya tienes una solicitud pendiente.' })} />);
-    expect(html).toContain('role="status"');
-    expect(html).toContain('Solicitud enviada. La consulta te confirmará la cita.');
-    expect(html).toContain('role="alert"');
+  describe('resultado de pedir, cambiar o cancelar', () => {
+    const appointment = { id: 's1', startsAt: '2026-11-12T09:00:00.000Z', endsAt: '2026-11-12T09:50:00.000Z', therapist: ana, changeAllowed: true, hasPendingRequest: false };
+    const error = (place: BookingFeedback['place']): BookingFeedback => ({ kind: 'error', text: 'Texto del resultado', place });
+    const count = (html: string) => html.match(/Texto del resultado/g)?.length ?? 0;
+
+    it('al pedir cita sale una vez, después de las horas (donde está el botón) y no arriba de la tarjeta', () => {
+      const html = renderToStaticMarkup(<BookingPanel {...panel({ feedback: error({ area: 'form' }) })} />);
+      expect(count(html)).toBe(1);
+      expect(html.indexOf('Texto del resultado')).toBeGreaterThan(html.indexOf('bk-calendar'));
+      expect(html.indexOf('Texto del resultado')).toBeLessThan(html.indexOf('Mis solicitudes'));
+    });
+
+    it('al cancelar sale dentro de la cita; si la cita ya no está, en el formulario', () => {
+      const feedback = error({ area: 'appointment', id: 's1' });
+      const row = renderToStaticMarkup(<BookingPanel {...panel({ options: options({ appointments: [appointment] }), feedback })} />);
+      expect(count(row)).toBe(1);
+      expect(row.indexOf('Texto del resultado')).toBeGreaterThan(row.indexOf('Cambiar o cancelar una cita'));
+      const gone = renderToStaticMarkup(<BookingPanel {...panel({ feedback })} />);
+      expect(count(gone)).toBe(1);
+      expect(gone.indexOf('Texto del resultado')).toBeLessThan(gone.indexOf('Mis solicitudes'));
+    });
+
+    it('al retirar sale dentro de la solicitud', () => {
+      const html = renderToStaticMarkup(<BookingPanel {...panel({ requests: [portalRequest({})], feedback: error({ area: 'request', id: 'r1' }) })} />);
+      expect(count(html)).toBe(1);
+      expect(html.indexOf('Texto del resultado')).toBeGreaterThan(html.indexOf('Retirar solicitud'));
+    });
+
+    it('el mensaje visible no tiene rol: solo lo anuncia una de las dos regiones vivas', () => {
+      const html = renderToStaticMarkup(<BookingPanel {...panel({ feedback: error({ area: 'form' }) })} />);
+      expect(html).not.toMatch(/role="(alert|status)"/);
+      expect(renderToStaticMarkup(<BookingAnnouncer feedback={error({ area: 'form' })} />))
+        .toBe('<p class="bk-sr" role="status"></p><p class="bk-sr" role="alert">Texto del resultado</p>');
+      expect(renderToStaticMarkup(<BookingAnnouncer feedback={{ kind: 'success', text: 'Hecho', place: { area: 'form' } }} />))
+        .toBe('<p class="bk-sr" role="status">Hecho</p><p class="bk-sr" role="alert"></p>');
+      // Montadas y vacías antes de que haya mensaje: si no, algunos lectores no lo anuncian.
+      expect(renderToStaticMarkup(<BookingAnnouncer feedback={null} />)).toBe('<p class="bk-sr" role="status"></p><p class="bk-sr" role="alert"></p>');
+    });
   });
 
   it('ofrece cambiar o cancelar solo si falta más que el plazo y no hay otra solicitud en curso', () => {
@@ -198,6 +233,18 @@ describe('Disponibilidad', () => {
     expect(html).toContain('role="switch"');
     expect(html).toContain('Permitir que mis pacientes pidan cita desde su portal');
     expect(html).not.toContain('checked=""');
+  });
+
+  it('el texto del horario de ejemplo sale solo en el espacio de prueba y no contradice al interruptor', () => {
+    const trial = renderToStaticMarkup(<PortalBookingToggle canToggle isSelf enabled hasWindows sampleSchedule busy={false} onToggle={noop} />);
+    expect(trial).toContain(SAMPLE_SCHEDULE_NOTICE);
+    expect(trial).not.toContain('Viene desactivado');
+    const real = renderToStaticMarkup(<PortalBookingToggle canToggle isSelf enabled={false} hasWindows busy={false} onToggle={noop} />);
+    expect(real).not.toContain(SAMPLE_SCHEDULE_NOTICE);
+    expect(real).toContain('Viene desactivado');
+    const page = readFileSync(join(__dirname, '..', 'app/agenda/disponibilidad/page.tsx'), 'utf8');
+    expect(page).toContain('const trialSpace = useTrialSpace();');
+    expect(page).toContain('sampleSchedule={trialSpace && view.windows.length > 0}');
   });
 
   it('recepción no ve el interruptor, solo el estado', () => {

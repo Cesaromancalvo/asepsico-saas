@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { StaffAppointmentRequestContract } from '@asepsico/contracts';
 import { longDateTimeLabel, personName, REJECTION_REASON_LABEL, STAFF_STATUS_LABEL, STAFF_TYPE_LABEL, STATUS_TONE, timeLabel } from '@/lib/booking';
+import { CANCEL_PATIENT_NOTICE } from '@/lib/session-outcome';
 
 type Props = {
   request: StaffAppointmentRequestContract;
@@ -56,6 +57,7 @@ export default function RequestCard({ request, showTherapist, busy, onApprove, o
         confirmingCancel ? (
           <div className="bk-inline-confirm" role="group" aria-label="Confirmar la cancelación de la cita">
             <span>La cita se cancelará. ¿Seguro?</span>
+            <p className="bk-confirm-note">{CANCEL_PATIENT_NOTICE}</p>
             <button type="button" className="button" disabled={busy} onClick={() => { setConfirmingCancel(false); onApprove(request); }}>Sí, cancelar la cita</button>
             <button type="button" className="bk-link-button" onClick={() => setConfirmingCancel(false)}>Volver</button>
           </div>
