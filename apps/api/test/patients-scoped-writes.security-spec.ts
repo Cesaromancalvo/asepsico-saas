@@ -512,6 +512,31 @@ describe('Portal: lecturas y escrituras acotadas por workspace, auditoría trans
     expect(result.sessions.map((s: Row) => s.id)).toEqual(['programada']);
   });
 
+  it('exportData entrega las citas en los cuatro estados, sin las de otro paciente ni las de otro workspace', async () => {
+    const session = (type: string, status: string, day: number, overrides: Row = {}): Row => ({
+      type, status, workspaceId: 'ws-1', patientId: 'patient-1',
+      startsAt: new Date(Date.UTC(2026, 0, day, 9)), endsAt: new Date(Date.UTC(2026, 0, day, 10)), ...overrides,
+    });
+    const prisma = prismaMock({
+      patientPortalAccount: [account()],
+      session: [
+        session('propia-programada', 'SCHEDULED', 1),
+        session('propia-realizada', 'COMPLETED', 2),
+        session('propia-cancelada', 'CANCELLED', 3),
+        session('propia-no-presentada', 'NO_SHOW', 4),
+        session('otro-paciente', 'CANCELLED', 5, { patientId: 'patient-2' }),
+        session('otro-workspace', 'CANCELLED', 6, { workspaceId: 'ws-2' }),
+      ],
+    });
+    const result: any = await new PortalService(prisma, jwt).exportData(portal);
+    expect(result.sessions.map((s: Row) => [s.type, s.status])).toEqual([
+      ['propia-programada', 'SCHEDULED'],
+      ['propia-realizada', 'COMPLETED'],
+      ['propia-cancelada', 'CANCELLED'],
+      ['propia-no-presentada', 'NO_SHOW'],
+    ]);
+  });
+
   it('exportData filtra tareas y evaluaciones por el workspace del token', async () => {
     const prisma = prismaMock({ patientPortalAccount: [account()] });
     await new PortalService(prisma, jwt).exportData(portal);
