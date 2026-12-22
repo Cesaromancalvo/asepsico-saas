@@ -15,7 +15,7 @@ type Props = {
   onToggle: (enabled: boolean) => void;
 };
 
-export const SAMPLE_SCHEDULE_NOTICE = 'Este espacio de prueba trae un horario de ejemplo: cámbialo cuando quieras. En una consulta real, esta opción viene apagada y sin horario.';
+export const SAMPLE_SCHEDULE_NOTICE = 'En este espacio de prueba, el horario es solo para probar: cámbialo cuando quieras. En una consulta real, esta opción viene apagada y sin horario.';
 
 /**
  * Interruptor "Permitir que mis pacientes pidan cita desde su portal". Desactivado por defecto.
