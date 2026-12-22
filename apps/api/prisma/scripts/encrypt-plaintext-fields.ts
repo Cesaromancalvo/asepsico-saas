@@ -10,6 +10,9 @@
  *   npm run db:encrypt-fields -- --rotate             # además, re-cifra con la clave activa
  *   Opciones: --batch-size=200
  *
+ * Antes de retirar una clave antigua: repetir --rotate y después --dry-run --rotate hasta que
+ * TODOS los campos den pendientes=0 (la API puede escribir o archivar mientras el script corre).
+ *
  * Entorno: DATABASE_URL y la configuración de claves de la API (FIELD_ENCRYPTION_KEY y/o
  * FIELD_ENCRYPTION_KEYS + FIELD_ENCRYPTION_ACTIVE_KID). Se niega a usar la clave de desarrollo
  * implícita salvo con --allow-dev-key (para no cifrar una BD real con una clave pública).

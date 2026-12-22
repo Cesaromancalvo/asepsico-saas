@@ -381,7 +381,9 @@ DATABASE_URL="$DB_URL" npm run users:set-password -- --allow-non-demo [--reset-m
 
 1. Detener la operación afectada sin borrar evidencias.
 2. Registrar hora, alcance, usuarios y datos potencialmente afectados.
-3. Rotar secretos cuando exista sospecha de compromiso.
+3. Rotar secretos cuando exista sospecha de compromiso. La clave de cifrado de campos no se retira
+   hasta que `npm run db:encrypt-fields -- --dry-run --rotate` dé `pendientes=0` en todos los campos
+   (`docs/SECURITY_BASELINE.md`, «Migración y rotación»).
 4. Restaurar únicamente desde una copia verificada.
 5. Documentar causa, corrección y medidas preventivas.
 

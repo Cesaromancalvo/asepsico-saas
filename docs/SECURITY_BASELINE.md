@@ -51,8 +51,8 @@ datos clínicos reales en producción.
   workspace, cierra sus accesos excepcionales (`MEMBER_REMOVED`), rechaza sus solicitudes de cita
   pendientes, desactiva su reserva desde el portal y audita `MEMBER_REMOVED` con recuentos. La
   reserva del portal revalida bajo ese mismo lock (409 `BOOKING_UNAVAILABLE`). Con destino (o más
-  tarde con `POST :userId/reassign`), sus procesos ACTIVE/PAUSED y las citas futuras sin proceso o
-  de esos procesos pasan a otro profesional clínico activo, con 409 si choca con su agenda
+  tarde con `POST :userId/reassign`), sus procesos ACTIVE/PAUSED y las citas futuras sin proceso,
+  de esos procesos o de un proceso abierto que ya sea del destino pasan a otro profesional clínico activo, con 409 si choca con su agenda
   (`REASSIGN_SCHEDULE_CONFLICT`) o si ya tiene un proceso abierto con el paciente
   (`REASSIGN_PROCESS_CONFLICT`). El resumen interno de esas citas (`internalSummary`) se archiva
   cifrado tal cual, con su autor, en `SessionPrivateNote`, y el campo vivo queda vacío, en la misma
@@ -178,6 +178,12 @@ la usan los servicios al escribir y leer, la exportación, el script de migraci�
 `npm run db:encrypt-fields` (cifra lo que siga en claro) y `-- --rotate` (re-cifra con la clave
 activa). Idempotente, por lotes transaccionales con compare-and-set, conserva `updatedAt`,
 nunca imprime valores y aborta sin escribir si algún valor cifrado no se puede descifrar.
+**Antes de retirar una clave antigua** (`FIELD_ENCRYPTION_KEY` o un kid del llavero): con todas las
+instancias de la API ya en la clave nueva, ejecutar `-- --rotate` y repetir `-- --dry-run --rotate`
+hasta que todos los campos den `pendientes=0`; si alguno no da 0, otra vez `-- --rotate`. Las tablas
+de archivo (`ClinicalProcessPrivateNote`, `SessionPrivateNote`) reciben texto ya cifrado de otra tabla
+y se recorren después de su origen. Las copias de seguridad antiguas siguen necesitando la clave
+antigua: guardarla fuera de la API mientras se conserven.
 
 **Exportación (arts. 15/20 RGPD):** mismo alcance que la API: quien trata al paciente exporta su
 contenido clínico (sin notas internas ajenas); el autor de un proceso no activo, solo lo suyo;

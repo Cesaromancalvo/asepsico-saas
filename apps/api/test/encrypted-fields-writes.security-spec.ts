@@ -152,6 +152,14 @@ describe('Todo campo marcado como cifrado llega cifrado a Prisma en sus escritur
     expect(registeredFields().filter((f) => !covered.has(f))).toEqual([]);
   });
 
+  it('las tablas de archivo se rotan después de la tabla de la que reciben el texto cifrado', () => {
+    const order = Object.keys(ENCRYPTED_TEXT_FIELDS);
+    for (const [archive, source] of [['clinicalProcessPrivateNote', 'clinicalProcess'], ['sessionPrivateNote', 'session']]) {
+      expect(order).toEqual(expect.arrayContaining([archive, source]));
+      expect(order.indexOf(archive)).toBeGreaterThan(order.indexOf(source));
+    }
+  });
+
   it.each(CASES.map((c) => [c.name, c] as const))('%s', async (_name, testCase) => {
     const { prisma, calls } = recordingPrisma(testCase.rows);
     await testCase.run(prisma);
