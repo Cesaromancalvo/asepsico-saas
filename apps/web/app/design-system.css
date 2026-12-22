@@ -979,3 +979,18 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
   .day{scroll-snap-align:start}
   .day:nth-child(-n+2) .session-menu-panel{right:6px;left:auto}
 }
+
+/* Móvil: nada desborda a lo ancho en Mi jornada (aviso del espacio de prueba), Pacientes ni Tareas. */
+@media(max-width:700px){
+  .e1-notice.sample-notice{flex-wrap:wrap;align-items:flex-start}
+  .sample-notice>div:first-child{flex:1 1 0;min-width:0}
+  .sample-notice .e1-notice-actions{flex:1 1 100%;flex-wrap:nowrap}
+  .sample-notice .search-action{min-width:0;white-space:normal}
+  .sample-notice .sample-notice-close{flex:none}
+  .patients-layout .stack,.therapeutic-task-list{grid-template-columns:minmax(0,1fr)}
+  .patients-layout .patient{min-width:0;overflow-wrap:anywhere}
+  .therapeutic-task-card,.task-card-main{min-width:0;max-width:100%}
+  .therapeutic-task-card .task-card-main{width:100%}
+  .therapeutic-task-card .therapy-goal-top{flex-wrap:wrap}
+  .therapeutic-task-card .task-goal{max-width:100%;white-space:normal}
+}
