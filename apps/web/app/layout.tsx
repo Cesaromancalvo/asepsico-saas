@@ -6,6 +6,7 @@ import './portal-signup.css';
 import './platform-waitlist.css';
 import './staff-notifications.css';
 import './pmf-m1-m2.css';
+import './citas-periodicas.css';
 import DemoBanner from '@/components/DemoBanner';
 
 // Poppins autoalojada (SIL OFL 1.1, ver public/fonts/OFL.txt) con next/font/local: Next copia los

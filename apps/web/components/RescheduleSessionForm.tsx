@@ -12,15 +12,33 @@ import {
   rescheduleErrorMessage,
   rescheduleSession,
 } from '@/lib/reschedule';
+import { apiErrorCode } from '@/lib/api';
+import {
+  conflictRows,
+  countCitas,
+  DOUBLE_CLICK_MS,
+  followingUnavailable,
+  moveAnywayLabel,
+  movedResult,
+  professionalName,
+  rescheduleSeries,
+  SeriesChoice,
+  seriesConflicts,
+  seriesErrorMessage,
+  SeriesResult,
+} from '@/lib/session-series';
+import { CANCEL_PATIENT_NOTICE } from '@/lib/session-outcome';
+import { SeriesRows, SeriesScopeFields, useSeriesScope } from './SessionSeries';
 
 type Field = 'date' | 'time' | 'duration';
 
 export type RescheduleSessionFormProps<T> = {
-  session: ReschedulableSession;
+  /** `seriesId`: la cita se repite y se puede elegir «Esta y las siguientes». */
+  session: ReschedulableSession & { seriesId?: string | null; therapist?: { id: string; firstName?: string | null; lastName?: string | null } | null };
   /** Nombre del paciente para el encabezado (dato administrativo, como en la agenda). */
   patientName?: string;
   onCancel: () => void;
-  onSaved: (updated: T | null, range: { startsAt: string; endsAt: string }, timeZone: string) => void;
+  onSaved: (updated: T | null, range: { startsAt: string; endsAt: string }, timeZone: string, series?: SeriesResult) => void;
   /** Zona horaria de la consulta; si no llega, se pide a la API (GET /scheduling/time-zone). */
   timeZone?: string;
   /** Solo para tests: fecha "ahora". */
@@ -33,6 +51,9 @@ export type RescheduleSessionFormProps<T> = {
  * Formulario «Cambiar fecha u hora» de una cita programada: fecha, hora y duración.
  * Usa el estilo `.agenda-form` de la agenda. Los errores se anuncian (role="alert") y el foco va al
  * campo que hay que corregir.
+ *
+ * Si la cita se repite, se elige «Solo esta» (como siempre) o «Esta y las siguientes». Si alguna de las
+ * siguientes no cabe, la API no mueve ninguna: se enseñan y solo se sigue sin ellas si se acepta.
  */
 export default function RescheduleSessionForm<T>(props: RescheduleSessionFormProps<T>) {
   const [timeZone, setTimeZone] = useState(props.timeZone ?? '');
@@ -65,6 +86,14 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
   const [error, setError] = useState('');
   const [errorField, setErrorField] = useState<Field | null>(null);
   const [saving, setSaving] = useState(false);
+  const isSeries = Boolean(session.seriesId);
+  const scopeState = useSeriesScope(isSeries ? session.id : null);
+  const [choice, setChoice] = useState<SeriesChoice>('one');
+  const [conflicts, setConflicts] = useState<ReturnType<typeof seriesConflicts>>(null);
+  const conflictHeading = useRef<HTMLHeadingElement>(null);
+  const conflictsShownAt = useRef(0);
+  const savingRef = useRef(false);
+  const canFollow = scopeState.scope !== null && followingUnavailable(scopeState.scope, 'move') === null;
   const id = useId();
   const refs = {
     date: useRef<HTMLInputElement>(null),
@@ -77,6 +106,17 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
     refs.date.current?.focus();
   }, []);
 
+  useEffect(() => {
+    if (conflicts) conflictHeading.current?.focus();
+  }, [conflicts]);
+
+  /** Cualquier cambio de fecha, hora, duración o alcance deja sin valor el error y los choques anteriores. */
+  function changed() {
+    setError('');
+    setErrorField(null);
+    setConflicts(null);
+  }
+
   function fail(message: string, field: Field | null) {
     setError(message);
     setErrorField(field);
@@ -85,13 +125,19 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (savingRef.current) return;
+    if (conflicts && Date.now() - conflictsShownAt.current < DOUBLE_CLICK_MS) return;
     const result = buildRescheduleRange({ date, time, duration }, session, now ?? new Date(), timeZone);
     if ('error' in result) {
       fail(result.error, result.field);
       return;
     }
+    if (isSeries && choice === 'following') {
+      await saveFollowing(result.range);
+      return;
+    }
     try {
+      savingRef.current = true;
       setSaving(true);
       setError('');
       setErrorField(null);
@@ -100,6 +146,33 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
     } catch (err) {
       fail(rescheduleErrorMessage(err), rescheduleErrorField(err));
     } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  async function saveFollowing(range: { startsAt: string; endsAt: string }) {
+    if (!canFollow) return;
+    try {
+      savingRef.current = true;
+      setSaving(true);
+      setError('');
+      setErrorField(null);
+      // `skipConflicts` solo viaja si la lista de las que no caben está en pantalla y se ha aceptado.
+      const result = await rescheduleSeries(session.id, conflicts ? { ...range, skipConflicts: true } : range);
+      onSaved(null, range, timeZone, movedResult(patientName || 'este paciente', result, timeZone, CANCEL_PATIENT_NOTICE));
+    } catch (err) {
+      const found = seriesConflicts(err);
+      if (found) {
+        conflictsShownAt.current = Date.now();
+        setConflicts(found);
+        return;
+      }
+      setConflicts(null);
+      if (apiErrorCode(err) === 'SERIES_CHANGED') scopeState.reload();
+      fail(seriesErrorMessage(err, 'move'), apiErrorCode(err) === 'START_TOO_FAR' ? 'date' : rescheduleErrorField(err));
+    } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -126,7 +199,7 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
             type="date"
             required
             value={date}
-            onChange={(event) => { setDate(event.target.value); setError(''); setErrorField(null); }}
+            onChange={(event) => { setDate(event.target.value); changed(); }}
             aria-invalid={errorField === 'date' || undefined}
             aria-describedby={describedBy('date')}
           />
@@ -141,7 +214,7 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
             step={300}
             required
             value={time}
-            onChange={(event) => { setTime(event.target.value); setError(''); setErrorField(null); }}
+            onChange={(event) => { setTime(event.target.value); changed(); }}
             aria-invalid={errorField === 'time' || undefined}
             aria-describedby={describedBy('time')}
           />
@@ -153,7 +226,7 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
             ref={refs.duration}
             name="duration"
             value={duration}
-            onChange={(event) => { setDuration(Number(event.target.value)); setError(''); setErrorField(null); }}
+            onChange={(event) => { setDuration(Number(event.target.value)); changed(); }}
             aria-invalid={errorField === 'duration' || undefined}
             aria-describedby={describedBy('duration')}
           >
@@ -161,13 +234,30 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
           </select>
         </label>
 
+        {isSeries && (
+          <div className="agenda-form-notes">
+            <SeriesScopeFields action="move" state={scopeState} choice={choice} onChoice={(next) => { setChoice(next); changed(); }} timeZone={timeZone} professional={professionalName(session.therapist)} disabled={saving} />
+          </div>
+        )}
+
+        {conflicts && (
+          <section className="agenda-form-notes cp-panel" aria-labelledby={`${id}-conflicts`}>
+            <h3 id={`${id}-conflicts`} ref={conflictHeading} tabIndex={-1}>
+              Todavía no se ha movido nada: {conflicts.conflicts.length === 1 ? '1 cita no cabe' : `${conflicts.conflicts.length} citas no caben`} en el nuevo horario
+            </h3>
+            <p>Puedes elegir otra hora o mover las demás. {conflicts.conflicts.length === 1 ? 'Esta se quedaría como está:' : 'Estas se quedarían como están:'}</p>
+            <SeriesRows rows={conflictRows(conflicts.conflicts, timeZone)} />
+          </section>
+        )}
+
         <div className="agenda-form-notes reschedule-feedback" aria-live="polite">
           {error
             ? <p id={errorId} className="agenda-error" role="alert">{error}</p>
             : (
               <p className="reschedule-hint">
                 Se mantienen el paciente, el profesional y el tipo de sesión; solo cambian la fecha, la hora y la duración.
-                {' '}{PENDING_REQUESTS_NOTICE}
+                {' '}{isSeries && choice === 'following' ? 'Si había solicitudes pendientes del paciente sobre estas citas, se cerrarán.' : PENDING_REQUESTS_NOTICE}
+                {isSeries && <> {CANCEL_PATIENT_NOTICE}</>}
                 {browserZone !== timeZone && <> Horas en la zona horaria de la consulta ({timeZone}).</>}
               </p>
             )}
@@ -175,8 +265,17 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
 
         <div className="agenda-form-actions">
           <button type="button" className="small-secondary" onClick={onCancel} disabled={saving}>Cancelar</button>
-          <button type="submit" className="primary-action" disabled={saving}>
-            {saving ? 'Guardando…' : 'Guardar cambio'}
+          {conflicts && (
+            <button type="button" className="small-secondary" disabled={saving} onClick={() => { changed(); refs.time.current?.focus(); }}>Elegir otra hora</button>
+          )}
+          <button type="submit" className="primary-action" disabled={saving || (choice === 'following' && !canFollow)}>
+            {saving
+              ? 'Guardando…'
+              : conflicts
+                ? moveAnywayLabel(conflicts.movable, conflicts.conflicts.length)
+                : choice === 'following' && canFollow && scopeState.scope
+                  ? `Mover ${countCitas(scopeState.scope.move.count)}`
+                  : 'Guardar cambio'}
           </button>
         </div>
       </form>

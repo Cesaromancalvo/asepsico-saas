@@ -1,0 +1,63 @@
+/* ---------- M3 · Citas que se repiten (alta, mover y cancelar) ---------- */
+.agenda-form .cp-repeat{padding:14px 16px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-soft)}
+.cp-toggle{display:flex;gap:12px;align-items:flex-start;min-height:44px;cursor:pointer}
+.agenda-form .cp-toggle input,.agenda-form .cp-scope input{flex:none;width:20px;height:20px;min-height:0;margin:2px 0 0;padding:0;accent-color:var(--violet)}
+.cp-toggle input:focus-visible,.cp-scope input:focus-visible{outline:var(--focus-width) solid var(--focus-color);outline-offset:var(--focus-offset)}
+.cp-toggle span{display:grid;gap:2px;color:var(--ink)}
+.cp-toggle strong{font-weight:600}
+.cp-toggle small,.cp-repeat-fields small{color:var(--text-soft);font-size:var(--fs-sm)}
+.cp-repeat-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 16px;margin-top:14px}
+.cp-repeat-fields label{display:grid;align-content:start;gap:8px;min-width:0;color:var(--ink);font-size:var(--fs-md);font-weight:500}
+
+.cp-note{margin:0;color:var(--text-soft);font-size:var(--fs-sm);line-height:1.5}
+.cp-note:empty{display:none}
+.cp-warning{margin:0;padding:12px 14px;border-radius:var(--radius-sm);background:var(--warning-soft);color:var(--warning);font-size:var(--fs-sm);line-height:1.5}
+.agenda-form .cp-warning,.agenda-form>.cp-note{margin-bottom:14px}
+.cp-warning p{margin:0 0 10px}
+.cp-feedback .agenda-error{margin:0}
+
+.cp-panel{display:grid;gap:12px;padding:16px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);scroll-margin-top:16px}
+.cp-panel h3{margin:0;font-size:var(--fs-base);line-height:1.4}
+.cp-panel h3:focus{outline:none}
+.cp-panel p{margin:0}
+.cp-rows{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.cp-rows li{display:flex;gap:10px;align-items:flex-start;padding:8px 12px;border-radius:var(--radius-sm);background:var(--surface-soft);font-size:var(--fs-sm);line-height:1.45}
+.cp-rows li .ui-icon{flex:none;margin-top:2px;color:var(--success)}
+.cp-rows li span{display:grid;gap:1px;min-width:0;overflow-wrap:anywhere}
+.cp-rows li strong{display:block;color:var(--ink);font-weight:600}
+.cp-rows li strong::first-letter,.cp-rows li small::first-letter{text-transform:uppercase}
+.cp-rows li small{display:block;color:var(--text-soft);font-size:var(--fs-sm)}
+.cp-rows li.is-out{background:var(--warning-soft)}
+.cp-rows li.is-out .ui-icon,.cp-rows li.is-out small{color:var(--warning)}
+
+.agenda-form .cp-scope{margin:0}
+.cp-scope .xa-option.is-disabled{cursor:default;background:var(--surface-soft)}
+.cp-scope .xa-option small{font-size:var(--fs-sm)}
+.cp-retry{min-height:44px;margin-top:8px}
+.cp-effect{display:grid;gap:10px;margin-top:12px;font-size:var(--fs-sm);line-height:1.5}
+.cp-effect p{margin:0;color:var(--ink)}
+
+.cp-dialog .cp-warning{margin-top:4px}
+.cp-dialog .agenda-modal-actions>*{min-height:44px}
+.cp-dialog .agenda-modal-header>button{flex:none;width:44px;height:44px}
+
+.cp-result{display:grid;gap:12px;justify-items:start;margin-bottom:20px;padding:16px;border:1px solid rgba(0,120,90,.2);background:rgba(0,120,90,.08);color:#075c47}
+.cp-result p,.cp-result-text p{margin:0}
+.cp-result:focus{outline:none}
+.cp-result .cp-rows,.cp-result-text .cp-rows{width:100%}
+.cp-result .small-secondary{min-height:44px}
+.cp-result-text{display:grid;gap:10px;flex:1 1 100%}
+
+@media(min-width:900px){.cp-panel .cp-rows{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1000px){.cp-repeat-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){
+  .cp-repeat-fields{grid-template-columns:minmax(0,1fr)}
+  .agenda-form .cp-repeat,.cp-panel{padding:14px 12px}
+  .cp-warning .small-secondary{width:100%;min-height:44px}
+}
+
+/* Portal: «Ver las N citas» */
+.cp-show-all{width:100%;min-height:44px;margin-top:12px}
+#proximas-citas{scroll-margin-top:16px}
+.portal-item[tabindex="-1"]:focus{outline:var(--focus-width) solid var(--focus-color);outline-offset:var(--focus-offset)}
+.portal-item a[href="#proximas-citas"]{display:inline-flex;align-items:center;min-height:44px}
