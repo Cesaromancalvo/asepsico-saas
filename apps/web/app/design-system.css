@@ -179,7 +179,8 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .metric-card{gap:12px;padding:16px 20px;transition:background .15s ease}
 .metric-card+.metric-card{border-left:1px solid var(--border)}
 .metric-card:hover{background:var(--tint)}
-.metric-card:focus-visible{outline-offset:-3px}
+/* Anillo hacia dentro (la franja recorta lo que sobresale). El selector largo gana a la regla general de foco. */
+.dashboard-metrics>a.metric-card:focus-visible{border-radius:inherit;outline-offset:-3px}
 .metric-card>span{width:auto;height:auto;flex:none;background:none;color:var(--color-text-tertiary)}
 .metric-card strong{color:var(--ink);font-size:var(--fs-2xl);font-weight:600;line-height:1.2}
 .metric-card small{margin-top:0;color:var(--text-soft);font-size:var(--fs-sm)}
@@ -719,8 +720,8 @@ label.patient input[type=checkbox]{width:20px;height:20px;accent-color:var(--vio
   /* Si la ventana es baja y aparece la barra de desplazamiento vertical, no debe salir también la horizontal. */
   .sidebar{overflow-x:hidden;scrollbar-width:thin}
 }
-/* Nombre del espacio en una sola línea con puntos suspensivos; completo en el title y en el aria-label del enlace. */
-.sidebar-brand span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Nombre del espacio en dos líneas como máximo, con puntos suspensivos; completo en el title y en el aria-label del enlace. */
+.sidebar-brand span{display:-webkit-box;overflow:hidden;line-height:1.35;white-space:normal;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2}
 /* «¿Se hizo esta sesión?» (citas que ya han empezado y siguen programadas). */
 .session-outcome{display:grid;gap:8px;margin-top:12px;padding:10px 12px;border:1px solid #F2DFB0;border-radius:var(--radius-sm);background:var(--warning-soft)}
 .session-outcome .session-outcome-question{margin:0;color:var(--warning);font-size:var(--fs-xs);font-weight:600}
