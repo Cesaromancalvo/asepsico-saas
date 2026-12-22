@@ -456,7 +456,7 @@ export default function PatientsPage() {
       <Sidebar />
       <main className="patient-record-page">
         <header className="patient-record-header">
-          <div><span className="eyebrow">PACIENTES</span><h1>Pacientes y procesos</h1><p>Selecciona un paciente, abre su ficha o gestiona su proceso terapéutico sin salir de la navegación principal.</p></div>
+          <div><span className="eyebrow">Pacientes</span><h1>Pacientes y procesos</h1><p>Selecciona un paciente, abre su ficha o gestiona su proceso terapéutico sin salir de la navegación principal.</p></div>
           <Link href="/follow-up" className="button">Ir a seguimiento</Link>
         </header>
 

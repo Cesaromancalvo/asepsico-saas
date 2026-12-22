@@ -9,6 +9,7 @@ import TermsChecklist, { missingTermsMessage } from '@/components/TermsChecklist
 import { api, ApiError } from '@/lib/api';
 import { invalidateViewer, ROLE_LABEL, StaffRole } from '@/lib/clinical';
 import { fetchLegalTerms, invalidateTermsStatus, LegalDocument, registrationErrorMessage, toAcceptedTerm, useInviteToken } from '@/lib/legal';
+import BrandMark from '@/components/BrandMark';
 
 type PrivacyNotice = { documentType: string; version: string; title: string; textHash: string; draft: boolean; text: string };
 type JoinResponse = { role: StaffRole; privacyNotice: PrivacyNotice | null };
@@ -123,7 +124,7 @@ export default function JoinPage() {
     return (
       <main className="shell">
         <div className="card auth-card">
-          <div className="brand"><span className="brand-mark" aria-hidden="true">A</span>AsePsico</div>
+          <div className="brand"><BrandMark />AsePsico</div>
           <h1 tabIndex={-1} ref={doneRef}>Ya formas parte del equipo</h1>
           <p className="muted">
             Te has unido como {ROLE_LABEL[joined.role] ?? joined.role}.
@@ -160,7 +161,7 @@ export default function JoinPage() {
   return (
     <main className="shell">
       <div className="card auth-card">
-        <div className="brand"><span className="brand-mark" aria-hidden="true">A</span>AsePsico</div>
+        <div className="brand"><BrandMark />AsePsico</div>
         <h1>Únete a tu consulta</h1>
         <p className="muted">
           Te han invitado a formar parte del equipo de una consulta en AsePsico. Usa el mismo correo al que te llegó la

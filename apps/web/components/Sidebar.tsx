@@ -11,6 +11,7 @@ import { invalidateTermsStatus, useTermsStatus } from '../lib/legal';
 import { invalidatePlatformAdmin, PANEL_PATH, usePlatformAdmin } from '../lib/platform-waitlist';
 import Icon, { IconName } from './Icon';
 import { BellButton, NotificationPanel, useNotificationBell } from './NotificationBell';
+import BrandMark from './BrandMark';
 /** Tramo en que la barra lateral se pliega a iconos (design-system.css, 701–900 px). */
 export const SIDEBAR_COLLAPSED_QUERY = '(min-width: 701px) and (max-width: 900px)';
 /**
@@ -159,10 +160,10 @@ export default function Sidebar() {
     <aside className="sidebar">
       <div className="sidebar-top">
         <Link href="/" className="sidebar-brand" aria-label={`AsePsico · ${workspaceName}. Ir a Mi jornada`} title={tip(`AsePsico · ${workspaceName}`)}>
-          <div className="brand-mark" aria-hidden="true">A</div>
+          <BrandMark />
           <div>
             <strong>AsePsico</strong>
-            <span>{workspaceName}</span>
+            <span title={workspaceName}>{workspaceName}</span>
           </div>
         </Link>
         {viewer?.role && <BellButton bell={bell} placement="sidebar" controlsId={bellPanelId} />}
@@ -231,7 +232,7 @@ export default function Sidebar() {
     {/* Móvil: la barra lateral es la barra inferior; marca y campana van en esta barra superior. */}
     <div className="mobile-topbar">
       <Link href="/" className="mobile-topbar-brand">
-        <span className="brand-mark" aria-hidden="true">A</span>
+        <BrandMark />
         <span>{viewer?.workspaceName || 'AsePsico'}</span>
       </Link>
       {viewer?.role && <BellButton bell={bell} placement="topbar" controlsId={bellPanelId} />}

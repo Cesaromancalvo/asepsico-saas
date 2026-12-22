@@ -111,7 +111,7 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
     <section className="dashboard-card agenda-form-card reschedule-card" aria-labelledby={`${id}-title`}>
       <div className="card-heading">
         <div>
-          <p className="eyebrow">MOVER CITA</p>
+          <p className="eyebrow">Mover cita</p>
           <h2 id={`${id}-title`}>Cambiar fecha u hora{patientName ? ` · ${patientName}` : ''}</h2>
         </div>
         <button type="button" className="small-secondary" onClick={onCancel}>Cerrar</button>

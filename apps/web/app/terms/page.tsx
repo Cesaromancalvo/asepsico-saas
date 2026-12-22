@@ -8,6 +8,7 @@ import { api, ApiError, logout } from '@/lib/api';
 import { invalidateViewer } from '@/lib/clinical';
 import { currentPath, loginHref, nextFromLocation } from '@/lib/login-redirect';
 import { fetchLegalTerms, fetchTermsStatus, invalidateTermsStatus, isLegalTermsDraftError, LEGAL_TERMS_DRAFT_MESSAGE, LegalDocument, TermsStatus, toAcceptedTerm } from '@/lib/legal';
+import BrandMark from '@/components/BrandMark';
 
 type State = 'loading' | 'ready' | 'error';
 
@@ -108,7 +109,7 @@ export default function TermsPage() {
   return (
     <main className="shell">
       <div className="card auth-card">
-        <div className="brand"><span className="brand-mark" aria-hidden="true">A</span>AsePsico</div>
+        <div className="brand"><BrandMark />AsePsico</div>
         <h1>Nuevas condiciones</h1>
 
         {state === 'loading' && <p className="muted" role="status">Comprobando las condiciones…</p>}

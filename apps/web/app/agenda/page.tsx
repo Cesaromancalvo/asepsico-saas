@@ -964,7 +964,7 @@ export default function AgendaPage() {
             <div className="card-heading">
               <div>
                 <p className="eyebrow">
-                  NUEVA SESIÓN
+                  Nueva sesión
                 </p>
 
                 <h2>Programar una cita</h2>
@@ -1057,7 +1057,7 @@ export default function AgendaPage() {
                   className="agenda-form-notes"
                   style={{
                     padding: '12px',
-                    borderRadius: '10px',
+                    borderRadius: 'var(--radius-sm)',
                     background:
                       'rgba(230, 158, 0, 0.1)',
                     color: '#755100',
@@ -1074,7 +1074,7 @@ export default function AgendaPage() {
                   className="agenda-form-notes"
                   style={{
                     padding: '12px',
-                    borderRadius: '10px',
+                    borderRadius: 'var(--radius-sm)',
                     background:
                       'rgba(0, 120, 90, 0.08)',
                     color: '#075c47',
@@ -1261,7 +1261,8 @@ export default function AgendaPage() {
                   </span>
                   <span className="day-num">{day.getDate()}</span>
                   {isToday && <span className="today-pill">Hoy</span>}
-                  <small>{dayStatus}</small>
+                  {/* Día vacío: en la vista de semana el texto queda solo para lectores de pantalla (no se repite siete veces). */}
+                  <small className={!loading && !loadFailed && daySessions.length === 0 ? 'day-empty' : undefined}>{dayStatus}</small>
                 </header>
 
                 <div className="day-body">

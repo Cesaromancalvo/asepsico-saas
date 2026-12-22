@@ -67,7 +67,7 @@ export default function FollowUpPage() {
       <main className="patient-record-page">
         <header className="patient-record-header">
           <div>
-            <span className="eyebrow">NÚCLEO CLÍNICO</span>
+            <span className="eyebrow">Núcleo clínico</span>
             <h1>Seguimiento terapéutico</h1>
             <p>Accede desde un único lugar al plan, las tareas, las escalas y la evolución de cada paciente.</p>
           </div>
