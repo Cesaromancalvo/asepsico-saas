@@ -39,6 +39,18 @@ export const OUTCOME_OPTIONS: readonly OutcomeOption[] = [
 ];
 
 /**
+ * Al cancelar una cita futura: el paciente solo se entera si entra en su portal, así que quien
+ * cancela tiene que avisarle. Con una cita que ya ha empezado la API no crea aviso, y no se dice.
+ */
+export const CANCEL_PATIENT_NOTICE = 'El paciente lo verá en su portal, si lo usa. No le enviamos ningún correo: avísale tú.';
+
+/** Pregunta de confirmación al cancelar desde la agenda. */
+export function cancelSessionQuestion(patientName: string, time: string, startsAt: string, now: Date = new Date()): string {
+  const question = `¿Cancelar la sesión de ${patientName} a las ${time}?`;
+  return new Date(startsAt).getTime() > now.getTime() ? `${question}\n\n${CANCEL_PATIENT_NOTICE}` : question;
+}
+
+/**
  * Aviso tras cerrar (role="status"). Si la sesión es de quien la cierra y se hizo, recuerda que la
  * nota se añade después (solo el profesional de la sesión puede escribirla; a recepción no se le dice).
  */

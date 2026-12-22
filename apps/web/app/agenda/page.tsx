@@ -17,7 +17,7 @@ import RescheduleSessionForm from '@/components/RescheduleSessionForm';
 import { canRescheduleSession, PENDING_REQUESTS_NOTICE, rescheduleNoticeDate } from '@/lib/reschedule';
 import { AGENDA_FOCUS_EVENT, takeAgendaFocus } from '@/lib/agenda-focus';
 import SessionMenu, { SessionMenuItem } from '@/components/SessionMenu';
-import { canCloseSession, isOwnSession, outcomeNotice } from '@/lib/session-outcome';
+import { cancelSessionQuestion, canCloseSession, isOwnSession, outcomeNotice } from '@/lib/session-outcome';
 
 type TherapyModality =
   | 'IN_PERSON'
@@ -697,7 +697,7 @@ export default function AgendaPage() {
           // Única acción con consecuencias para el paciente: pide confirmación (A7), mismo patrón
           // que Biblioteca y Mensajes. Si se rechaza, no cambia nada.
           onSelect: () => {
-            const question = `¿Cancelar la sesión de ${getPatientName(session)} a las ${formatTime(session.startsAt)}?`;
+            const question = cancelSessionQuestion(getPatientName(session), formatTime(session.startsAt), session.startsAt);
             if (window.confirm(question)) void closeSession(session.id, 'CANCELLED');
           },
         },
