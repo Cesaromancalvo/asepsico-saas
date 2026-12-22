@@ -245,6 +245,7 @@ describe('«Borrar los datos de ejemplo»', () => {
     const html = renderToStaticMarkup(<ClearSampleDataDialog open samplePatients={5} busy={false} error="" onConfirm={() => undefined} onClose={() => undefined} />);
     expect(html).toContain('¿Borrar los datos de ejemplo?');
     expect(html).toContain('los 5 pacientes de ejemplo');
+    expect(html).toContain('Si no has cambiado el horario de ejemplo de «Mi disponibilidad», también se retira y se apaga la petición de citas desde el portal.');
     expect(html).toContain('No se puede deshacer.');
     expect(html).toContain('Los pacientes que hayas creado tú no se tocan.');
     expect(html).toContain('Sí, borrar los datos de ejemplo');

@@ -86,6 +86,14 @@ describe('Portal del paciente: aviso de avisos sin leer (p. ej. «Tu cita ha cam
     expect(block).not.toMatch(/aviso(s)? más/);
   });
 
+  it('una cita cancelada se pinta con el mismo bloque: solo depende del título y el texto que envía la API', async () => {
+    const body = 'Tu cita del jueves 14 de enero, 10:00 se ha cancelado. Si quieres otra, contacta con tu consulta.';
+    const block = noticeBlock(await render([moved({ id: 'n-cancelled', title: 'Cita cancelada', body })]))!;
+    expect(block).toContain('<strong>Cita cancelada</strong>');
+    expect(block).toContain(`<small>${body}</small>`);
+    expect(block).toContain('aria-label="Tienes 1 aviso nuevo: Cita cancelada. Ver notificaciones"');
+  });
+
   it('muestra el primero sin leer, salta los leídos y cuenta los demás («y 1 aviso más»)', async () => {
     const block = noticeBlock(await render([message({ id: 'n-read', status: 'READ', title: 'Aviso ya leído' }), moved(), message()]))!;
     expect(block).toContain('<strong>Tu cita ha cambiado</strong>');

@@ -9,11 +9,14 @@
  * - Todo lo escrito lleva el workspaceId del espacio y los pacientes van marcados con isDemo=true.
  * - La contraseña del paciente de prueba es aleatoria y se DESCARTA aquí: no va a ningún log, correo
  *   ni auditoría. El titular obtiene una nueva con POST /sample-data/portal-access.
+ * - Petición de citas desde el portal activada para la titular con un horario de ejemplo (solo espacio de
+ *   prueba, falla en cerrado: ver sample-booking.ts). Queda en la misma auditoría.
  * - Auditoría SAMPLE_DATA_LOADED con recuentos e ids técnicos (sin nombres, correos ni contenido).
  */
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { SAMPLE_PATIENTS } from './demo-dataset';
 import { emptyCounts, writeDemoPatient } from './demo-writer';
+import { enableSampleBooking } from './sample-booking';
 import { DemoRefusal } from './sample-data-purge';
 
 export const SAMPLE_DATA_LOADED = 'SAMPLE_DATA_LOADED';
@@ -57,10 +60,12 @@ export async function loadSampleData(prisma: PrismaClient, input: LoadSampleData
       await writeDemoPatient(tx, ctx, spec, index, counts);
     }
 
+    const portalBooking = await enableSampleBooking(tx, { workspaceId, therapistId: ownerUserId, registrationInviteId: input.registrationInviteId });
+
     await tx.auditLog.create({
       data: {
         workspaceId, actorId: null, action: SAMPLE_DATA_LOADED, entityType: 'Workspace', entityId: workspaceId,
-        metadata: { source: 'registration', dataset: 'E1', registrationInviteId: input.registrationInviteId, ownerMadeClinician, ...counts } as unknown as Prisma.InputJsonValue,
+        metadata: { source: 'registration', dataset: 'E1', registrationInviteId: input.registrationInviteId, ownerMadeClinician, portalBooking, ...counts } as unknown as Prisma.InputJsonValue,
       },
     });
     return { loaded: true as const, counts, ownerMadeClinician };

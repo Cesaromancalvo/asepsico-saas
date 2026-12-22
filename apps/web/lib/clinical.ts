@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AuthErrorCode, AuthMeContract, ProcessOpeningReasonCode, StaffRole } from '@asepsico/contracts';
 import { api, ApiError, apiErrorCode } from './api';
+import { CANCEL_PATIENT_NOTICE } from './session-outcome';
 
 /** Código del 403 de la API cuando falta activar la verificación en dos pasos. */
 export const MFA_SETUP_REQUIRED = 'MFA_SETUP_REQUIRED' satisfies AuthErrorCode;
@@ -247,8 +248,10 @@ export async function changeProcessStatus(processId: string, status: ProcessStat
     const sessions = Array.isArray(err.body.sessions) ? (err.body.sessions as Array<{ startsAt: string }>) : [];
     const dates = sessions.slice(0, 5).map((session) => new Date(session.startsAt).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }));
     const more = sessions.length > dates.length ? ` y ${sessions.length - dates.length} más` : '';
+    const one = sessions.length === 1;
+    const count = one ? '1 cita futura programada' : `${sessions.length} citas futuras programadas`;
     const ok = typeof window !== 'undefined' && window.confirm(
-      `Este proceso tiene ${sessions.length} cita(s) futura(s) programada(s): ${dates.join(', ')}${more}. ¿Cancelarlas y continuar?`,
+      `Este proceso tiene ${count}: ${dates.join(', ')}${more}. ¿${one ? 'Cancelarla' : 'Cancelarlas'} y continuar?\n\n${CANCEL_PATIENT_NOTICE}`,
     );
     if (!ok) throw new Error('No se ha cambiado el estado: el proceso tiene citas futuras programadas');
     await api(path, { method: 'PATCH', body: JSON.stringify({ status, cancelFutureSessions: true, ...reason }) });
