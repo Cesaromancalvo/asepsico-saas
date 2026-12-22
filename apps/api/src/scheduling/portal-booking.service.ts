@@ -7,7 +7,7 @@ import { computeSlots, findGridSlot, Interval } from './slot-calculator';
 import { findScheduleConflict, lockPatientBooking, lockTherapistSchedule } from './schedule-lock.util';
 import { expireDueRequests, notifyProfessionalOfRequest } from './appointment-request-lifecycle.util';
 import { agendaManagers, notifyStaffOfAppointmentChange, slot as noticeSlot } from '../notifications/appointment-change-notice.util';
-import { BookingSettings, bookingConflict, isUniqueViolation, loadBookingConfig, slotNotAvailable, tooManyRequests } from './booking-config.util';
+import { BookingSettings, bookingConflict, isUniqueViolation, loadBookingConfig, PORTAL_UPCOMING_SESSIONS_LIMIT, slotNotAvailable, tooManyRequests } from './booking-config.util';
 
 /** Sesión del portal ya validada por PortalGuard. Los ids salen del token, nunca del cliente. */
 export type PortalUser = { portalAccountId: string; patientId: string; workspaceId: string; accessorType: 'PATIENT' | 'GUARDIAN' };
@@ -47,7 +47,7 @@ export class PortalBookingService {
     const sessions = await this.prisma.session.findMany({
       where: { workspaceId: portal.workspaceId, patientId: portal.patientId, status: 'SCHEDULED', startsAt: { gte: now } },
       orderBy: { startsAt: 'asc' },
-      take: 10,
+      take: PORTAL_UPCOMING_SESSIONS_LIMIT,
       select: { id: true, startsAt: true, endsAt: true, therapistId: true, therapist: { select: { firstName: true, lastName: true } } },
     });
     const pending = await this.prisma.appointmentRequest.findMany({

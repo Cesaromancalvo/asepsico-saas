@@ -15,6 +15,12 @@ export type BookingSettings = {
 
 export type BookingConfig = { settings: BookingSettings; windows: WeeklyWindow[]; timeZone: string };
 
+/**
+ * Citas futuras que ve el paciente en el portal («Próximas citas» y las que puede cambiar). Cabe entera
+ * más de una serie de 26: los avisos remiten a esa lista.
+ */
+export const PORTAL_UPCOMING_SESSIONS_LIMIT = 60;
+
 /** Ajustes, franjas y zona horaria de un profesional, siempre acotados al espacio. */
 export async function loadBookingConfig(prisma: PrismaService, workspaceId: string, therapistId: string, settings: BookingSettings): Promise<BookingConfig> {
   const [windows, workspace] = await Promise.all([
