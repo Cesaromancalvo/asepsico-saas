@@ -194,6 +194,21 @@ describeDb('Citas periódicas (PostgreSQL real)', () => {
     expect(await audits(seriesId, 'SESSION_SERIES_CANCELLED')).toEqual([expect.objectContaining({ metadata: expect.objectContaining({ cancelled: 4, sessionIds: [id(2), id(5), id(6), id(7)] }) })]);
   });
 
+  it('cancelar la serie con peticiones de cancelación pendientes en dos de sus citas: quedan aprobadas y hay un solo aviso', async () => {
+    const s = await scenario();
+    const { created } = await series().create(ws, reception, s.dto());
+    const account = await prisma.patientPortalAccount.create({ data: { workspaceId: ws, patientId: s.patientId, accessorType: 'PATIENT', email: `c${n}-${run}@example.test`, passwordHash: 'hash-ficticio' } });
+    await prisma.therapistAvailability.create({ data: { workspaceId: ws, therapistId: s.therapist.sub, portalBookingEnabled: true } });
+    const portal = { portalAccountId: account.id, patientId: s.patientId, workspaceId: ws, accessorType: 'PATIENT' } as any;
+    // La de la primera cita, anterior a la elegida, no se toca.
+    for (const i of [0, 2, 4]) await new PortalBookingService(prisma as any).cancelRequest(portal, { sessionId: created[i].id });
+
+    expect((await series().cancel(ws, reception, created[1].id)).cancelled).toHaveLength(5);
+    const requests = await prisma.appointmentRequest.findMany({ where: { workspaceId: ws, patientId: s.patientId }, select: { sessionId: true, status: true } });
+    expect(new Map(requests.map((r) => [r.sessionId, r.status]))).toEqual(new Map([[created[0].id, 'PENDING'], [created[2].id, 'APPROVED'], [created[4].id, 'APPROVED']]));
+    expect((await notices(s.patientId)).map((x) => x.title)).toEqual(['Citas canceladas']);
+  });
+
   it('mover esta y las siguientes: hora local estable, anteriores intactas, un aviso y las peticiones del portal cerradas', async () => {
     const s = await scenario();
     const { seriesId, created } = await series().create(ws, reception, s.dto());
