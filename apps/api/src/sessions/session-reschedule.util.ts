@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DEFAULT_TIME_ZONE, isValidTimeZone } from '../scheduling/time-zone.util';
+import { patientDateLabel } from '../notifications/email/patient-email-layout';
 
 /**
  * «Mover cita» (PATCH /sessions/:id/reschedule): errores con `code` estable para la web y
@@ -27,6 +28,17 @@ export function rescheduleError(status: 400 | 403 | 404 | 409, code: SessionResc
   return new BadRequestException({ statusCode: 400, error: 'Bad Request', code, message });
 }
 
+/** Fechas válidas, fin posterior al inicio y duración razonable. */
+export function assertSessionRange(range: { startsAt: Date; endsAt: Date }) {
+  const { startsAt, endsAt } = range;
+  if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || endsAt <= startsAt) {
+    throw rescheduleError(400, 'INVALID_RANGE', 'La hora de fin debe ser posterior a la de inicio');
+  }
+  if (endsAt.getTime() - startsAt.getTime() > MAX_SESSION_MINUTES * 60_000) {
+    throw rescheduleError(400, 'INVALID_RANGE', 'Una cita no puede durar más de 12 horas');
+  }
+}
+
 /** Franja nueva: fechas válidas, fin posterior al inicio, duración razonable y en el futuro. */
 export function assertRescheduleTarget(
   target: { startsAt: Date; endsAt: Date },
@@ -34,12 +46,7 @@ export function assertRescheduleTarget(
   now: Date,
 ) {
   const { startsAt, endsAt } = target;
-  if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || endsAt <= startsAt) {
-    throw rescheduleError(400, 'INVALID_RANGE', 'La hora de fin debe ser posterior a la de inicio');
-  }
-  if (endsAt.getTime() - startsAt.getTime() > MAX_SESSION_MINUTES * 60_000) {
-    throw rescheduleError(400, 'INVALID_RANGE', 'Una cita no puede durar más de 12 horas');
-  }
+  assertSessionRange(target);
   if (startsAt <= now) {
     throw rescheduleError(400, 'START_IN_PAST', 'No se puede mover una cita a una hora que ya ha pasado');
   }
@@ -80,6 +87,33 @@ export async function notifyPatientOfReschedule(
       scheduledAt: params.now,
       sentAt: params.now,
       dedupeKey: `session-rescheduled:${params.sessionId}:${params.startsAt.toISOString()}:${params.endsAt.toISOString()}:${params.now.getTime()}`,
+    },
+  });
+}
+
+/** Una petición del portal sobre alguna de las citas movidas ha quedado rechazada: no lleva aviso propio. */
+export const SERIES_REQUEST_REJECTED_TEXT = 'La petición que tenías pendiente sobre estas citas ya no es válida: si la necesitas, contacta con tu consulta.';
+
+/**
+ * «Esta y las siguientes» movidas: UN solo aviso en el portal, con las mismas reglas que
+ * notifyPatientOfReschedule (sin profesional, proceso ni nada clínico; nunca correo ni SMS).
+ */
+export async function notifyPatientOfSeriesReschedule(
+  tx: Prisma.TransactionClient,
+  params: { workspaceId: string; patientId: string; seriesId: string; startsAt: Date[]; requestRejected: boolean; timeZone: string; now: Date },
+) {
+  const { workspaceId, patientId, seriesId, startsAt, requestRejected, timeZone, now } = params;
+  if (!startsAt.length) return;
+  const first = patientDateLabel(startsAt.reduce((a, b) => (b < a ? b : a)), timeZone);
+  const [title, body] = startsAt.length === 1
+    ? ['Tu cita ha cambiado', `Tu cita ha cambiado: nueva fecha ${first}.`]
+    : ['Tus citas han cambiado', `Se han movido ${startsAt.length} de tus próximas citas. La primera pasa al ${first}. Consulta las demás en «Próximas citas».`];
+  await tx.notification.create({
+    data: {
+      workspaceId, audience: 'PATIENT', patientId, type: 'SYSTEM', title,
+      body: requestRejected ? `${body} ${SERIES_REQUEST_REJECTED_TEXT}` : body,
+      actionUrl: '/portal', status: 'SENT', scheduledAt: now, sentAt: now,
+      dedupeKey: `series-rescheduled:${seriesId}:${startsAt[0].toISOString()}:${now.getTime()}`,
     },
   });
 }

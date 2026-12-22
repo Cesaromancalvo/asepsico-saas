@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -28,6 +29,8 @@ import { PatientAgendaQueryDto } from './dto/patient-agenda-query.dto';
 import { PatientAgendaService } from './patient-agenda.service';
 import { RescheduleSessionDto, RescheduleSessionTimesDto } from './dto/reschedule-session.dto';
 import { UpdateSessionNotesDto } from './dto/update-session-notes.dto';
+import { SessionSeriesService } from './session-series.service';
+import { CreateSessionSeriesDto, RescheduleSessionSeriesDto } from './dto/session-series.dto';
 import { SessionsService } from './sessions.service';
 import { SessionPreparationService } from './session-preparation.service';
 
@@ -40,6 +43,7 @@ export class SessionsController {
     private readonly sessions: SessionsService,
     private readonly agenda: PatientAgendaService,
     private readonly preparation: SessionPreparationService,
+    private readonly series: SessionSeriesService,
   ) {}
 
   @Get()
@@ -115,6 +119,36 @@ export class SessionsController {
       user,
       dto,
     );
+  }
+
+  /**
+   * Citas periódicas: vista previa (no escribe), alta y «esta y las siguientes». Mismos roles que una
+   * cita suelta. Contrato y códigos de error en packages/contracts/src/session-series.ts.
+   */
+  @Post('series/preview')
+  @HttpCode(200)
+  previewSeries(@CurrentUser() user: AuthUser, @Body() dto: CreateSessionSeriesDto) {
+    return this.series.preview(user.workspaceId, user, dto);
+  }
+
+  @Post('series')
+  createSeries(@CurrentUser() user: AuthUser, @Body() dto: CreateSessionSeriesDto) {
+    return this.series.create(user.workspaceId, user, dto);
+  }
+
+  @Get(':id/series')
+  seriesScope(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.series.scope(user.workspaceId, user, id);
+  }
+
+  @Patch(':id/series/reschedule')
+  moveSeries(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: RescheduleSessionSeriesDto) {
+    return this.series.reschedule(user.workspaceId, user, id, dto);
+  }
+
+  @Patch(':id/series/cancel')
+  cancelSeries(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.series.cancel(user.workspaceId, user, id);
   }
 
   /**

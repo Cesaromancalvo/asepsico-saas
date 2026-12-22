@@ -34,6 +34,8 @@ export interface FullAgendaSessionContract extends BusySessionContract {
   type: string;
   location: string | null;
   videoCallUrl: string | null;
+  /** Serie de citas periódicas a la que pertenece; null = cita suelta. */
+  seriesId?: string | null;
   createdAt: string;
   updatedAt: string;
   patient: { id: string; firstName: string; lastName: string } | null;
@@ -286,3 +288,4 @@ export * from './sample-data';
 export * from './activation-report';
 export * from './patient-reminders';
 export * from './session-preparation';
+export * from './session-series';

@@ -25,6 +25,14 @@ export function lockPatientBooking(tx: Prisma.TransactionClient, workspaceId: st
 
 export type ScheduleConflict = 'SESSION' | 'REQUEST' | 'BLOCK';
 
+/** Citas que ocupan agenda: todas menos las canceladas. */
+const occupyingSessions = (workspaceId: string, therapistId: string) =>
+  ({ workspaceId, therapistId, status: { not: 'CANCELLED' } }) satisfies Prisma.SessionWhereInput;
+
+/** Solicitudes del portal que retienen hueco: pendientes, sin caducar y con hora propia. */
+const holdingRequests = (workspaceId: string, therapistId: string, now: Date) =>
+  ({ workspaceId, therapistId, status: 'PENDING', type: { in: ['NEW', 'RESCHEDULE'] }, expiresAt: { gt: now } }) satisfies Prisma.AppointmentRequestWhereInput;
+
 /**
  * Primer motivo por el que [startsAt, endsAt) no está libre en la agenda del profesional, o null.
  * Llamar SIEMPRE con el lock del profesional tomado en la misma transacción.
@@ -50,9 +58,7 @@ export async function findScheduleConflict(
 
   const session = await tx.session.findFirst({
     where: {
-      workspaceId,
-      therapistId,
-      status: { not: 'CANCELLED' },
+      ...occupyingSessions(workspaceId, therapistId),
       ...(params.excludeSessionId ? { id: { not: params.excludeSessionId } } : {}),
       ...overlap,
     },
@@ -62,11 +68,7 @@ export async function findScheduleConflict(
 
   const request = params.includeRequests === false ? null : await tx.appointmentRequest.findFirst({
     where: {
-      workspaceId,
-      therapistId,
-      status: 'PENDING',
-      type: { in: ['NEW', 'RESCHEDULE'] },
-      expiresAt: { gt: params.now ?? new Date() },
+      ...holdingRequests(workspaceId, therapistId, params.now ?? new Date()),
       ...(params.excludeRequestId ? { id: { not: params.excludeRequestId } } : {}),
       ...overlap,
     },
@@ -79,4 +81,33 @@ export async function findScheduleConflict(
     if (block) return 'BLOCK';
   }
   return null;
+}
+
+/** Tramo ocupado. `sessionId`: la cita que ocupa, o la cita sobre la que se pidió el cambio. */
+export type BusySlot = { startsAt: Date; endsAt: Date; reason: 'SESSION' | 'REQUEST'; sessionId: string | null };
+
+/**
+ * Tramos ocupados de la agenda del profesional en [from, to), con las mismas reglas que
+ * findScheduleConflict sin bloqueos de disponibilidad. Para comprobar muchas fechas de una vez (citas
+ * periódicas). Para escribir, llamar con el lock del profesional tomado; sin él solo sirve de vista previa.
+ * Solo horas e ids: nada del paciente ni del proceso.
+ */
+export async function loadBusySlots(
+  db: Pick<Prisma.TransactionClient, 'session' | 'appointmentRequest'>,
+  params: { workspaceId: string; therapistId: string; from: Date; to: Date; now: Date },
+): Promise<BusySlot[]> {
+  const { workspaceId, therapistId, from, to, now } = params;
+  const overlap = { startsAt: { lt: to }, endsAt: { gt: from } };
+  const sessions = await db.session.findMany({
+    where: { ...occupyingSessions(workspaceId, therapistId), ...overlap },
+    select: { id: true, startsAt: true, endsAt: true },
+  });
+  const requests = await db.appointmentRequest.findMany({
+    where: { ...holdingRequests(workspaceId, therapistId, now), ...overlap },
+    select: { sessionId: true, startsAt: true, endsAt: true },
+  });
+  return [
+    ...sessions.map((s) => ({ startsAt: s.startsAt, endsAt: s.endsAt, reason: 'SESSION' as const, sessionId: s.id })),
+    ...requests.flatMap((r) => (r.startsAt && r.endsAt ? [{ startsAt: r.startsAt, endsAt: r.endsAt, reason: 'REQUEST' as const, sessionId: r.sessionId }] : [])),
+  ];
 }
