@@ -14,11 +14,18 @@ import { patientDateLabel } from './email/patient-email-layout';
  */
 type Tx = Prisma.TransactionClient;
 
+/** `some`: le quedan otras citas programadas (p. ej. con otro profesional); no decirle que no tiene ninguna. */
 export const APPOINTMENTS_CANCELLED_TEXT = {
-  title: 'Citas canceladas',
-  all: 'Se han cancelado tus próximas citas. Contacta con tu consulta si tienes dudas.',
-  /** Al paciente le quedan otras citas programadas (p. ej. con otro profesional): no decirle que no tiene ninguna. */
-  some: 'Se han cancelado algunas de tus próximas citas. Las que siguen en pie están en «Próximas citas». Contacta con tu consulta si tienes dudas.',
+  one: {
+    title: 'Cita cancelada',
+    all: 'Se ha cancelado tu próxima cita. Contacta con tu consulta si tienes dudas.',
+    some: 'Se ha cancelado una de tus próximas citas. Las demás siguen en «Próximas citas». Contacta con tu consulta si tienes dudas.',
+  },
+  many: {
+    title: 'Citas canceladas',
+    all: 'Se han cancelado tus próximas citas. Contacta con tu consulta si tienes dudas.',
+    some: 'Se han cancelado algunas de tus próximas citas. Las demás siguen en «Próximas citas». Contacta con tu consulta si tienes dudas.',
+  },
 } as const;
 
 function portalNotice(params: { workspaceId: string; patientId: string; title: string; body: string; now: Date; dedupeKey: string }) {
@@ -41,17 +48,18 @@ export async function notifyPatientOfCancellation(tx: Tx, params: { workspaceId:
 }
 
 /**
- * Varias citas futuras canceladas de una vez (cierre de un proceso): UN solo aviso, sin fechas y sin
+ * Una o varias citas futuras canceladas al cerrar un proceso: UN solo aviso, sin fechas y sin
  * mencionar el cierre. Llamar después de cancelarlas: mira si al paciente le queda alguna.
  */
 export async function notifyPatientOfBulkCancellation(tx: Tx, params: { workspaceId: string; patientId: string; sessionIds: string[]; now: Date }) {
   const { workspaceId, patientId, sessionIds, now } = params;
   if (!sessionIds.length) return;
   const remaining = await tx.session.count({ where: { workspaceId, patientId, status: 'SCHEDULED', startsAt: { gte: now } } });
+  const text = sessionIds.length === 1 ? APPOINTMENTS_CANCELLED_TEXT.one : APPOINTMENTS_CANCELLED_TEXT.many;
   await tx.notification.create({
     data: portalNotice({
-      workspaceId, patientId, now, title: APPOINTMENTS_CANCELLED_TEXT.title,
-      body: remaining > 0 ? APPOINTMENTS_CANCELLED_TEXT.some : APPOINTMENTS_CANCELLED_TEXT.all,
+      workspaceId, patientId, now, title: text.title,
+      body: remaining > 0 ? text.some : text.all,
       dedupeKey: `sessions-cancelled:${sessionIds[0]}`,
     }),
   });

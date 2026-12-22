@@ -24,7 +24,7 @@ export const PATIENT_REQUEST_UPDATE_NOTICE = {
 } as const;
 
 type Tx = Prisma.TransactionClient;
-type PendingRow = { id: string; patientId: string; therapistId: string; type: string; startsAt: Date | null };
+type PendingRow = { id: string; patientId: string; therapistId: string; type: string; sessionId: string | null; startsAt: Date | null };
 
 /**
  * Solicitud NUEVA desde el portal (N1). Aviso en la campana al profesional (como siempre) y, además,
@@ -90,7 +90,7 @@ async function closeRows(
   return changed;
 }
 
-const PENDING_SELECT = { id: true, patientId: true, therapistId: true, type: true, startsAt: true } as const;
+const PENDING_SELECT = { id: true, patientId: true, therapistId: true, type: true, sessionId: true, startsAt: true } as const;
 
 /**
  * Caducidad: PENDING cuyo plazo ("inicio − antelación mínima") ya pasó → EXPIRED, el hueco se
@@ -121,20 +121,50 @@ export async function expireDueRequests(tx: Tx, workspaceId: string, scope: { th
 }
 
 /**
- * Criterio 21: el proceso deja de estar ACTIVO → sus solicitudes pendientes pasan a REJECTED con
- * el motivo "contacta con la consulta", en la misma transacción que el cambio de estado. Con
- * `notifyPatient: false` no se crea el aviso por solicitud: lo cubre el aviso único de citas canceladas.
+ * Cierra solicitudes PENDIENTES cuya cita acaba de cancelar la consulta. Una petición de cancelación
+ * queda APPROVED (la cita se ha cancelado, que es lo que pidió: «Rechazada» le haría pensar que sigue en
+ * pie); el resto, REJECTED con "contacta con la consulta". Auditoría por solicitud y SIN aviso propio: lo
+ * cubre el aviso de cita cancelada, que crea quien llama.
  */
-export async function rejectPendingRequestsOfProcess(
+async function closeRequestsOfCancelledSessions(tx: Tx, workspaceId: string, rows: PendingRow[], actorId: string, context: Record<string, string>) {
+  const cancels = await closeRows(tx, workspaceId, rows.filter((row) => row.type === 'CANCEL'), { status: 'APPROVED', resolvedById: actorId });
+  const others = await closeRows(tx, workspaceId, rows.filter((row) => row.type !== 'CANCEL'), { status: 'REJECTED', rejectionReason: 'CONTACT_PRACTICE', resolvedById: actorId });
+  const audit = (row: PendingRow, action: string, extra: Record<string, string>) => ({
+    workspaceId, actorId, action, entityType: 'AppointmentRequest', entityId: row.id,
+    metadata: { patientId: row.patientId, therapistId: row.therapistId, type: row.type, ...extra, ...context, sessionId: row.sessionId },
+  });
+  if (cancels.length + others.length) {
+    await tx.auditLog.createMany({
+      data: [
+        ...cancels.map((row) => audit(row, 'APPOINTMENT_REQUEST_APPROVED', {})),
+        ...others.map((row) => audit(row, 'APPOINTMENT_REQUEST_REJECTED', { reason: 'CONTACT_PRACTICE' })),
+      ],
+    });
+  }
+  return [...cancels, ...others].map((row) => row.id);
+}
+
+/**
+ * Criterio 21: el proceso deja de estar ACTIVO → no deja solicitudes pendientes, en la misma
+ * transacción que el cambio de estado. `cancelledSessionIds`: citas que ese cierre cancela.
+ *  - Sobre una cita que se cancela: closeRequestsOfCancelledSessions (sin aviso propio).
+ *  - Sobre una cita que sigue en pie: REJECTED con "contacta con la consulta" y su aviso.
+ *  - De cita nueva: REJECTED; con aviso solo si no se cancela ninguna cita (si no, lo cubre el aviso
+ *    único de citas canceladas, que ya remite a la consulta).
+ */
+export async function closePendingRequestsOfProcess(
   tx: Tx,
   workspaceId: string,
   clinicalProcessId: string,
   actorId: string,
   cause: string,
-  options: { notifyPatient?: boolean } = {},
+  cancelledSessionIds: string[] = [],
 ) {
   const pending = await tx.appointmentRequest.findMany({ where: { workspaceId, clinicalProcessId, status: 'PENDING' }, orderBy: { id: 'asc' }, select: PENDING_SELECT });
-  const changed = await closeRows(tx, workspaceId, pending, { status: 'REJECTED', rejectionReason: 'CONTACT_PRACTICE', resolvedById: actorId });
+  const onCancelled = (row: PendingRow) => row.sessionId !== null && cancelledSessionIds.includes(row.sessionId);
+  const closed = await closeRequestsOfCancelledSessions(tx, workspaceId, pending.filter(onCancelled), actorId, { cause, clinicalProcessId });
+
+  const changed = await closeRows(tx, workspaceId, pending.filter((row) => !onCancelled(row)), { status: 'REJECTED', rejectionReason: 'CONTACT_PRACTICE', resolvedById: actorId });
   if (changed.length) {
     await tx.auditLog.createMany({
       data: changed.map((row) => ({
@@ -142,9 +172,9 @@ export async function rejectPendingRequestsOfProcess(
         metadata: { patientId: row.patientId, therapistId: row.therapistId, type: row.type, reason: 'CONTACT_PRACTICE', cause, clinicalProcessId },
       })),
     });
-    if (options.notifyPatient !== false) await notifyPatientOfRequestUpdates(tx, workspaceId, changed, 'REJECTED');
+    await notifyPatientOfRequestUpdates(tx, workspaceId, changed.filter((row) => row.type !== 'NEW' || !cancelledSessionIds.length), 'REJECTED');
   }
-  return changed.map((row) => row.id);
+  return [...closed, ...changed.map((row) => row.id)];
 }
 
 /**
@@ -195,10 +225,8 @@ export async function rejectPendingRequestsOfSession(tx: Tx, workspaceId: string
 
 /**
  * La consulta cancela la cita desde la agenda: sus solicitudes del portal PENDIENTES se cierran en la
- * misma transacción. Una petición de cancelación queda APPROVED (la cita se ha cancelado, que es lo que
- * pidió: «Rechazada» le haría pensar que sigue en pie); un cambio de hora, REJECTED con "contacta con la
- * consulta". Auditoría por solicitud y SIN aviso propio: el paciente ya recibe el de cita cancelada.
- * Llamar con el lock de la agenda del profesional tomado.
+ * misma transacción (ver closeRequestsOfCancelledSessions). Llamar con el lock de la agenda del
+ * profesional tomado.
  */
 export async function closePendingRequestsOfCancelledSession(tx: Tx, workspaceId: string, sessionId: string, actorId: string) {
   const pending = await tx.appointmentRequest.findMany({
@@ -206,21 +234,7 @@ export async function closePendingRequestsOfCancelledSession(tx: Tx, workspaceId
     orderBy: { id: 'asc' },
     select: PENDING_SELECT,
   });
-  const cancels = await closeRows(tx, workspaceId, pending.filter((row) => row.type === 'CANCEL'), { status: 'APPROVED', resolvedById: actorId });
-  const others = await closeRows(tx, workspaceId, pending.filter((row) => row.type !== 'CANCEL'), { status: 'REJECTED', rejectionReason: 'CONTACT_PRACTICE', resolvedById: actorId });
-  const audit = (row: PendingRow, action: string, extra: Record<string, string>) => ({
-    workspaceId, actorId, action, entityType: 'AppointmentRequest', entityId: row.id,
-    metadata: { patientId: row.patientId, therapistId: row.therapistId, type: row.type, ...extra, cause: 'SESSION_CANCELLED_BY_STAFF', sessionId },
-  });
-  if (cancels.length + others.length) {
-    await tx.auditLog.createMany({
-      data: [
-        ...cancels.map((row) => audit(row, 'APPOINTMENT_REQUEST_APPROVED', {})),
-        ...others.map((row) => audit(row, 'APPOINTMENT_REQUEST_REJECTED', { reason: 'CONTACT_PRACTICE' })),
-      ],
-    });
-  }
-  return [...cancels, ...others].map((row) => row.id);
+  return closeRequestsOfCancelledSessions(tx, workspaceId, pending, actorId, { cause: 'SESSION_CANCELLED_BY_STAFF' });
 }
 
 /**

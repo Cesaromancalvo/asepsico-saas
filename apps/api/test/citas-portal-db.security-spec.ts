@@ -125,6 +125,30 @@ describeDb('Aviso de cita cancelada (PostgreSQL real)', () => {
     }
   });
 
+  it('cerrar el proceso con una cancelación pedida: Aprobada y un solo aviso', async () => {
+    const s = await scenario();
+    const request = await new PortalBookingService(prisma as any).cancelRequest(s.portal, { sessionId: s.sessionId });
+    await new ClinicalProcessesService(prisma as any).changeStatus(ids.ws, therapist(), s.processId, 'CLOSED', { cancelFutureSessions: true });
+    expect(await prisma.appointmentRequest.findUniqueOrThrow({ where: { id: request.id } })).toMatchObject({ status: 'APPROVED', rejectionReason: null, resolvedById: ids.therapist });
+    expect(await titles(s.patientId)).toEqual(['Cita cancelada']);
+    expect(await prisma.auditLog.count({ where: { workspaceId: ids.ws, entityId: request.id, action: 'APPOINTMENT_REQUEST_APPROVED' } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { workspaceId: ids.ws, entityId: request.id, action: 'APPOINTMENT_REQUEST_REJECTED' } })).toBe(0);
+  });
+
+  it('cerrar el proceso con una petición sobre una cita que sigue en pie: Rechazada, con su aviso', async () => {
+    const s = await scenario();
+    const request = await new PortalBookingService(prisma as any).cancelRequest(s.portal, { sessionId: s.sessionId });
+    // La cita ya ha empezado y sigue programada: el cierre no la cancela.
+    await prisma.session.update({ where: { id: s.sessionId }, data: { startsAt: new Date(Date.now() - 10 * 60_000), endsAt: new Date(Date.now() + 40 * 60_000) } });
+    const later = new Date(Date.now() + 200 * DAY);
+    const future = await prisma.session.create({ data: { workspaceId: ids.ws, patientId: s.patientId, therapistId: ids.therapist, clinicalProcessId: s.processId, startsAt: later, endsAt: new Date(later.getTime() + 50 * 60_000) } });
+    await new ClinicalProcessesService(prisma as any).changeStatus(ids.ws, therapist(), s.processId, 'CLOSED', { cancelFutureSessions: true });
+    const status = async (id: string) => (await prisma.session.findUniqueOrThrow({ where: { id } })).status;
+    expect([await status(s.sessionId), await status(future.id)]).toEqual(['SCHEDULED', 'CANCELLED']);
+    expect(await prisma.appointmentRequest.findUniqueOrThrow({ where: { id: request.id } })).toMatchObject({ status: 'REJECTED', rejectionReason: 'CONTACT_PRACTICE' });
+    expect((await titles(s.patientId)).sort()).toEqual(['Cita cancelada', 'Solicitud de cita respondida']);
+  });
+
   it('cancelar la cita y cerrar el proceso a la vez: un solo aviso por la cita', async () => {
     for (let i = 0; i < 10; i += 1) {
       const s = await scenario();

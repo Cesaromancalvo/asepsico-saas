@@ -171,7 +171,7 @@ describeDb('Doble reserva (PostgreSQL real)', () => {
       const account = `${run}-acc-ib-${round}`;
       const user: PortalUser = { workspaceId, patientId: patient.id, portalAccountId: account, accessorType: 'PATIENT' };
       // Solicitud PENDING del MISMO paciente y del MISMO proceso, ya caducada: tanto la nueva solicitud
-      // (expireDueRequests) como el cierre (rejectPendingRequestsOfProcess) quieren cerrar esa fila.
+      // (expireDueRequests) como el cierre (closePendingRequestsOfProcess) quieren cerrar esa fila.
       const old = new Date(Date.now() + (400 + round) * 86_400_000);
       await prisma.appointmentRequest.create({
         data: {

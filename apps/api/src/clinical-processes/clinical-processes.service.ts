@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { ClinicalProcessStatus, Prisma, SessionStatus } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
-import { rejectPendingRequestsOfProcess } from '../scheduling/appointment-request-lifecycle.util';
+import { closePendingRequestsOfProcess } from '../scheduling/appointment-request-lifecycle.util';
 import { notifyPatientOfBulkCancellation } from '../notifications/patient-cancellation-notice.util';
 import { lockPatientBooking, lockTherapistSchedule } from '../scheduling/schedule-lock.util';
 import { AuthUser } from '../common/decorators/current-user.decorator';
@@ -386,10 +386,10 @@ export class ClinicalProcessesService {
       const cancelledIds = future.map((session) => session.id);
 
       // Criterio 21 de la reserva desde el portal: un proceso que deja de estar ACTIVO no deja
-      // solicitudes de cita pendientes (pasan a REJECTED, "contacta con la consulta"). Si además se
-      // cancelan citas, el paciente recibe un solo aviso: el de citas canceladas, más abajo.
+      // solicitudes de cita pendientes. Las que tocan una cita que se cancela aquí no llevan aviso
+      // propio: el paciente recibe uno solo, el de citas canceladas, más abajo.
       if (status !== 'ACTIVE') {
-        await rejectPendingRequestsOfProcess(tx, workspaceId, id, actor.sub, `CLINICAL_PROCESS_${status}`, { notifyPatient: cancelledIds.length === 0 });
+        await closePendingRequestsOfProcess(tx, workspaceId, id, actor.sub, `CLINICAL_PROCESS_${status}`, cancelledIds);
       }
 
       if (cancelledIds.length) {

@@ -231,13 +231,49 @@ describe('Cierre de un proceso con citas futuras: un solo aviso', () => {
     expectNothingLeavesTheApp(p);
   });
 
-  it('si al paciente le queda otra cita (otro profesional), no se le dice que se han cancelado todas', async () => {
-    const p = seed({ session: [{ id: 'ses-b', startsAt: plus(START, 300), therapistId: 't-b', clinicalProcessId: 'proc-b' }] });
+  const otherProfessional = { id: 'ses-b', startsAt: plus(START, 300), therapistId: 't-b', clinicalProcessId: 'proc-b' };
+  it.each([
+    ['una cita, sin otras', [], 'Cita cancelada', 'Se ha cancelado tu próxima cita. Contacta con tu consulta si tienes dudas.'],
+    ['una cita, con otras', [otherProfessional], 'Cita cancelada', 'Se ha cancelado una de tus próximas citas. Las demás siguen en «Próximas citas». Contacta con tu consulta si tienes dudas.'],
+    ['varias citas, sin otras', [second], 'Citas canceladas', 'Se han cancelado tus próximas citas. Contacta con tu consulta si tienes dudas.'],
+    ['varias citas, con otras', [second, otherProfessional], 'Citas canceladas', 'Se han cancelado algunas de tus próximas citas. Las demás siguen en «Próximas citas». Contacta con tu consulta si tienes dudas.'],
+  ])('texto exacto: %s', async (_label, session, title, body) => {
+    const p = seed({ session });
     await processes(p).changeStatus(WS, therapist, 'proc-a', 'CLOSED' as any, { cancelFutureSessions: true });
-    expect(row(p, 'session', 'ses-b').status).toBe('SCHEDULED');
-    expect(patientNotices(p).map((n: any) => n.body)).toEqual([
-      'Se han cancelado algunas de tus próximas citas. Las que siguen en pie están en «Próximas citas». Contacta con tu consulta si tienes dudas.',
+    expect(patientNotices(p).map((n: any) => ({ title: n.title, body: n.body }))).toEqual([{ title, body }]);
+    if (session.includes(otherProfessional)) expect(row(p, 'session', 'ses-b').status).toBe('SCHEDULED');
+    expectNothingLeavesTheApp(p);
+  });
+
+  it('cancelación pendiente sobre una cita que se cancela: Aprobada, auditada y un solo aviso', async () => {
+    const p = seed({ session: [second], appointmentRequest: [request('req-1', 'CANCEL'), request('req-2', 'RESCHEDULE', { sessionId: 'ses-1b' })] });
+    await processes(p).changeStatus(WS, therapist, 'proc-a', 'CLOSED' as any, { cancelFutureSessions: true });
+    expect(row(p, 'appointmentRequest', 'req-1')).toMatchObject({ status: 'APPROVED', resolvedById: 't-a' });
+    expect(row(p, 'appointmentRequest', 'req-1').rejectionReason ?? null).toBeNull();
+    expect(row(p, 'appointmentRequest', 'req-2')).toMatchObject({ status: 'REJECTED', rejectionReason: 'CONTACT_PRACTICE', heldStartsAt: null });
+    expect(patientNotices(p).map((n: any) => n.title)).toEqual(['Citas canceladas']);
+    expect(audits(p, 'APPOINTMENT_REQUEST_APPROVED').map((a: any) => [a.entityId, a.workspaceId, a.metadata])).toEqual([
+      ['req-1', WS, { patientId: 'pat-1', therapistId: 't-a', type: 'CANCEL', cause: 'CLINICAL_PROCESS_CLOSED', clinicalProcessId: 'proc-a', sessionId: 'ses-1' }],
     ]);
+    expect(audits(p, 'APPOINTMENT_REQUEST_REJECTED').map((a: any) => a.entityId)).toEqual(['req-2']);
+  });
+
+  it.each(['CANCEL', 'RESCHEDULE'] as const)('petición %s sobre una cita que sigue en pie: Rechazada y conserva su aviso', async (type) => {
+    // ses-past ya empezó y sigue programada: el cierre no la cancela.
+    const p = seed({ appointmentRequest: [request('req-1', type, { sessionId: 'ses-past' })] });
+    await processes(p).changeStatus(WS, therapist, 'proc-a', 'CLOSED' as any, { cancelFutureSessions: true });
+    expect(row(p, 'session', 'ses-past').status).toBe('SCHEDULED');
+    expect(row(p, 'appointmentRequest', 'req-1')).toMatchObject({ status: 'REJECTED', rejectionReason: 'CONTACT_PRACTICE' });
+    expect(patientNotices(p).map((n: any) => n.title).sort()).toEqual(['Cita cancelada', 'Solicitud de cita respondida']);
+    expect(audits(p, 'APPOINTMENT_REQUEST_APPROVED')).toHaveLength(0);
+  });
+
+  it('pausar no cancela citas: la cancelación pendiente queda Rechazada, con su aviso', async () => {
+    const p = seed({ appointmentRequest: [request('req-1', 'CANCEL')] });
+    await processes(p).changeStatus(WS, therapist, 'proc-a', 'PAUSED' as any);
+    expect(row(p, 'session', 'ses-1').status).toBe('SCHEDULED');
+    expect(row(p, 'appointmentRequest', 'req-1').status).toBe('REJECTED');
+    expect(patientNotices(p).map((n: any) => n.title)).toEqual(['Solicitud de cita respondida']);
   });
 
   it('sin citas futuras: no hay aviso de citas canceladas y las peticiones conservan el suyo', async () => {
