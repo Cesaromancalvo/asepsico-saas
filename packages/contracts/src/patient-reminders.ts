@@ -29,7 +29,7 @@ export interface PatientReminderEmailPreview {
   /** Nombre visible del remitente tal como lo vería el paciente (neutro). */
   senderName: string;
   subject: string;
-  /** Primera línea: lo que se ve en la notificación del móvil. */
+  /** Lo que se ve en la notificación del móvil: el saludo y la primera línea («Hola, Lucía: Te recordamos…»). */
   previewLine: string;
   /** Cuerpo completo en texto plano (con datos inventados). La web lo pinta como texto, no como HTML. */
   text: string;

@@ -281,7 +281,7 @@ export class PatientRemindersService {
       effectiveSenderName,
       hoursBefore: PATIENT_REMINDER_HOURS_BEFORE,
       rule: 'OPT_IN_ONLY',
-      preview: { senderName: effectiveSenderName, subject: email.subject, previewLine: email.text.split('\n')[0], text: email.text },
+      preview: { senderName: effectiveSenderName, subject: email.subject, previewLine: previewLineOf(email.text), text: email.text },
       testEmail: {
         available: trial && Boolean(recipient) && this.mailer.canSendStaffPreview(workspaceId),
         dailyLimit: TEST_EMAIL_DAILY_LIMIT,
@@ -290,6 +290,11 @@ export class PatientRemindersService {
       },
     };
   }
+}
+
+/** Lo que se ve en la notificación del móvil: el saludo y la primera línea, en una sola línea. */
+export function previewLineOf(text: string): string {
+  return text.split('\n--\n')[0].split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 2).join(' ');
 }
 
 /** '' o null → null (remitente por defecto). Una línea, sin control, máx. 60. */

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -78,6 +79,7 @@ export class SessionsController {
    * packages/contracts/src/session-preparation.ts.
    */
   @Get(':id/preparation')
+  @Header('Cache-Control', 'no-store')
   prepare(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,

@@ -92,8 +92,8 @@ describe('M1 · plantilla del recordatorio (vista previa con datos inventados)',
   it('asunto y primera línea neutros; solo fecha y hora de la cita inventada', () => {
     const email = renderPatientReminderPreview(now, 'Europe/Madrid');
     expect(email.subject).toBe('Recordatorio de cita: martes 10 de noviembre, 10:00');
-    const first = email.text.split('\n')[0];
-    for (const text of [email.subject, first]) expect(text).not.toMatch(NON_NEUTRAL_WORDS);
+    const [greeting, first] = email.text.split('\n').filter(Boolean);
+    for (const text of [email.subject, greeting, first]) expect(text).not.toMatch(NON_NEUTRAL_WORDS);
     expect(first).toContain('(hora peninsular)');
     expect(email.text).toContain('Hola, Lucía:');
     for (const text of [email.text, email.html]) expect(text).not.toMatch(/terap|psicol|sesi[oó]n|https?:\/\/[^\s]*\?/i);
@@ -343,5 +343,25 @@ describe('M1 · vista previa por cita: rol según la BD (Argos 21/12)', () => {
   it('sin membresía activa en el espacio → 403', async () => {
     const { service } = setup();
     await expect(service.sessionPreview(actor('desconocido', 'OWNER'), 's-yes')).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('M1 · retoques (22/12): saludo primero y sin caché', () => {
+  it('el saludo va antes de «Te recordamos…» en texto, HTML y vista previa', async () => {
+    const email = renderPatientReminderPreview(new Date('2026-11-09T09:00:00Z'), 'Europe/Madrid');
+    const lines = email.text.split('\n--\n')[0].split('\n').filter(Boolean);
+    expect(lines[0]).toBe('Hola, Lucía:');
+    expect(lines[1]).toMatch(/^Te recordamos tu cita: /);
+    expect(email.html.indexOf('Hola, Lucía:')).toBeLessThan(email.html.indexOf('Te recordamos'));
+    const { service } = setup();
+    const view = await service.getSettings(actor('owner', 'OWNER'));
+    expect(view.preview.previewLine).toMatch(/^Hola, Lucía: Te recordamos tu cita: /);
+    expect(view.preview.text.startsWith('Hola, Lucía:')).toBe(true);
+  });
+
+  it('GET /sessions/:id/reminder-preview responde Cache-Control: no-store', () => {
+    const { HEADERS_METADATA } = require('@nestjs/common/constants');
+    const { NotificationsController } = require('../src/notifications/notifications.controller');
+    expect(Reflect.getMetadata(HEADERS_METADATA, NotificationsController.prototype.sessionReminderPreview)).toEqual([{ name: 'Cache-Control', value: 'no-store' }]);
   });
 });

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CsrfGuard } from '../common/guards/csrf.guard';
@@ -36,7 +36,7 @@ export class NotificationsController {
   @Post('notifications/patient-reminders/test-email') @UseGuards(JwtAuthGuard, CsrfGuard)
   patientReminderTestEmail(@CurrentUser() user:AuthUser) { return this.reminders.sendTestEmail(user); }
   // M1 · Estado del recordatorio de una cita (sin enviar nada). OWNER/ADMIN/ASSISTANT; THERAPIST, las suyas.
-  @Get('sessions/:id/reminder-preview') @UseGuards(JwtAuthGuard)
+  @Get('sessions/:id/reminder-preview') @Header('Cache-Control', 'no-store') @UseGuards(JwtAuthGuard)
   sessionReminderPreview(@CurrentUser() user:AuthUser,@Param('id') id:string) { return this.reminders.sessionPreview(user,id); }
   @Patch('notifications/:id/read') @UseGuards(JwtAuthGuard, CsrfGuard)
   markRead(@CurrentUser() user:AuthUser,@Param('id') id:string) { return this.service.markProfessionalRead(user,id); }

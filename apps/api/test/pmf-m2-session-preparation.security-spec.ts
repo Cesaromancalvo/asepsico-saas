@@ -198,3 +198,11 @@ describe('M2 · no aparece en la agenda ni en listados', () => {
     }
   });
 });
+
+describe('M2 · sin caché (22/12)', () => {
+  it('GET /sessions/:id/preparation responde Cache-Control: no-store', () => {
+    const { HEADERS_METADATA } = require('@nestjs/common/constants');
+    const { SessionsController } = require('../src/sessions/sessions.controller');
+    expect(Reflect.getMetadata(HEADERS_METADATA, SessionsController.prototype.prepare)).toEqual([{ name: 'Cache-Control', value: 'no-store' }]);
+  });
+});

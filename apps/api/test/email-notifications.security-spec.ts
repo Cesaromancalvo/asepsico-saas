@@ -253,11 +253,12 @@ describe('M2–M3 · molde de los emails a pacientes (aún apagados)', () => {
       portalUrl: 'https://portal.example.test',
     });
     const [beforeFooter, footer] = email.text.split('\n--\n');
-    expect(beforeFooter.split('\n')[0]).toBe('Tienes una cita el martes 10 de noviembre a las 10:00 (hora peninsular).');
+    // Saludo primero y la primera línea justo después: lo que se ve en la vista previa, todo neutro.
+    expect(beforeFooter.split('\n').filter(Boolean).slice(0, 2)).toEqual(['Hola, Nombre:', 'Tienes una cita el martes 10 de noviembre a las 10:00 (hora peninsular).']);
     expect(`${email.subject}\n${beforeFooter}`).not.toMatch(/asepsico|psico|terap|cl[ií]nic|salud/i);
     expect(footer).toContain('AsePsico');
     expect(email.html.indexOf('AsePsico')).toBeGreaterThan(email.html.indexOf('<hr>'));
-    expect(email.html.replace(/<[^>]+>/g, '\n').trim().split('\n').find(Boolean)).toBe('Tienes una cita el martes 10 de noviembre a las 10:00 (hora peninsular).');
+    expect(email.html.replace(/<[^>]+>/g, '\n').trim().split('\n').filter(Boolean).slice(0, 2)).toEqual(['Hola, Nombre:', 'Tienes una cita el martes 10 de noviembre a las 10:00 (hora peninsular).']);
     expect(email.html).not.toMatch(/<img|<script|background=|url\(|\?[a-z_]+=/i);
   });
 
