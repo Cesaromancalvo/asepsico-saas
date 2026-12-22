@@ -133,6 +133,7 @@ export function ClearSampleDataDialog({ open, samplePatients, busy, error, onCon
           </div>
           <div id={`${id}-desc`} className="sample-clear-desc">
             <p>Se borrarán {patientsText} con sus citas, procesos, notas y tareas, y el acceso al portal del paciente de prueba.</p>
+            <p>Si no has cambiado el horario de ejemplo de «Mi disponibilidad», también se retira y se apaga la petición de citas desde el portal.</p>
             <p><strong>No se puede deshacer.</strong></p>
             <p>Los pacientes que hayas creado tú no se tocan.</p>
           </div>

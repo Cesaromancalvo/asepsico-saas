@@ -45,6 +45,18 @@ describe('aviso al cancelar', () => {
     expect(apiMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    [1, /^Este proceso tiene 1 cita futura programada: [^¿]+\. ¿Cancelarla y continuar\?\n\n/],
+    [2, /^Este proceso tiene 2 citas futuras programadas: [^¿]+\. ¿Cancelarlas y continuar\?\n\n/],
+    [7, /^Este proceso tiene 7 citas futuras programadas: [^¿]+ y 2 más\. ¿Cancelarlas y continuar\?\n\n/],
+  ])('cerrar un proceso con %i citas futuras: singular o plural correcto', async (total, expected) => {
+    const sessions = Array.from({ length: total }, (_, i) => ({ startsAt: `2027-01-${14 + i}T09:00:00.000Z` }));
+    apiMock.mockRejectedValue(new (ApiError as unknown as new (...args: unknown[]) => Error)('', 409, undefined, { code: 'PROCESS_HAS_FUTURE_SESSIONS', sessions }));
+    confirmMock.mockReturnValue(false);
+    await expect(changeProcessStatus('p1', 'CLOSED')).rejects.toThrow();
+    expect(confirmMock.mock.calls[0][0]).toMatch(expected);
+  });
+
   it('aceptar una petición de cancelación: el texto está en su confirmación', () => {
     const card = readFileSync(join(__dirname, '..', 'components/RequestCard.tsx'), 'utf8');
     expect(card.indexOf('{CANCEL_PATIENT_NOTICE}')).toBeGreaterThan(card.indexOf('confirmingCancel ? ('));
