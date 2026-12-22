@@ -980,6 +980,15 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
   .day:nth-child(-n+2) .session-menu-panel{right:6px;left:auto}
 }
 
+/* La «×» del aviso del espacio de prueba, siempre al lado del botón. */
+.sample-notice .e1-notice-actions{flex:none;flex-wrap:nowrap}
+/* Tareas: las tarjetas se encogen con la pantalla en lugar de imponer su ancho mínimo. */
+.patient-tasks-layout,.therapeutic-task-list{grid-template-columns:minmax(0,1fr)}
+.patient-tasks-layout>*,.therapeutic-task-card,.task-card-main{min-width:0;max-width:100%}
+.patient-tasks-layout .task-form-row>*{min-width:0}
+.therapeutic-task-card .therapy-goal-top{flex-wrap:wrap}
+.therapeutic-task-card .task-goal{max-width:100%;white-space:normal}
+
 /* Móvil: nada desborda a lo ancho en Mi jornada (aviso del espacio de prueba), Pacientes ni Tareas. */
 @media(max-width:700px){
   .e1-notice.sample-notice{flex-wrap:wrap;align-items:flex-start}
@@ -987,10 +996,10 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
   .sample-notice .e1-notice-actions{flex:1 1 100%;flex-wrap:nowrap}
   .sample-notice .search-action{min-width:0;white-space:normal}
   .sample-notice .sample-notice-close{flex:none}
-  .patients-layout .stack,.therapeutic-task-list{grid-template-columns:minmax(0,1fr)}
+  .patients-layout .stack{grid-template-columns:minmax(0,1fr)}
   .patients-layout .patient{min-width:0;overflow-wrap:anywhere}
-  .therapeutic-task-card,.task-card-main{min-width:0;max-width:100%}
   .therapeutic-task-card .task-card-main{width:100%}
-  .therapeutic-task-card .therapy-goal-top{flex-wrap:wrap}
-  .therapeutic-task-card .task-goal{max-width:100%;white-space:normal}
+  /* Barra inferior: una palabra que no cabe («Recordatorios», «Seguimiento») se parte con guion.
+     Las palabras cortas no se tocan (mínimo de letras a cada lado). */
+  .sidebar-nav .sidebar-icon+span{max-width:100%;line-height:1.25;-webkit-hyphens:auto;hyphens:auto;hyphenate-limit-chars:10 4 4;-webkit-hyphenate-limit-before:4;-webkit-hyphenate-limit-after:4}
 }
