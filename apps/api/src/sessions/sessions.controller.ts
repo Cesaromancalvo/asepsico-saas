@@ -91,7 +91,9 @@ export class SessionsController {
     );
   }
 
+  // Detalle con notas y resumen interno (contenido clínico): nunca en caché (Argos, 22/12).
   @Get(':id')
+  @Header('Cache-Control', 'no-store')
   get(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
