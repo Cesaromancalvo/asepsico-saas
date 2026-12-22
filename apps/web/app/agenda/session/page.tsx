@@ -7,9 +7,9 @@ import Sidebar from "@/components/Sidebar";
 import { api } from "@/lib/api";
 import { isForbidden, isStaffWithProcessAccess, modalityLabel, processLabel, sessionClinicalAccess, useViewer } from "@/lib/clinical";
 import { patientHref, PREPARE_PARAM, processHref, queryId } from '@/lib/routes';
-import SessionPreparationPanel from "@/components/SessionPreparationPanel";
+import SessionPreparationPanel, { PreparationProblemView } from "@/components/SessionPreparationPanel";
 import SessionReminderNote from "@/components/SessionReminderNote";
-import { canOfferPreparation } from "@/lib/session-preparation";
+import { mayPrepare, preparationProblem, resolvePreparationAccess, type PreparationAccess } from "@/lib/session-preparation";
 import RescheduleSessionForm from "@/components/RescheduleSessionForm";
 import { agendaWeekHref, canRescheduleSession, PENDING_REQUESTS_NOTICE, rescheduleNoticeDate } from "@/lib/reschedule";
 
@@ -62,6 +62,21 @@ export default function SessionDetailPage() {
   const prepareButton = useRef<HTMLButtonElement>(null);
   // Al cambiar de cita (p. ej. desde «Tu última nota») el panel vuelve a depender del enlace.
   useEffect(() => { setPreparing(wantsPreparation); }, [sessionId, wantsPreparation]);
+
+  // «Preparar la sesión» solo se ofrece a quien trata al paciente o es autora: con un acceso
+  // excepcional las notas también llegan, pero la preparación se deniega (y se audita).
+  const [prepareAccess, setPrepareAccess] = useState<{ sessionId: string; value: PreparationAccess } | null>(null);
+  const [prepareCheck, setPrepareCheck] = useState(0);
+  const checkPreparation = mayPrepare(session, viewer);
+  useEffect(() => {
+    setPrepareAccess(null);
+    if (!session || !checkPreparation) return;
+    let cancelled = false;
+    void resolvePreparationAccess(session, viewer).then((value) => {
+      if (!cancelled) setPrepareAccess({ sessionId: session.id, value });
+    });
+    return () => { cancelled = true; };
+  }, [session?.id, checkPreparation, viewer, prepareCheck]);
 
   async function loadSession() {
     if (!sessionId) return;
@@ -128,8 +143,8 @@ export default function SessionDetailPage() {
   }
 
   const processStatus = session.clinicalProcess?.status ?? null;
-  // Contenido clínico: solo si la API ha dado acceso a las notas de esta cita (sin él ni se pregunta).
-  const canPrepare = canOfferPreparation(session, access);
+  const preparation = checkPreparation && prepareAccess?.sessionId === session.id ? prepareAccess.value : null;
+  const canPrepare = preparation === "yes";
   const canReschedule = canRescheduleSession(session, viewer);
 
   return (
@@ -181,6 +196,10 @@ export default function SessionDetailPage() {
               window.requestAnimationFrame(() => prepareButton.current?.focus());
             }}
           />
+        )}
+
+        {preparation === "error" && preparing && (
+          <PreparationProblemView problem={preparationProblem(null)} onRetry={() => setPrepareCheck((n) => n + 1)} />
         )}
 
         <section className="patient-record-card">

@@ -18,7 +18,7 @@ import { PreparationContent, PreparationProblemView } from '../components/Sessio
 import { ApiError } from '../lib/api';
 import type { Viewer } from '../lib/clinical';
 import { patientMessagesHref, patientTaskHref, prepareSessionHref, sessionHref } from '../lib/routes';
-import { canOfferPreparation, canPrepareFromDay, fetchSessionPreparation, isEmptyPreparation, preparationProblem } from '../lib/session-preparation';
+import { canPrepareFromDay, fetchSessionPreparation, isEmptyPreparation, mayPrepare, preparationProblem, resolvePreparationAccess } from '../lib/session-preparation';
 
 const S = 'csession0000000000000001';
 const P = 'cpatient0000000000000001';
@@ -56,15 +56,74 @@ describe('quién ve «Preparar»', () => {
     expect(canPrepareFromDay(session, null)).toBe(false);
   });
 
-  it('detalle de la cita: solo si la API ha dado acceso a las notas', () => {
-    expect(canOfferPreparation({ status: 'SCHEDULED' }, { canRead: true })).toBe(true);
-    expect(canOfferPreparation({ status: 'SCHEDULED' }, { canRead: false })).toBe(false);
-    expect(canOfferPreparation({ status: 'SCHEDULED' }, null)).toBe(false);
-    expect(canOfferPreparation({ status: 'CANCELLED' }, { canRead: true })).toBe(false);
-  });
-
   it('un solo camino: el enlace es el detalle de la cita con el panel abierto', () => {
     expect(prepareSessionHref(S)).toBe(`${sessionHref(S)}&preparar=1`);
+  });
+});
+
+describe('detalle de la cita: solo quien trata al paciente o es autora', () => {
+  const therapist = { userId: 'u1', role: 'THERAPIST', isClinician: true } as Viewer;
+  const owner = { ...therapist, role: 'OWNER' } as Viewer;
+  const own = { id: S, status: 'SCHEDULED', therapistId: 'u1', notes: null, patient: { id: P } };
+  const foreign = { ...own, therapistId: 'u2' };
+  const row = (status: string, canReadClinical: boolean) => ({ id: 'c1', patientId: P, therapistId: 'x', title: null, status, canReadClinical });
+  /** Responde como la API: procesos del paciente y acceso excepcional vigente. */
+  const given = (rows: unknown[] | Error, active: unknown = null) => apiMock.mockImplementation(async (path) => {
+    if (path.startsWith('/clinical-processes?')) { if (rows instanceof Error) throw rows; return { data: rows }; }
+    if (path === `/patients/${P}/exceptional-access/current`) { if (active instanceof Error) throw active; return { active }; }
+    throw new Error(`Llamada inesperada: ${path}`);
+  });
+  const calls = () => apiMock.mock.calls.map(([path]) => path);
+
+  it('trata al paciente: sí, también en la cita de otra profesional y aunque sea titular', async () => {
+    given([row('ACTIVE', true)]);
+    for (const session of [own, foreign]) for (const viewer of [therapist, owner]) {
+      await expect(resolvePreparationAccess(session, viewer)).resolves.toBe('yes');
+    }
+    expect(calls().some((path) => path.includes('exceptional-access'))).toBe(false);
+  });
+
+  it('acceso excepcional vigente: llegan las notas, pero no se ofrece ni se pide la preparación', async () => {
+    given([row('ACTIVE', false)], { id: 'xa1' });
+    await expect(resolvePreparationAccess({ ...foreign, notes: 'nota ajena ficticia' }, owner)).resolves.toBe('no');
+    await expect(resolvePreparationAccess({ ...foreign, notes: 'nota ajena ficticia' }, { ...owner, role: 'ADMIN' })).resolves.toBe('no');
+    expect(calls().some((path) => path.includes('/preparation'))).toBe(false);
+  });
+
+  it('autora de un proceso no activo: su cita sí, la de otra no', async () => {
+    given([row('PAUSED', true)]);
+    await expect(resolvePreparationAccess(own, therapist)).resolves.toBe('yes');
+    await expect(resolvePreparationAccess(own, owner)).resolves.toBe('yes');
+    await expect(resolvePreparationAccess(foreign, therapist)).resolves.toBe('no');
+  });
+
+  it('autora y titular con un acceso excepcional abierto: la API lo deniega, no se ofrece', async () => {
+    given([row('CLOSED', true)], { id: 'xa1' });
+    await expect(resolvePreparationAccess(own, owner)).resolves.toBe('no');
+  });
+
+  it('si no se puede comprobar, no se ofrece', async () => {
+    given(new Error('sin conexión'));
+    await expect(resolvePreparationAccess(own, therapist)).resolves.toBe('error');
+    given([row('PAUSED', true)], new Error('sin conexión'));
+    await expect(resolvePreparationAccess(own, owner)).resolves.toBe('error');
+  });
+
+  it('sin notas, no programada o sin perfil clínico: no, y sin llamar a la API', async () => {
+    const { notes: _notes, ...administrative } = own;
+    expect(mayPrepare(administrative, owner)).toBe(false);
+    await expect(resolvePreparationAccess(administrative, owner)).resolves.toBe('no');
+    await expect(resolvePreparationAccess({ ...own, status: 'CANCELLED' }, therapist)).resolves.toBe('no');
+    await expect(resolvePreparationAccess(own, { ...owner, isClinician: false })).resolves.toBe('no');
+    await expect(resolvePreparationAccess(own, null)).resolves.toBe('no');
+    expect(apiMock).not.toHaveBeenCalled();
+  });
+
+  it('la pantalla de la cita usa este criterio para el botón y para el panel', () => {
+    const page = readFileSync(join(__dirname, '..', 'app/agenda/session/page.tsx'), 'utf8');
+    expect(page).toContain('const canPrepare = preparation === "yes"');
+    expect(page).toMatch(/\{canPrepare && !preparing && <button/);
+    expect(page).toMatch(/\{canPrepare && preparing && \(\s*<SessionPreparationPanel/);
   });
 });
 

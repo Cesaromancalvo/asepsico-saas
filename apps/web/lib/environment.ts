@@ -12,18 +12,26 @@ import { api } from './api';
  * explícito lo oculta (entorno del piloto real, con el contrato art. 28 aceptado).
  */
 
-let environmentCache: Promise<boolean> | null = null;
+let environmentCache: Promise<PublicEnvironmentContract | null> | null = null;
+
+/** Respuesta de GET /environment, o null si la llamada falla. */
+function fetchEnvironment(): Promise<PublicEnvironmentContract | null> {
+  if (environmentCache) return environmentCache;
+  environmentCache = api<PublicEnvironmentContract | null>('/environment').catch(() => {
+    // Un fallo puntual no se cachea: la próxima pantalla lo vuelve a intentar.
+    environmentCache = null;
+    return null;
+  });
+  return environmentCache;
+}
 
 export function fetchIsDemoEnvironment(): Promise<boolean> {
-  if (environmentCache) return environmentCache;
-  environmentCache = api<PublicEnvironmentContract>('/environment')
-    .then((env) => env?.demo !== false)
-    .catch(() => {
-      // Un fallo puntual no se cachea: la próxima pantalla lo vuelve a intentar.
-      environmentCache = null;
-      return true;
-    });
-  return environmentCache;
+  return fetchEnvironment().then((env) => env?.demo !== false);
+}
+
+/** Lo contrario ante la duda: true SOLO con un { demo: true } explícito (ni fallo, ni vacío, ni otro valor). */
+export function fetchIsConfirmedTrialSpace(): Promise<boolean> {
+  return fetchEnvironment().then((env) => env?.demo === true);
 }
 
 /** true salvo que la API diga explícitamente { demo: false }. */
@@ -43,13 +51,13 @@ export function useIsDemoEnvironment(): boolean {
 
 /**
  * Para enseñar algo SOLO en el espacio de prueba (p. ej. el apartado «Recordatorios»): al revés que
- * el aviso de arriba, no se muestra hasta saberlo, para que no parpadee en una consulta real.
+ * el aviso de arriba, ante la duda NO se muestra: solo con { demo: true } confirmado por la API.
  */
 export function useTrialSpace(): boolean {
   const [trial, setTrial] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    fetchIsDemoEnvironment().then((value) => {
+    fetchIsConfirmedTrialSpace().then((value) => {
       if (!cancelled) setTrial(value);
     });
     return () => {

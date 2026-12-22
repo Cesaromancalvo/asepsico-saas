@@ -6,9 +6,9 @@
  * del panel y desaparece al cerrarlo. Nada se guarda en el navegador (ni localStorage, ni caché
  * HTTP: `no-store`) ni se escribe en la consola.
  */
-import type { SessionPreparation } from '@asepsico/contracts';
+import type { CurrentExceptionalAccessResponse, SessionPreparation } from '@asepsico/contracts';
 import { api, ApiError } from './api';
-import type { Viewer } from './clinical';
+import { fetchPatientClinicalAccess, isAdminRole, type Viewer } from './clinical';
 import { isOwnSession } from './session-outcome';
 
 export type { SessionPreparation };
@@ -28,12 +28,49 @@ export function canPrepareFromDay(
   return session.status === 'SCHEDULED' && viewer?.isClinician === true && isOwnSession(session, viewer) && Boolean(session.clinicalProcess);
 }
 
+/** Lo que se necesita de la cita para decidir. `notes` solo existe si la API da acceso a las notas. */
+export type PreparableSession = {
+  id: string;
+  status?: string | null;
+  therapistId?: string | null;
+  notes?: string | null;
+  patient?: { id: string } | null;
+};
+
 /**
- * ¿Se ofrece en el detalle de la cita? Solo si la API ha devuelto las notas de esta cita
- * (`access.canRead`). Quien tiene la vista administrativa no ve el botón ni se hace la llamada.
+ * Primer filtro, sin preguntar nada: cita programada y con las notas a la vista. NO basta: con un
+ * acceso excepcional vigente la API también devuelve las notas, y preparar la sesión no entra en él.
  */
-export function canOfferPreparation(session: { status?: string | null }, access: { canRead: boolean } | null): boolean {
-  return session.status === 'SCHEDULED' && access?.canRead === true;
+export function mayPrepare(session: PreparableSession | null, viewer: Viewer | null): boolean {
+  return Boolean(session?.patient?.id) && session?.status === 'SCHEDULED' && Object.prototype.hasOwnProperty.call(session, 'notes')
+    && viewer?.isClinician === true && Boolean(viewer.userId);
+}
+
+export type PreparationAccess = 'yes' | 'no' | 'error';
+
+/**
+ * ¿Se ofrece en el detalle de la cita? Mismo criterio que la API, con datos que ella ya da, para no
+ * provocar un 403 que ensucie la auditoría:
+ *  - trata al paciente: tiene un proceso ACTIVO propio (GET /clinical-processes, `canReadClinical`,
+ *    que no cambia con el acceso excepcional);
+ *  - o la cita es suya y es autora de un proceso ya no activo. Si además es OWNER/ADMIN con un acceso
+ *    excepcional abierto, la API lo trata como excepcional y lo deniega: tampoco se ofrece.
+ * Si algo no se puede comprobar, no se ofrece ('error').
+ */
+export async function resolvePreparationAccess(session: PreparableSession, viewer: Viewer | null): Promise<PreparationAccess> {
+  if (!mayPrepare(session, viewer)) return 'no';
+  const patientId = session.patient!.id;
+  const access = await fetchPatientClinicalAccess(patientId);
+  if (access.state === 'error') return 'error';
+  if (access.treating) return 'yes';
+  if (!access.readable || !isOwnSession(session, viewer)) return 'no';
+  if (!isAdminRole(viewer?.role)) return 'yes';
+  try {
+    const current = await api<CurrentExceptionalAccessResponse>(`/patients/${patientId}/exceptional-access/current`);
+    return current.active ? 'no' : 'yes';
+  } catch {
+    return 'error';
+  }
 }
 
 export type PreparationProblem = { title: string; text: string; retry: boolean };
