@@ -82,7 +82,8 @@ const REASON_TEXT: Record<SessionSeriesKeptReason, string> = {
   SESSION_OVERLAP: 'ya hay otra cita a esa hora',
   SLOT_NOT_AVAILABLE: 'hay una solicitud de cita pendiente a esa hora',
   TIME_DOES_NOT_EXIST: 'esa hora no existe ese día por el cambio de hora',
-  MOVED_SEPARATELY: 'ya se había movido por separado',
+  // La API lo devuelve también para las citas que se dejaron como estaban al mover el resto.
+  MOVED_SEPARATELY: 'tiene un horario distinto al de las demás',
 };
 /** Al mover: la fila enseña la hora que conserva la cita, y el choque es con la hora nueva. */
 const NEW_TIME_REASON_TEXT: Record<SessionSeriesKeptReason, string> = {
@@ -182,7 +183,7 @@ export function followingUnavailable(scope: SessionSeriesScope, action: SeriesAc
   if (!scope.changeable) return 'Esta cita ya no está programada o ya ha empezado.';
   if (scope[action].count > 1) return null;
   return action === 'move' && scope.move.kept.length 
-    ? 'Las citas posteriores con este profesional ya se movieron por separado.'
+    ? 'Las citas posteriores con este profesional tienen otro horario.'
     : 'No hay citas posteriores con este profesional.';
 }
 

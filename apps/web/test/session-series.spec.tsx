@@ -104,7 +104,7 @@ describe('«Solo esta» o «Esta y las siguientes»', () => {
     expect(move).not.toMatch(/otro profesional/);
     expect(move).toContain('Se moverán 5 citas');
     expect(move).toContain('1 cita posterior se queda como está:');
-    expect(move).toContain('ya se había movido por separado');
+    expect(move).toContain('tiene un horario distinto al de las demás');
     expect(move).not.toContain('IDENTIFICADOR-INTERNO');
   });
   it('sin posteriores, sin recuento o si falla, «Esta y las siguientes» no se puede elegir', () => {
@@ -114,7 +114,7 @@ describe('«Solo esta» o «Esta y las siguientes»', () => {
       expect(followingUnavailable(last, action)).toBe(none);
       expect(html(action, last)).toContain(none);
     }
-    expect(followingUnavailable(scope({ move: { ...scope().move, count: 1 } }), 'move')).toBe('Las citas posteriores con este profesional ya se movieron por separado.');
+    expect(followingUnavailable(scope({ move: { ...scope().move, count: 1 } }), 'move')).toBe('Las citas posteriores con este profesional tienen otro horario.');
     expect(followingUnavailable(scope({ changeable: false }), 'move')).toBe('Esta cita ya no está programada o ya ha empezado.');
     expect(html('cancel', null)).toMatch(/type="radio"[^>]*disabled=""[^>]*value="following"/);
     expect(html('cancel', null, true)).toContain('Volver a mirarlo');
