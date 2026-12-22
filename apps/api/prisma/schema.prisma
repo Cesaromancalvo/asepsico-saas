@@ -535,6 +535,11 @@ model Session {
   videoCallUrl      String?
   notes             String?
   internalSummary   String?
+  /// Citas periódicas: identificador común de la serie (null = cita suelta). Solo agenda, no clínico.
+  seriesId          String?
+  /// Hora que le toca según la pauta de la serie. Si no coincide con startsAt, la cita se movió por
+  /// separado y «esta y las siguientes» no la arrastra. Uso interno.
+  seriesSlotAt      DateTime?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
@@ -548,6 +553,7 @@ model Session {
   @@index([therapistId, startsAt])
   @@index([patientId, startsAt])
   @@index([clinicalProcessId, startsAt])
+  @@index([workspaceId, seriesId])
 }
 
 model ClinicalProcess {

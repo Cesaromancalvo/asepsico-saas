@@ -52,6 +52,8 @@ export type AppointmentChangeMeta = {
   requestType: RequestType | null;
   from: Slot;
   to: Slot;
+  /** «Esta y las siguientes»: total de citas afectadas (from/to son los de la primera). Solo si son varias. */
+  seriesCount?: number;
 };
 
 const GENERIC: Record<AppointmentChange, { type: 'SYSTEM' | 'APPOINTMENT_REQUEST' | 'APPOINTMENT_REQUEST_UPDATE'; title: string; body: string }> = {
@@ -62,6 +64,12 @@ const GENERIC: Record<AppointmentChange, { type: 'SYSTEM' | 'APPOINTMENT_REQUEST
   PATIENT_WITHDREW_REQUEST: { type: 'APPOINTMENT_REQUEST_UPDATE', title: 'Solicitud retirada', body: 'Un paciente ha retirado su solicitud de cita.' },
   REQUEST_APPROVED: { type: 'APPOINTMENT_REQUEST_UPDATE', title: 'Solicitud de cita aprobada', body: 'Se ha aprobado una solicitud de cita. Consúltala en la agenda.' },
   REQUEST_REJECTED: { type: 'APPOINTMENT_REQUEST_UPDATE', title: 'Solicitud de cita rechazada', body: 'Se ha rechazado una solicitud de cita. Consúltala en la agenda.' },
+};
+
+/** Mismo aviso cuando el cambio afecta a varias citas de una serie: uno solo, no uno por cita. */
+const GENERIC_SERIES: Partial<Record<AppointmentChange, { title: string; body: string }>> = {
+  RESCHEDULED_BY_STAFF: { title: 'Citas movidas', body: 'Se han movido varias de tus citas. Consúltalas en la agenda.' },
+  CANCELLED_BY_STAFF: { title: 'Citas canceladas', body: 'Se han cancelado varias de tus citas. Consúltalas en la agenda.' },
 };
 
 /**
@@ -103,7 +111,7 @@ export async function notifyStaffOfAppointmentChange(
   const routes = await routeToActiveMembers(tx, workspaceId, wanted);
   const userIds = [...new Set([...routes.values()].flat())].filter((id) => id && id !== actorId);
   if (!userIds.length) return 0;
-  const generic = GENERIC[meta.change];
+  const generic = { ...GENERIC[meta.change], ...((meta.seriesCount ?? 1) > 1 ? GENERIC_SERIES[meta.change] : {}) };
   const now = new Date();
   const dedupeKey = (userId: string) => `${params.dedupeBase}:to:${userId}`;
   await tx.notification.createMany({
@@ -160,11 +168,14 @@ export function renderAppointmentChange(meta: AppointmentChangeMeta, patientName
   const from = label(meta.from?.startsAt, timeZone) ?? 'la hora anterior';
   const to = label(meta.to?.startsAt, timeZone) ?? 'la nueva hora';
   const cita = ownAppointment ? 'tu cita' : 'la cita';
+  const later = (meta.seriesCount ?? 1) - 1;
+  const series = later > 0 ? ` y ${later === 1 ? 'otra' : `otras ${later}`} de la serie` : '';
+  const verb = later > 0 ? 'Se han' : 'Se ha';
   switch (meta.change) {
     case 'RESCHEDULED_BY_STAFF':
-      return `Se ha movido ${cita} con ${patientName} del ${from} al ${to}.`;
+      return `${verb} movido ${cita} con ${patientName} del ${from} al ${to}${series}.`;
     case 'CANCELLED_BY_STAFF':
-      return `Se ha cancelado ${cita} con ${patientName} del ${from}.`;
+      return `${verb} cancelado ${cita} con ${patientName} del ${from}${series}.`;
     case 'PATIENT_REQUESTED_RESCHEDULE':
       return `${patientName} pide cambiar la cita del ${from} al ${to}.`;
     case 'PATIENT_REQUESTED_CANCEL':
@@ -222,6 +233,7 @@ export async function enrichAppointmentChanges(prisma: Db, actor: { sub: string;
       requestId: meta.requestId,
       from: meta.from,
       to: meta.to,
+      ...(patient && meta.seriesCount ? { seriesCount: meta.seriesCount } : {}),
       patient: patient ? { id: patient.id, firstName: patient.firstName, lastName: patient.lastName } : null,
     };
     if (!patient) return { ...rest, appointmentChange: { ...structured, from: null, to: null, sessionId: null, requestId: null } };

@@ -101,6 +101,9 @@ export function portalStatusNote(status: AppointmentRequestStatus, type: Appoint
 }
 
 /** Aviso que siempre acompaña a la reserva (la API envía el mismo texto; esta es la copia de reserva). */
+/** Portal: citas visibles de entrada. Con citas que se repiten puede haber decenas; el resto, con «Ver las N citas». */
+export const PORTAL_FIRST_APPOINTMENTS = 5;
+
 export const EMERGENCY_FALLBACK = 'Esto no es un canal de urgencias. Si lo necesitas, llama al 024 o al 112.';
 
 /** Mensajes para los códigos estables de la API; si no hay, se usa el texto que envía el servidor. */

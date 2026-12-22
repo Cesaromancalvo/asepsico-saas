@@ -82,7 +82,7 @@ export class ExportsService {
       include: {
         clinicalHistory: treating,
         clinicalProcesses: { where: treating ? { workspaceId: ws } : own, orderBy: { startedAt: 'desc' } },
-        sessions: { where: treating ? { workspaceId: ws } : own, orderBy: { startsAt: 'desc' } },
+        sessions: { where: treating ? { workspaceId: ws } : own, orderBy: { startsAt: 'desc' }, omit: { seriesSlotAt: true } },
         therapyGoals: treating ? { orderBy: { createdAt: 'desc' } } : false,
         // Autor de un proceso cerrado: solo tareas enlazadas a sus sesiones.
         therapeuticTasks: treating ? { orderBy: { createdAt: 'desc' } } : { where: { session: own }, orderBy: { createdAt: 'desc' } },

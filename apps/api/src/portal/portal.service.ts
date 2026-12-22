@@ -18,6 +18,7 @@ function portalTask<T extends Record<string, any>>(task: T): Omit<T, 'clinicianN
 import { ChangePortalPasswordDto, EnablePortalDto, PortalLoginDto } from './dto/portal.dto';
 import { SaveTaskProgressDto } from './dto/task-response.dto';
 import { withdrawPendingRequestsOfPatient } from '../scheduling/appointment-request-lifecycle.util';
+import { PORTAL_UPCOMING_SESSIONS_LIMIT } from '../scheduling/booking-config.util';
 import { accessModesAllowing, isAccessorAllowed, isPatientPortalOpen, PORTAL_CLOSED_PATIENT_STATUSES } from './portal-access-mode.util';
 
 @Injectable()
@@ -195,7 +196,7 @@ export class PortalService {
     const [patient, sessions, tasks, consents, invoices, resources] = await Promise.all([
       this.prisma.patient.findFirst({ where:{ id:portal.patientId, workspaceId:portal.workspaceId, deletedAt:null }, select:{ id:true, firstName:true, lastName:true, email:true, phone:true } }),
       // «Próximas citas»: solo las programadas. Una cita cancelada, no presentada o ya realizada no es próxima.
-      this.prisma.session.findMany({ where:{ patientId:portal.patientId, workspaceId:portal.workspaceId, status:'SCHEDULED', startsAt:{ gte:new Date(Date.now()-24*60*60_000) } }, orderBy:{ startsAt:'asc' }, take:10, select:{ id:true, startsAt:true, endsAt:true, status:true, type:true, location:true, videoCallUrl:true } }),
+      this.prisma.session.findMany({ where:{ patientId:portal.patientId, workspaceId:portal.workspaceId, status:'SCHEDULED', startsAt:{ gte:new Date(Date.now()-24*60*60_000) } }, orderBy:{ startsAt:'asc' }, take:PORTAL_UPCOMING_SESSIONS_LIMIT, select:{ id:true, startsAt:true, endsAt:true, status:true, type:true, location:true, videoCallUrl:true } }),
       (this.prisma as any).therapeuticTask.findMany({ where:{ patientId:portal.patientId, patient:{ workspaceId:portal.workspaceId }, status:{ in:['PENDING','IN_PROGRESS','CHANGES_REQUESTED','SUBMITTED','COMPLETED'] } }, orderBy:[{ dueDate:'asc' },{ createdAt:'desc' }], select:{ id:true,title:true,instructions:true,status:true,dueDate:true,patientFeedback:true,reviewComment:true,submittedAt:true,completedAt:true,updatedAt:true } }),
       (this.prisma as any).consentRecord.findMany({ where:{ patientId:portal.patientId, workspaceId:portal.workspaceId }, orderBy:{ createdAt:'desc' }, select:{ id:true, title:true, type:true, status:true, signedAt:true, expiresAt:true } }),
       (this.prisma as any).invoice.findMany({ where:{ patientId:portal.patientId, workspaceId:portal.workspaceId, status:{ not:'DRAFT' } }, orderBy:{ createdAt:'desc' }, take:12, select:{ id:true, invoiceNumber:true, status:true, currency:true, issueDate:true, dueDate:true, totalCents:true, paidCents:true } }),

@@ -10,6 +10,8 @@ import { patientHref, PREPARE_PARAM, processHref, queryId } from '@/lib/routes';
 import SessionPreparationPanel, { PreparationProblemView } from "@/components/SessionPreparationPanel";
 import SessionReminderNote from "@/components/SessionReminderNote";
 import { mayPrepare, preparationProblem, resolvePreparationAccess, type PreparationAccess } from "@/lib/session-preparation";
+import { SeriesResultDetails } from "@/components/SessionSeries";
+import type { SeriesResult } from "@/lib/session-series";
 import RescheduleSessionForm from "@/components/RescheduleSessionForm";
 import { agendaWeekHref, canRescheduleSession, PENDING_REQUESTS_NOTICE, rescheduleNoticeDate } from "@/lib/reschedule";
 
@@ -20,6 +22,8 @@ type Session = {
   endsAt: string;
   status?: string | null;
   type?: string | null;
+  // Compartido por las citas creadas juntas («Repetir»); null = cita suelta.
+  seriesId?: string | null;
   location?: string | null;
   videoCallUrl?: string | null;
   // Solo llegan si la API concede acceso clínico (ver sessionClinicalAccess).
@@ -56,7 +60,7 @@ export default function SessionDetailPage() {
   const [status, setStatus] = useState("");
   const [rescheduling, setRescheduling] = useState(false);
   // Tras mover la cita: aviso con enlace a la semana nueva de la agenda.
-  const [moved, setMoved] = useState<{ startsAt: string; timeZone: string } | null>(null);
+  const [moved, setMoved] = useState<{ startsAt: string; timeZone: string; series?: SeriesResult } | null>(null);
 
   const [preparing, setPreparing] = useState(wantsPreparation);
   const prepareButton = useRef<HTMLButtonElement>(null);
@@ -166,7 +170,9 @@ export default function SessionDetailPage() {
       <p className={status ? "patient-save-state" : undefined} role="status" aria-live="polite">{status}</p>
       {moved && (
         <div className="patient-save-state reschedule-done" role="status">
-          <span>Cita movida al {rescheduleNoticeDate(moved.startsAt, moved.timeZone)}. {PENDING_REQUESTS_NOTICE}</span>
+          {moved.series
+            ? <div className="cp-result-text"><SeriesResultDetails result={moved.series} /></div>
+            : <span>Cita movida al {rescheduleNoticeDate(moved.startsAt, moved.timeZone)}. {PENDING_REQUESTS_NOTICE}</span>}
           <Link href={agendaWeekHref(moved.startsAt)} className="text-link">Ver en la agenda</Link>
         </div>
       )}
@@ -176,11 +182,11 @@ export default function SessionDetailPage() {
           session={session}
           patientName={fullName(session.patient)}
           onCancel={() => setRescheduling(false)}
-          onSaved={(updated, range, timeZone) => {
+          onSaved={(updated, range, timeZone, series) => {
             setSession((current) => (current ? { ...current, ...(updated ?? {}), startsAt: updated?.startsAt ?? range.startsAt, endsAt: updated?.endsAt ?? range.endsAt } : current));
             setRescheduling(false);
             setStatus("");
-            setMoved({ startsAt: updated?.startsAt ?? range.startsAt, timeZone });
+            setMoved({ startsAt: updated?.startsAt ?? range.startsAt, timeZone, series });
           }}
         />
       )}

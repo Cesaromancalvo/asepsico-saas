@@ -159,7 +159,7 @@ export class ClinicalProcessesService {
         // GET /patients/:id/consultation-reason). El del proceso sí va: es su detalle clínico.
         patient: { select: PATIENT_VIEW_SELECT },
         therapist: { select: { id: true, firstName: true, lastName: true, email: true } },
-        sessions: { where: { workspaceId }, orderBy: { startsAt: 'desc' } },
+        sessions: { where: { workspaceId }, orderBy: { startsAt: 'desc' }, omit: { seriesSlotAt: true } },
         _count: { select: { sessions: true } },
       },
     });

@@ -26,15 +26,10 @@ import { projectSelect } from '../patients/patient-view.util';
 import { ClinicalAccessService, readsWholeRecord } from '../clinical-access/clinical-access.service';
 import { findScheduleConflict, lockTherapistSchedule } from '../scheduling/schedule-lock.util';
 import { closePendingRequestsOfCancelledSession, rejectPendingRequestsOfSession } from '../scheduling/appointment-request-lifecycle.util';
+import { lockActiveProcess, resolveBookingTarget } from './session-booking.util';
 import { assertRescheduleTarget, notifyPatientOfReschedule, rescheduleError } from './session-reschedule.util';
 import { notifyStaffOfAppointmentChange, slot } from '../notifications/appointment-change-notice.util';
 import { notifyPatientOfCancellation } from '../notifications/patient-cancellation-notice.util';
-
-const THERAPIST_CAPABLE_ROLES = [
-  'OWNER',
-  'ADMIN',
-  'THERAPIST',
-];
 
 // Roles que PUEDEN llegar a ver contenido clínico de la sesión (notes, internalSummary, título
 // del proceso). No basta con el rol: lo decide ClinicalAccessService (clínico con proceso activo
@@ -57,25 +52,6 @@ function assertCanWriteSessionNotes(actor: Pick<AuthUser, 'role'>, dto: { notes?
 }
 
 // notes e internalSummary se cifran en reposo (lista única en common/crypto/clinical-crypto.ts).
-
-/**
- * Dentro de la transacción que crea o mueve una cita: toca la fila del proceso exigiendo que siga
- * ACTIVO. El UPDATE bloquea la fila hasta el commit, igual que el cierre del proceso (que también
- * la actualiza primero), así que crear/reprogramar y cerrar quedan serializados: o la cita entra
- * antes y el cierre la ve (409 o cancelación), o el cierre gana y aquí count = 0 → 400.
- */
-async function lockActiveProcess(tx: Prisma.TransactionClient, workspaceId: string, clinicalProcessId: string | null | undefined) {
-  if (!clinicalProcessId) {
-    throw rescheduleError(400, 'PROCESS_NOT_ACTIVE', 'La sesión no pertenece a ningún proceso clínico activo');
-  }
-  const { count } = await tx.clinicalProcess.updateMany({
-    where: { id: clinicalProcessId, workspaceId, status: 'ACTIVE' },
-    data: { updatedAt: new Date() },
-  });
-  if (count === 0) {
-    throw rescheduleError(400, 'PROCESS_NOT_ACTIVE', 'Solo se pueden programar o mover sesiones de un proceso clínico activo');
-  }
-}
 
 /**
  * Con el lock de la agenda del profesional ya tomado: la franja no puede pisar otra cita no
@@ -234,6 +210,9 @@ export class SessionsService {
           workspaceId,
         },
 
+        // Hora de pauta de la serie: uso interno, no sale en el detalle.
+        omit: { seriesSlotAt: true },
+
         include: {
           patient: {
             select: {
@@ -307,49 +286,7 @@ export class SessionsService {
       endsAt,
     );
 
-    const patient =
-      await this.prisma.patient.findFirst({
-        where: {
-          id: dto.patientId,
-          workspaceId,
-        },
-      });
-
-    if (!patient) {
-      throw new BadRequestException(
-        'El paciente no pertenece a este workspace',
-      );
-    }
-
-    if (patient.status === 'ARCHIVED') {
-      throw new BadRequestException(
-        'No se puede agendar a un paciente archivado; restáuralo antes',
-      );
-    }
-
-    const clinicalProcess =
-      await this.resolveClinicalProcess(
-        workspaceId,
-        dto.patientId,
-        dto.clinicalProcessId,
-      );
-
-    const therapistId =
-      await this.resolveTherapistId(
-        workspaceId,
-        actor,
-        dto.therapistId ??
-          clinicalProcess.therapistId,
-      );
-
-    if (
-      therapistId !==
-      clinicalProcess.therapistId
-    ) {
-      throw new BadRequestException(
-        'El terapeuta de la sesión debe coincidir con el terapeuta responsable del proceso clínico',
-      );
-    }
+    const { clinicalProcess, therapistId } = await resolveBookingTarget(this.prisma, workspaceId, actor, dto);
 
     if (dto.notes !== undefined) {
       await this.assertCanWriteNotesFor(workspaceId, actor, therapistId, dto.patientId);
@@ -715,73 +652,6 @@ export class SessionsService {
     );
   }
 
-  private async resolveClinicalProcess(
-    workspaceId: string,
-    patientId: string,
-    requestedProcessId?: string,
-  ) {
-    if (requestedProcessId) {
-      const clinicalProcess =
-        await this.prisma.clinicalProcess.findFirst({
-          where: {
-            id: requestedProcessId,
-            workspaceId,
-            patientId,
-          },
-        });
-
-      if (!clinicalProcess) {
-        throw new BadRequestException(
-          'El proceso clínico indicado no pertenece al paciente',
-        );
-      }
-
-      if (
-        clinicalProcess.status !==
-        'ACTIVE'
-      ) {
-        throw new BadRequestException(
-          'Solo se pueden crear sesiones dentro de un proceso clínico activo',
-        );
-      }
-
-      return clinicalProcess;
-    }
-
-    const activeProcesses =
-      await this.prisma.clinicalProcess.findMany({
-        where: {
-          workspaceId,
-          patientId,
-          status: 'ACTIVE',
-        },
-
-        orderBy: {
-          updatedAt: 'desc',
-        },
-
-        take: 2,
-      });
-
-    if (
-      activeProcesses.length === 0
-    ) {
-      throw new BadRequestException(
-        'El paciente no tiene ningún proceso clínico activo. Abre un proceso antes de programar la sesión.',
-      );
-    }
-
-    if (
-      activeProcesses.length > 1
-    ) {
-      throw new BadRequestException(
-        'El paciente tiene varios procesos clínicos activos. Debes indicar a cuál pertenece la sesión.',
-      );
-    }
-
-    return activeProcesses[0];
-  }
-
   private assertValidRange(
     startsAt: Date,
     endsAt: Date,
@@ -806,57 +676,6 @@ export class SessionsService {
         'endsAt debe ser posterior a startsAt',
       );
     }
-  }
-
-  private async resolveTherapistId(
-    workspaceId: string,
-    actor: AuthUser,
-    requestedTherapistId?: string,
-  ) {
-    if (
-      actor.role === 'THERAPIST'
-    ) {
-      if (
-        requestedTherapistId &&
-        requestedTherapistId !==
-          actor.sub
-      ) {
-        throw new ForbiddenException(
-          'Un terapeuta solo puede agendarse sesiones a sí mismo',
-        );
-      }
-
-      return actor.sub;
-    }
-
-    if (!requestedTherapistId) {
-      throw new BadRequestException(
-        'therapistId es obligatorio para agendar en nombre de un profesional',
-      );
-    }
-
-    const membership =
-      await this.prisma.workspaceMember.findFirst({
-        where: {
-          userId:
-            requestedTherapistId,
-          workspaceId,
-          status: 'ACTIVE',
-        },
-      });
-
-    if (
-      !membership ||
-      !THERAPIST_CAPABLE_ROLES.includes(
-        membership.role,
-      )
-    ) {
-      throw new BadRequestException(
-        'El profesional indicado no pertenece a este workspace o no puede dar sesiones',
-      );
-    }
-
-    return requestedTherapistId;
   }
 
   private assertCanManage(

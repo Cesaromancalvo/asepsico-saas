@@ -206,6 +206,20 @@ export async function rejectPendingRequestsOfTherapist(tx: Tx, workspaceId: stri
  * correo ni SMS). Llamar con el lock de la agenda del profesional tomado.
  */
 export async function rejectPendingRequestsOfSession(tx: Tx, workspaceId: string, sessionId: string, actorId: string) {
+  const changed = await rejectRequestsOfMovedSessions(tx, workspaceId, sessionId, actorId);
+  await notifyPatientOfRequestUpdates(tx, workspaceId, changed, 'REJECTED');
+  return changed.map((row) => row.id);
+}
+
+/**
+ * Igual, para varias citas de una serie que se mueven a la vez y SIN aviso propio: lo cubre el aviso
+ * único de citas movidas, que crea quien llama.
+ */
+export async function rejectPendingRequestsOfMovedSeries(tx: Tx, workspaceId: string, sessionIds: string[], actorId: string) {
+  return (await rejectRequestsOfMovedSessions(tx, workspaceId, { in: sessionIds }, actorId)).map((row) => row.id);
+}
+
+async function rejectRequestsOfMovedSessions(tx: Tx, workspaceId: string, sessionId: string | { in: string[] }, actorId: string) {
   const pending = await tx.appointmentRequest.findMany({
     where: { workspaceId, sessionId, status: 'PENDING', type: { in: ['RESCHEDULE', 'CANCEL'] } },
     orderBy: { id: 'asc' },
@@ -216,22 +230,21 @@ export async function rejectPendingRequestsOfSession(tx: Tx, workspaceId: string
     await tx.auditLog.createMany({
       data: changed.map((row) => ({
         workspaceId, actorId, action: 'APPOINTMENT_REQUEST_REJECTED', entityType: 'AppointmentRequest', entityId: row.id,
-        metadata: { patientId: row.patientId, therapistId: row.therapistId, type: row.type, reason: 'CONTACT_PRACTICE', cause: 'SESSION_RESCHEDULED_BY_STAFF', sessionId },
+        metadata: { patientId: row.patientId, therapistId: row.therapistId, type: row.type, reason: 'CONTACT_PRACTICE', cause: 'SESSION_RESCHEDULED_BY_STAFF', sessionId: row.sessionId },
       })),
     });
-    await notifyPatientOfRequestUpdates(tx, workspaceId, changed, 'REJECTED');
   }
-  return changed.map((row) => row.id);
+  return changed;
 }
 
 /**
- * La consulta cancela la cita desde la agenda: sus solicitudes del portal PENDIENTES se cierran en la
+ * La consulta cancela la cita (o varias de una serie) desde la agenda: sus solicitudes del portal PENDIENTES se cierran en la
  * misma transacción (ver closeRequestsOfCancelledSessions). Llamar con el lock de la agenda del
  * profesional tomado.
  */
-export async function closePendingRequestsOfCancelledSession(tx: Tx, workspaceId: string, sessionId: string, actorId: string) {
+export async function closePendingRequestsOfCancelledSession(tx: Tx, workspaceId: string, sessionId: string | string[], actorId: string) {
   const pending = await tx.appointmentRequest.findMany({
-    where: { workspaceId, sessionId, status: 'PENDING', type: { in: ['RESCHEDULE', 'CANCEL'] } },
+    where: { workspaceId, sessionId: Array.isArray(sessionId) ? { in: sessionId } : sessionId, status: 'PENDING', type: { in: ['RESCHEDULE', 'CANCEL'] } },
     orderBy: { id: 'asc' },
     select: PENDING_SELECT,
   });

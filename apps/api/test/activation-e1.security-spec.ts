@@ -348,7 +348,8 @@ describe('Primer minuto guiado · citas desde el día de entrada', () => {
     expect(result).toEqual({ redated: true, shiftDays: 7, sessions: 2 });
     const read = db.__calls.find((c: any) => c.op === 'session.findMany');
     expect(read.args.where).toEqual({ workspaceId: 'ws-1', patient: { workspaceId: 'ws-1', isDemo: true } });
-    expect(read.args.select).toEqual({ id: true, startsAt: true, endsAt: true });
+    // Solo metadatos de agenda (seriesSlotAt: hora de pauta de las citas periódicas).
+    expect(read.args.select).toEqual({ id: true, startsAt: true, endsAt: true, seriesSlotAt: true });
     const updates = db.__calls.filter((c: any) => c.op === 'session.updateMany');
     expect(updates).toHaveLength(2);
     for (const u of updates) {

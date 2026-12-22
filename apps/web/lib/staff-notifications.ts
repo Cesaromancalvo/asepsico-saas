@@ -73,6 +73,15 @@ export const CHANGE_LABEL: Record<AppointmentChangeKind, string> = {
   REQUEST_REJECTED: 'Solicitud rechazada',
 };
 
+/** Etiqueta del aviso: en plural si el cambio afecta a varias citas que se repiten. */
+export function changeLabel(change: { change: AppointmentChangeKind; seriesCount?: number }): string {
+  if ((change.seriesCount ?? 1) > 1) {
+    if (change.change === 'RESCHEDULED_BY_STAFF') return 'Citas movidas';
+    if (change.change === 'CANCELLED_BY_STAFF') return 'Citas canceladas';
+  }
+  return CHANGE_LABEL[change.change];
+}
+
 /** Color del chip según el tipo de cambio (clases del design system). */
 export function changeTone(change: AppointmentChangeKind): 'chip-violet' | 'chip-amber' | 'chip-red' | 'chip-green' | 'chip-neutral' {
   switch (change) {

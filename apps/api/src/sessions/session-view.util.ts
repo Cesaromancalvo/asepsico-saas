@@ -22,6 +22,8 @@ export const SESSION_SUMMARY_SELECT = {
   type: true,
   location: true,
   videoCallUrl: true,
+  // Citas periódicas: id opaco de la serie (null = cita suelta). Dato de agenda, también para recepción.
+  seriesId: true,
   createdAt: true,
   updatedAt: true,
 } as const satisfies Prisma.SessionSelect;

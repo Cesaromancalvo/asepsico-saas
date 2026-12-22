@@ -78,11 +78,18 @@ export class SampleDataGuideService {
       });
       if (claim.count !== 1) return NOTHING;
 
-      const sessions = await tx.session.findMany({ where: { workspaceId, patient: demoPatient }, select: { id: true, startsAt: true, endsAt: true } });
+      const sessions = await tx.session.findMany({ where: { workspaceId, patient: demoPatient }, select: { id: true, startsAt: true, endsAt: true, seriesSlotAt: true } });
+      const byId = new Map(sessions.map((s) => [s.id, s]));
       const plan = planRedate(sessions, datedAt, now);
       let moved = 0;
       for (const s of plan.sessions) {
-        const { count } = await tx.session.updateMany({ where: { id: s.id, workspaceId, patient: demoPatient }, data: { startsAt: s.startsAt, endsAt: s.endsAt } });
+        // Cita de una serie creada a mano en la prueba: su hora de pauta se desplaza lo mismo que la cita.
+        const before = byId.get(s.id);
+        const seriesSlotAt = before?.seriesSlotAt ? new Date(before.seriesSlotAt.getTime() + s.startsAt.getTime() - before.startsAt.getTime()) : undefined;
+        const { count } = await tx.session.updateMany({
+          where: { id: s.id, workspaceId, patient: demoPatient },
+          data: { startsAt: s.startsAt, endsAt: s.endsAt, ...(seriesSlotAt ? { seriesSlotAt } : {}) },
+        });
         moved += count;
       }
       await tx.auditLog.create({

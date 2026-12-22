@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import Link from 'next/link';
+import type { CreateSessionSeriesRequest } from '@asepsico/contracts';
 import Sidebar from '../../components/Sidebar';
 import Icon, { IconName } from '../../components/Icon';
 import { api } from '@/lib/api';
@@ -16,6 +17,24 @@ import { queryId, sessionHref } from '@/lib/routes';
 import RescheduleSessionForm from '@/components/RescheduleSessionForm';
 import { canRescheduleSession, PENDING_REQUESTS_NOTICE, rescheduleNoticeDate } from '@/lib/reschedule';
 import { AGENDA_FOCUS_EVENT, takeAgendaFocus } from '@/lib/agenda-focus';
+import CancelSeriesDialog from '@/components/CancelSeriesDialog';
+import { RepeatFields, SeriesPreviewPanel, SeriesResultDetails } from '@/components/SessionSeries';
+import {
+  buildRecurrence,
+  countCitas,
+  createdResult,
+  createSeries,
+  DEFAULT_REPEAT,
+  DOUBLE_CLICK_MS,
+  noDatesPreview,
+  previewSeries,
+  RepeatField,
+  RepeatForm,
+  seriesErrorField,
+  seriesErrorMessage,
+  SeriesResult,
+  SessionSeriesPreview,
+} from '@/lib/session-series';
 import SessionMenu, { SessionMenuItem } from '@/components/SessionMenu';
 import { cancelSessionQuestion, canCloseSession, isOwnSession, outcomeNotice } from '@/lib/session-outcome';
 
@@ -71,6 +90,8 @@ type Session = {
   endsAt: string;
   status: SessionStatus;
   type: SessionType;
+  // Citas que se repiten: las que se crearon juntas comparten este id. null = cita suelta.
+  seriesId?: string | null;
   location?: string | null;
   videoCallUrl?: string | null;
   // GET /sessions (listado) no devuelve notes ni internalSummary: solo metadatos. Las notas
@@ -239,6 +260,11 @@ function plural(count: number, singular: string, pluralForm: string) {
   return `${count} ${count === 1 ? singular : pluralForm}`;
 }
 
+function seriesButtonLabel(saving: boolean, preview: SessionSeriesPreview | null) {
+  if (preview) return saving ? 'Creando…' : preview.available ? `Crear ${countCitas(preview.available)}` : 'Crear citas';
+  return saving ? 'Buscando…' : 'Ver las fechas';
+}
+
 export default function AgendaPage() {
 
   // Las notas de sesión son contenido clínico: solo las escribe el profesional de la sesión,
@@ -276,6 +302,25 @@ export default function AgendaPage() {
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] =
     useState('');
+  // Citas que se repiten: opciones, vista previa de las fechas y resultado de la última operación.
+  const [repeat, setRepeat] = useState(false);
+  const [repeatForm, setRepeatForm] = useState<RepeatForm>(DEFAULT_REPEAT);
+  const [note, setNote] = useState('');
+  const [preview, setPreview] = useState<SessionSeriesPreview | null>(null);
+  const [previewStale, setPreviewStale] = useState(false);
+  const [seriesError, setSeriesError] = useState('');
+  const [seriesErrorAt, setSeriesErrorAt] = useState<RepeatField | null>(null);
+  const [seriesResult, setSeriesResult] = useState<SeriesResult | null>(null);
+  const [cancelling, setCancelling] = useState<Session | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const countRef = useRef<HTMLInputElement>(null);
+  const untilRef = useRef<HTMLInputElement>(null);
+  const previewHeading = useRef<HTMLHeadingElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const seriesBusy = useRef(false);
+  const previewShownAt = useRef(0);
+  // Sube con cada cambio de los datos: una respuesta de antes del cambio se descarta.
+  const previewTurn = useRef(0);
   // La carga de la semana falló (distinto de un error al guardar): las columnas no dicen «Sin sesiones».
   const [loadFailed, setLoadFailed] = useState(false);
 
@@ -314,6 +359,19 @@ export default function AgendaPage() {
       activeProcess?.status === 'ACTIVE' &&
       activeProcess.therapist?.id === viewer.userId,
   );
+
+  // Una nota escrita no pasa a otro paciente que no la admite (el campo desaparece, como siempre).
+  useEffect(() => {
+    if (!canWriteNotes) setNote('');
+  }, [canWriteNotes]);
+
+  useEffect(() => {
+    if (preview) previewHeading.current?.focus();
+  }, [preview]);
+
+  useEffect(() => {
+    if (seriesResult) resultRef.current?.focus();
+  }, [seriesResult]);
 
   async function loadAgenda() {
     try {
@@ -446,7 +504,110 @@ export default function AgendaPage() {
       );
   }
 
+  /** La vista previa deja de valer: han cambiado los datos o se cierra el formulario. */
+  function dropPreview(stale: boolean) {
+    previewTurn.current += 1;
+    setPreviewStale(stale && (preview !== null || previewStale));
+    setPreview(null);
+    setSeriesError('');
+    setSeriesErrorAt(null);
+  }
+
+  function resetRepeat() {
+    dropPreview(false);
+    setRepeat(false);
+    setRepeatForm(DEFAULT_REPEAT);
+    setNote('');
+  }
+
+  function failSeries(message: string, field: RepeatField | null) {
+    setSeriesError(message);
+    setSeriesErrorAt(field);
+    if (field === 'count') countRef.current?.focus();
+    else if (field === 'until') untilRef.current?.focus();
+    else if (field === 'startsAt') formRef.current?.querySelector<HTMLInputElement>('[name="startsAt"]')?.focus();
+  }
+
+  /** Mismos datos que una cita suelta, sin nota (las citas que se repiten no la admiten). */
+  function seriesRequest(form: HTMLFormElement): { error: string; field: RepeatField | null } | { patientName: string; body: CreateSessionSeriesRequest } {
+    const data = new FormData(form);
+    const text = (name: string) => String(data.get(name) || '').trim();
+    const start = new Date(text('startsAt'));
+    const patient = patients.find((item) => item.id === text('patientId'));
+    if (!patient) return { error: 'Selecciona un paciente.', field: null };
+    if (Number.isNaN(start.getTime())) return { error: 'La fecha de inicio no es válida.', field: 'startsAt' };
+    if (start.getTime() <= Date.now()) return { error: 'La primera cita tiene que ser en el futuro. Cambia la fecha o la hora de inicio.', field: 'startsAt' };
+    const built = buildRecurrence(repeatForm, text('startsAt').slice(0, 10));
+    if ('error' in built) return built;
+    const processId = patient.summary?.activeProcess?.id;
+    return {
+      patientName: `${patient.firstName} ${patient.lastName}`,
+      body: {
+        patientId: patient.id,
+        ...(processId ? { clinicalProcessId: processId } : {}),
+        startsAt: start.toISOString(),
+        endsAt: new Date(start.getTime() + Number(data.get('duration') || 50) * 60_000).toISOString(),
+        type: (text('type') || 'INDIVIDUAL') as SessionType,
+        ...(text('location') ? { location: text('location') } : {}),
+        ...(text('videoCallUrl') ? { videoCallUrl: text('videoCallUrl') } : {}),
+        recurrence: built.recurrence,
+      },
+    };
+  }
+
+  /** «Ver las fechas» y, con la vista previa delante, «Crear N citas». */
+  async function submitSeries(form: HTMLFormElement) {
+    if (seriesBusy.current) return;
+    if (preview && (!preview.available || Date.now() - previewShownAt.current < DOUBLE_CLICK_MS)) return;
+    if (note.trim()) {
+      setSeriesError('Las citas que se repiten se crean sin nota. Quita la nota para continuar.');
+      setSeriesErrorAt(null);
+      return;
+    }
+    const request = seriesRequest(form);
+    if ('error' in request) {
+      failSeries(request.error, request.field);
+      return;
+    }
+    const creating = preview !== null;
+    const turn = previewTurn.current;
+    seriesBusy.current = true;
+    setSaving(true);
+    setError('');
+    setSuccessMessage('');
+    setSeriesResult(null);
+    setSeriesError('');
+    setSeriesErrorAt(null);
+    try {
+      if (!creating) {
+        const found = await previewSeries(request.body);
+        if (previewTurn.current !== turn) return;
+        previewShownAt.current = Date.now();
+        setPreviewStale(false);
+        setPreview(found);
+        return;
+      }
+      const created = await createSeries(request.body);
+      form.reset();
+      setSelectedPatientId('');
+      setNewSessionOpen(false);
+      resetRepeat();
+      setSeriesResult(createdResult(request.patientName, created));
+      await loadAgenda();
+    } catch (err) {
+      if (!creating && previewTurn.current !== turn) return;
+      const none = noDatesPreview(err, preview?.timeZone ?? '');
+      if (none) setPreview(none);
+      failSeries(seriesErrorMessage(err, creating ? 'create' : 'preview'), seriesErrorField(err, repeatForm.ends));
+    } finally {
+      seriesBusy.current = false;
+      setSaving(false);
+    }
+  }
+
   function closeNewSessionForm() {
+    resetRepeat();
+    setSeriesResult(null);
     setNewSessionOpen(false);
     setSelectedPatientId('');
     setError('');
@@ -459,6 +620,10 @@ export default function AgendaPage() {
     event.preventDefault();
 
     const form = event.currentTarget;
+    if (repeat) {
+      await submitSeries(form);
+      return;
+    }
     const formData = new FormData(form);
 
     const startsAtValue = String(
@@ -582,6 +747,7 @@ export default function AgendaPage() {
       });
 
       form.reset();
+      resetRepeat();
       setSelectedPatientId('');
       setNewSessionOpen(false);
       setSuccessMessage(
@@ -607,6 +773,7 @@ export default function AgendaPage() {
     try {
       setError('');
       setSuccessMessage('');
+      setSeriesResult(null);
 
       await api(`/sessions/${sessionId}/close`, {
         method: 'PATCH',
@@ -678,7 +845,9 @@ export default function AgendaPage() {
         onSelect: () => {
           setError('');
           setSuccessMessage('');
+          setSeriesResult(null);
           setNewSessionOpen(false);
+          resetRepeat();
           setReschedulingId(session.id);
         },
       });
@@ -697,6 +866,11 @@ export default function AgendaPage() {
           // Única acción con consecuencias para el paciente: pide confirmación (A7), mismo patrón
           // que Biblioteca y Mensajes. Si se rechaza, no cambia nada.
           onSelect: () => {
+            // Si se repite y es futura: «Solo esta» o «Esta y las siguientes».
+            if (session.seriesId && new Date(session.startsAt).getTime() > Date.now()) {
+              setCancelling(session);
+              return;
+            }
             const question = cancelSessionQuestion(getPatientName(session), formatTime(session.startsAt), session.startsAt);
             if (window.confirm(question)) void closeSession(session.id, 'CANCELLED');
           },
@@ -717,6 +891,9 @@ export default function AgendaPage() {
     }
     if (session.location) {
       details.push({ term: 'Ubicación', value: session.location });
+    }
+    if (session.seriesId) {
+      details.push({ term: 'Se repite', value: 'Sí, con otras citas' });
     }
     // Recepción no recibe clinicalProcess ni su id: el aviso solo cuando de verdad no hay proceso.
     if (!session.clinicalProcess && !session.clinicalProcessId && session.hasClinicalProcess !== true) {
@@ -854,6 +1031,7 @@ export default function AgendaPage() {
               onClick={() => {
                 setError('');
                 setSuccessMessage('');
+                setSeriesResult(null);
                 setReschedulingId(null);
                 setNewSessionOpen(true);
               }}
@@ -933,6 +1111,26 @@ export default function AgendaPage() {
           </div>
         )}
 
+        {seriesResult && (
+          <div ref={resultRef} className="dashboard-card cp-result" role="status" tabIndex={-1}>
+            <SeriesResultDetails result={seriesResult} />
+            <button type="button" className="small-secondary" onClick={() => setSeriesResult(null)}>Entendido</button>
+          </div>
+        )}
+
+        <CancelSeriesDialog
+          session={cancelling}
+          patientName={cancelling ? getPatientName(cancelling) : ''}
+          onClose={() => setCancelling(null)}
+          onCancelOne={() => { if (cancelling) void closeSession(cancelling.id, 'CANCELLED'); }}
+          onCancelled={(result) => {
+            setError('');
+            setSuccessMessage('');
+            setSeriesResult(result);
+            void loadAgenda();
+          }}
+        />
+
         <div ref={formTopRef} className="agenda-form-anchor" />
 
         {reschedulingSession && (
@@ -941,11 +1139,12 @@ export default function AgendaPage() {
             session={reschedulingSession}
             patientName={getPatientName(reschedulingSession)}
             onCancel={() => setReschedulingId(null)}
-            onSaved={async (_updated, range, timeZone) => {
+            onSaved={async (_updated, range, timeZone, series) => {
               const movedSessionId = reschedulingSession.id;
               setReschedulingId(null);
               setError('');
-              setSuccessMessage(
+              setSeriesResult(series ?? null);
+              setSuccessMessage(series ? '' :
                 `Cita de ${getPatientName(reschedulingSession)} movida al ${rescheduleNoticeDate(range.startsAt, timeZone)}. ${PENDING_REQUESTS_NOTICE}`,
               );
               setMovedId(movedSessionId);
@@ -980,8 +1179,14 @@ export default function AgendaPage() {
             </div>
 
             <form
+              ref={formRef}
               className="agenda-form"
               onSubmit={createSession}
+              onChange={(event) => {
+                // Solo lo que cambia las fechas o sus choques: la ubicación o el enlace no.
+                const { name } = event.target as unknown as { name?: string };
+                if (repeat && ['patientId', 'startsAt', 'duration'].includes(name ?? '')) dropPreview(true);
+              }}
             >
               <label>
                 <span>Paciente</span>
@@ -1135,6 +1340,8 @@ export default function AgendaPage() {
                   name="startsAt"
                   type="datetime-local"
                   required
+                  aria-invalid={repeat && seriesErrorAt === 'startsAt' ? true : undefined}
+                  aria-describedby={repeat && seriesErrorAt === 'startsAt' ? 'cp-error' : undefined}
                   defaultValue={defaultSessionDate}
                 />
               </label>
@@ -1168,6 +1375,17 @@ export default function AgendaPage() {
                 </select>
               </label>
 
+              <RepeatFields
+                enabled={repeat}
+                form={repeatForm}
+                onToggle={(enabled) => { setRepeat(enabled); dropPreview(false); }}
+                onChange={(form) => { setRepeatForm(form); dropPreview(true); }}
+                errorField={seriesErrorAt}
+                errorId="cp-error"
+                countRef={countRef}
+                untilRef={untilRef}
+              />
+
               <label>
                 <span>Ubicación</span>
 
@@ -1190,16 +1408,40 @@ export default function AgendaPage() {
                 />
               </label>
 
-              {canWriteNotes && (
+              {canWriteNotes && repeat && !note.trim() && (
+                <p className="agenda-form-notes cp-note">Las citas que se repiten se crean sin nota.</p>
+              )}
+
+              {canWriteNotes && repeat && note.trim() !== '' && (
+                <div className="agenda-form-notes cp-warning" role="status">
+                  <p>Las citas que se repiten se crean sin nota, así que esta no se guardaría. Cópiala si la necesitas y quítala para continuar, o desmarca «Repetir».</p>
+                  <button type="button" className="small-secondary" onClick={() => { setNote(''); setSeriesError(''); }}>Quitar la nota</button>
+                </div>
+              )}
+
+              {canWriteNotes && (!repeat || note.trim() !== '') && (
                 <label className="agenda-form-notes">
                   <span>Notas</span>
 
                   <textarea
                     name="notes"
                     rows={3}
+                    value={note}
+                    onChange={(event) => setNote(event.target.value)}
                     placeholder="Ej.: traer el justificante; llega 10 min tarde"
                   />
                 </label>
+              )}
+
+              {repeat && preview && <SeriesPreviewPanel preview={preview} headingRef={previewHeading} />}
+
+              {repeat && (
+                <div className="agenda-form-notes cp-feedback">
+                  {seriesError && <p id="cp-error" className="agenda-error" role="alert">{seriesError}</p>}
+                  <p className="cp-note" role="status">
+                    {previewStale && !seriesError ? 'Has cambiado los datos. Vuelve a ver las fechas antes de crear las citas.' : ''}
+                  </p>
+                </div>
               )}
 
               <div className="agenda-form-actions">
@@ -1216,10 +1458,13 @@ export default function AgendaPage() {
                   className="primary-action"
                   disabled={
                     saving ||
-                    !selectedPatientId
+                    !selectedPatientId ||
+                    (repeat && preview?.available === 0)
                   }
                 >
-                  {saving
+                  {repeat
+                    ? seriesButtonLabel(saving, preview)
+                    : saving
                     ? 'Guardando...'
                     : 'Guardar sesión'}
                 </button>

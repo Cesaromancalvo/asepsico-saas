@@ -40,6 +40,7 @@ La numeración se corresponde con los archivos `SPRINT_X_*.md` incluidos en el r
 | Sprint 19 | Salida de Vercel, web estática y arreglos previos al piloto demo (27/10/2026) | `SPRINT_19_SALIDA_VERCEL_Y_ARREGLOS_PREPILOTO.md` | Implementado (PR #43–#47 en `main`, `1930b55`) | CI con los 2 checks en verde en cada PR y en `1930b55`; revisión de seguridad aprobada en #44, #45 y #47 y condiciones C4 incorporadas en #43; cifras de tests por suite no recogidas; ensayo de alta del piloto demo correcto el 27/10 (comunicado, sin acta en el repo) | BETA (solo demo, sin datos reales); comprobación en producción pendiente |
 | Sprint 20 | «Mover cita», contraseñas por soporte y cierre de la lista de espera v5 (28–30/10/2026) | `SPRINT_20_MOVER_CITA_Y_CIERRE_LISTA_ESPERA.md` | Implementado (PR #48–#52 en `main`, `4057655`); sin migraciones | PR #51: 1695 tests de seguridad con PostgreSQL real y 241 de web, build y punta a punta en verde; CI con los 2 checks en verde en el último commit de cada PR y en `4057655`; revisión de seguridad aprobada en #51 y #52 y condiciones incorporadas en #50; botón de mover cita presente en la web publicada (solo `GET`) | BETA (solo demo, sin datos reales) |
 | Sprint 21 | Avisos al equipo, lista de espera v6, privacidad de la web y recepción sin datos del proceso clínico (02–08/11/2026) | `SPRINT_21_AVISOS_LISTA_ESPERA_V6_Y_RECEPCION.md` | Implementado (PR #54–#60 en `main`, `18dcec7`); migración 40 aplicada en producción el 07/11/2026 | #54: integración con BD real 80/80; #55: web 271/271; #58: 1721 tests de seguridad (06/11); sin recuentos para #56, #57, #59 y #60; CI con los 2 checks en verde en el último commit de cada PR y en `18dcec7`; revisión de seguridad aprobada en #54, #55, #58 y #59; smoke 9b con `ASSISTANT` en el CI | BETA (solo demo, sin datos reales); comprobación en producción con una cuenta de recepción pendiente |
+| Sprint 22 | Citas periódicas (22/12/2026) | `SPRINT_22_CITAS_PERIODICAS.md` | Implementado en la rama `feat/citas-periodicas`; **pendiente de publicar** (sin fusionar ni desplegar); migración 47 pendiente de aplicar, antes de la fusión | En local: 2287 tests de API con PostgreSQL real, 523 de web, typecheck, build y smoke en verde; 76 comprobaciones HTTP y 56 de navegador; revisión de seguridad aprobada; CI de GitHub pendiente | BETA (solo demo, sin datos reales); comprobación en producción pendiente |
 
 ## Evidencia acumulada relevante
 
@@ -57,6 +58,7 @@ La numeración se corresponde con los archivos `SPRINT_X_*.md` incluidos en el r
 - Sprint 19 (PR #43–#47): `Typecheck, tests and build` y `PostgreSQL migrations and real HTTP smoke test` en verde en cada PR y en `1930b55`. Sin recuentos por suite.
 - Sprint 20 (PR #48–#52): según el PR #51, **1695** tests de seguridad con PostgreSQL real y **241** de web, build y punta a punta en verde. Dos checks del CI en verde en el último commit de cada PR y en el merge `4057655` (30/10/2026). Sin recuentos para #48, #50 y #52.
 - Sprint 21 (PR #54–#60): según las descripciones de los PR, #54 con integración con base de datos real **80/80** y `test:security` sin fallos; #55 con web **271/271** e integración **80/80**; #58 con **1721** tests de seguridad (06/11, los de base de datos en el CI). Dos checks del CI en verde en el último commit de cada PR y en el merge `18dcec7` (consulta del 08/11/2026). Sin recuentos para #56, #57, #59 y #60.
+- Sprint 22 (citas periódicas, sin publicar): sobre `b0f60ea`, **102 suites y 2287 tests** de API con PostgreSQL real, **40 suites y 523 tests** de web, typecheck, build y smoke en verde, **76** comprobaciones HTTP y **56** de navegador. Tras los dos últimos textos de pantalla (`4e56553`), typecheck, 523 tests de web y build en verde. Sin ejecución en el CI de GitHub todavía.
 
 ### Backup y restauración
 
@@ -259,6 +261,21 @@ Estado: **Implementado (PR #54–#60 en `main`, `18dcec7`); BETA solo para demo 
 - **Operación:** la API del piloto demo pasa a un plan de pago de Render sin suspensión por inactividad (07/11/2026).
 
 Pendiente: retirar la v5 el 13/11/2026 (paso 14); fusionar y publicar los emails al equipo con la privacidad para profesionales `demo-1.3` (rama `feat/email-staff-web`, prevista el 09/11/2026; riesgos B2 y B4 abiertos antes de los emails a pacientes); filtro y más de 100 citas en la agenda de recepción; pantalla de importación de pacientes; retención de los avisos del personal; comprobación en producción con una cuenta de recepción; revisión por abogado de los textos de privacidad.
+
+### Entre el Sprint 21 y el Sprint 22 (sin documento de sprint propio)
+
+Fusionados en `main` del 08/11 al 22/12 los PR #61–#84. Su detalle y sus cifras viven en cada PR y no se marcan aquí como validados. Entre otros: avisos por email al equipo (#63), lista de espera v7 y retirada de la v5 y la v6 (#64 y #69), espacio de prueba con pacientes inventados y su guía (#67 y #81), agenda semanal (#78), recordatorios en el espacio de prueba y «Preparar la sesión» (#83) y arreglos de las citas del portal (#82 y #84). Con ellos quedan cerrados los pendientes del Sprint 21 sobre la retirada de la v5 y la fusión de los emails al equipo.
+
+### Sprint 22 — Citas periódicas (22/12/2026)
+
+Estado: **Implementado en la rama `feat/citas-periodicas`; pendiente de publicar**. BETA solo para demo (sin datos de pacientes reales). Documento: `SPRINT_22_CITAS_PERIODICAS.md`.
+
+- Crear de una vez de 2 a 26 citas, semanales o quincenales, con vista previa. Las fechas que chocan no se crean ni se sustituyen.
+- Mover o cancelar «solo esta» o «esta y las siguientes», solo con el profesional de la cita. Si al mover alguna de las siguientes no cabe, no se mueve ninguna hasta aceptarlo.
+- Al mover o cancelar, un solo aviso al paciente en su portal, sin correo. El portal enseña hasta 60 próximas citas.
+- Migración aditiva `20261222132826_citas_periodicas`, que **se aplica antes de fusionar**.
+
+Pendiente: migración, CI, fusión y despliegue; comprobación en producción, en Safari, Firefox y un móvil físico, y con lector de pantalla. No tiene en cuenta los bloqueos de disponibilidad, como las vacaciones (la vista previa lo avisa).
 
 ### Fase B — Hardening RGPD y preparación jurídica
 

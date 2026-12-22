@@ -17,6 +17,7 @@ import {
   portalCancel, portalCreate, portalOptions, portalRequests, portalReschedule, portalSlots, portalWithdraw,
 } from '@/lib/booking-client';
 import Icon, { EmptyState } from './Icon';
+import { ShowAllAppointments, useShowAll } from './PortalAppointments';
 
 /*
  * "Pedir cita" en el portal del paciente.
@@ -236,6 +237,7 @@ export function BookingPanel(props: BookingPanelProps) {
   const { options, requests, slots, slotsState, therapistId, busy, feedback, rescheduleOf } = props;
   const [selected, setSelected] = useState<PortalSlotContract | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+  const list = useShowAll<HTMLLIElement>();
   const ids = useId();
 
   // Un cambio de profesional, de modo o de huecos descarta la hora elegida.
@@ -326,8 +328,8 @@ export function BookingPanel(props: BookingPanelProps) {
           <article className="portal-card bk-card">
             <h2 className="portal-card-title"><span className="portal-card-icon"><Icon name="clock" size={18} /></span>Cambiar o cancelar una cita</h2>
             <ul className="bk-list">
-              {reschedulable.map((appointment) => (
-                <li key={appointment.id} className="portal-item">
+              {list.visible(reschedulable).map((appointment, index) => (
+                <li key={appointment.id} className="portal-item" {...list.extraProps(index)}>
                   <strong>{longDateTimeLabel(appointment.startsAt, timeZone)}</strong>
                   <span>Con {personName(appointment.therapist)}</span>
                   {appointment.hasPendingRequest && <span className="ui-chip chip-amber">Solicitud en curso</span>}
@@ -352,6 +354,7 @@ export function BookingPanel(props: BookingPanelProps) {
                 </li>
               ))}
             </ul>
+            <ShowAllAppointments total={reschedulable.length} expanded={list.expanded} onToggle={list.toggle} />
           </article>
         )}
 

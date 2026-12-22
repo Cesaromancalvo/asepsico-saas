@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -13,6 +14,7 @@ import {
   ApiBearerAuth,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 
 import {
   AuthUser,
@@ -28,8 +30,13 @@ import { PatientAgendaQueryDto } from './dto/patient-agenda-query.dto';
 import { PatientAgendaService } from './patient-agenda.service';
 import { RescheduleSessionDto, RescheduleSessionTimesDto } from './dto/reschedule-session.dto';
 import { UpdateSessionNotesDto } from './dto/update-session-notes.dto';
+import { SessionSeriesService } from './session-series.service';
+import { CreateSessionSeriesDto, RescheduleSessionSeriesDto } from './dto/session-series.dto';
 import { SessionsService } from './sessions.service';
 import { SessionPreparationService } from './session-preparation.service';
+
+/** Alta, mover y cancelar en bloque: hasta 26 citas por petición, así que menos peticiones por minuto. */
+const SERIES_WRITE_THROTTLE = { default: { limit: 20, ttl: 60_000 } };
 
 @ApiTags('sessions')
 @ApiBearerAuth()
@@ -40,6 +47,7 @@ export class SessionsController {
     private readonly sessions: SessionsService,
     private readonly agenda: PatientAgendaService,
     private readonly preparation: SessionPreparationService,
+    private readonly series: SessionSeriesService,
   ) {}
 
   @Get()
@@ -115,6 +123,40 @@ export class SessionsController {
       user,
       dto,
     );
+  }
+
+  /**
+   * Citas periódicas: vista previa (no escribe), alta y «esta y las siguientes». Mismos roles que una
+   * cita suelta. Contrato y códigos de error en packages/contracts/src/session-series.ts.
+   */
+  @Post('series/preview')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @HttpCode(200)
+  previewSeries(@CurrentUser() user: AuthUser, @Body() dto: CreateSessionSeriesDto) {
+    return this.series.preview(user.workspaceId, user, dto);
+  }
+
+  @Post('series')
+  @Throttle(SERIES_WRITE_THROTTLE)
+  createSeries(@CurrentUser() user: AuthUser, @Body() dto: CreateSessionSeriesDto) {
+    return this.series.create(user.workspaceId, user, dto);
+  }
+
+  @Get(':id/series')
+  seriesScope(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.series.scope(user.workspaceId, user, id);
+  }
+
+  @Patch(':id/series/reschedule')
+  @Throttle(SERIES_WRITE_THROTTLE)
+  moveSeries(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: RescheduleSessionSeriesDto) {
+    return this.series.reschedule(user.workspaceId, user, id, dto);
+  }
+
+  @Patch(':id/series/cancel')
+  @Throttle(SERIES_WRITE_THROTTLE)
+  cancelSeries(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.series.cancel(user.workspaceId, user, id);
   }
 
   /**

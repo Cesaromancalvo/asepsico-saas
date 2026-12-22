@@ -12,9 +12,15 @@ import type { Prisma } from '@prisma/client';
 export const ACTION_PORTAL_OPENED = 'SAMPLE_PORTAL_ACCESS_ISSUED';
 export const ACTION_TASK_UPDATED = 'THERAPEUTIC_TASK_UPDATED';
 /** «Mueve la cita del jueves»: mover o crear una cita en la agenda. */
-export const AGENDA_STEP_ACTIONS = ['SESSION_RESCHEDULED', 'SESSION_CREATED'] as const;
-/** Uso de la agenda en el informe (recuento). */
-export const AGENDA_REPORT_ACTIONS = ['SESSION_CREATED', 'SESSION_RESCHEDULED', 'SESSION_STATUS_CHANGED'] as const;
+export const AGENDA_STEP_ACTIONS = ['SESSION_RESCHEDULED', 'SESSION_CREATED', 'SESSION_SERIES_CREATED', 'SESSION_SERIES_RESCHEDULED'] as const;
+/**
+ * Uso de la agenda en el informe (recuento). Una serie cuenta como una acción, no como una por cita: las
+ * entradas por cita (SESSION_RESCHEDULED_IN_SERIES, SESSION_CANCELLED_IN_SERIES) no van en estas listas.
+ */
+export const AGENDA_REPORT_ACTIONS = [
+  'SESSION_CREATED', 'SESSION_RESCHEDULED', 'SESSION_STATUS_CHANGED',
+  'SESSION_SERIES_CREATED', 'SESSION_SERIES_RESCHEDULED', 'SESSION_SERIES_CANCELLED',
+] as const;
 export const ACTION_MESSAGE_SENT = 'MESSAGE_SENT';
 
 /** Revisión de una tarea entregada: solo la transición, sin leer la tarea. */

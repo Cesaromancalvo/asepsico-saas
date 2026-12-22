@@ -5,8 +5,8 @@ import { IsDateString, IsOptional, IsString, Matches, MaxLength } from 'class-va
  * Instante ISO 8601 con zona explícita (`Z` o `±hh:mm`). Sin zona, `new Date()` lo interpretaría
  * en la hora del servidor: la web convierte antes la hora local del espacio (Workspace.timeZone).
  */
-const ISO_WITH_ZONE = /(Z|[+-]\d{2}:\d{2})$/;
-const ZONE_MESSAGE = 'La fecha debe incluir la zona horaria (Z o ±hh:mm)';
+export const ISO_WITH_ZONE = /(Z|[+-]\d{2}:\d{2})$/;
+export const ZONE_MESSAGE = 'La fecha debe incluir la zona horaria (Z o ±hh:mm)';
 
 /** PATCH /sessions/:id/reschedule («Mover cita»): inicio y fin nuevos, ambos obligatorios. */
 export class RescheduleSessionTimesDto {

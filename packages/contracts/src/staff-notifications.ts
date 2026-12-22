@@ -44,6 +44,8 @@ export interface StaffAppointmentChange {
   from: AppointmentChangeSlot | null;
   /** Hora nueva o pedida (null en una cancelación). */
   to: AppointmentChangeSlot | null;
+  /** Cambio de varias citas de una serie a la vez: cuántas. `sessionId`, `from` y `to` son los de la primera. */
+  seriesCount?: number;
 }
 
 export interface StaffNotification {
