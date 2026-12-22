@@ -5,9 +5,22 @@ import { PrismaService } from '../database/prisma.service';
 import { decryptDeep, decryptPatientRecord } from '../common/crypto/clinical-crypto';
 import { ClinicalAccessService, readsWholeRecord } from '../clinical-access/clinical-access.service';
 import { EXPORT_ALLOWED_REASONS } from '../exceptional-access/exceptional-access.policy';
+import { SESSION_PRIVATE_NOTES_ARCHIVED_ACTION } from '../workspace-members/session-private-notes.util';
 
 const CLINICAL_ROLES = ['OWNER', 'ADMIN', 'THERAPIST'];
 const ADMIN_ROLES = ['OWNER', 'ADMIN'];
+/**
+ * La exportación administrativa no dice qué citas tienen notas: su registro de actividad va sin estos
+ * eventos ni estas claves. En la BD, la auditoría sigue completa.
+ */
+const SESSION_NOTE_ACTIONS = ['SESSION_NOTES_UPDATED', SESSION_PRIVATE_NOTES_ARCHIVED_ACTION];
+const SESSION_NOTE_METADATA_KEYS = ['notesUpdated', 'internalSummaryUpdated', 'keptSessionIdsWithPrivateNotes'];
+
+function withoutSessionNoteMetadata<T extends { metadata: unknown }>(log: T): T {
+  const { metadata } = log;
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return log;
+  return { ...log, metadata: Object.fromEntries(Object.entries(metadata).filter(([key]) => !SESSION_NOTE_METADATA_KEYS.includes(key))) };
+}
 
 @Injectable()
 export class ExportsService {
@@ -148,7 +161,7 @@ export class ExportsService {
       this.prisma.invoice.count({ where: { workspaceId: user.workspaceId } }),
       this.prisma.therapeuticResource.count({ where: { workspaceId: user.workspaceId, archivedAt: null } }),
       this.prisma.conversation.count({ where: { workspaceId: user.workspaceId } }),
-      this.prisma.auditLog.findMany({ where: { workspaceId: user.workspaceId }, orderBy: { createdAt: 'desc' }, take: 1000 }),
+      this.prisma.auditLog.findMany({ where: { workspaceId: user.workspaceId, action: { notIn: SESSION_NOTE_ACTIONS } }, orderBy: { createdAt: 'desc' }, take: 1000 }),
       // Notas internas de profesionales anteriores (historia B): solo el recuento agregado. Su
       // contenido no sale en esta exportación administrativa (decisión de Argos): su devolución
       // depende de la futura exportación clínica completa H1.
@@ -164,8 +177,8 @@ export class ExportsService {
       members: this.decryptForExport(workspace.members, 'WORKSPACE_ADMIN_EXPORT'),
       patients: this.decryptForExport(workspace.patients, 'WORKSPACE_ADMIN_EXPORT'),
       inventory: { sessions, invoices, resources, conversations, archivedPrivateNotes },
-      recentAuditLogs: this.decryptForExport(auditLogs, 'WORKSPACE_ADMIN_EXPORT'),
-      notice: 'Esta exportación administrativa no sustituye a una copia de seguridad de PostgreSQL.',
+      recentAuditLogs: this.decryptForExport(auditLogs.map(withoutSessionNoteMetadata), 'WORKSPACE_ADMIN_EXPORT'),
+      notice: 'Esta exportación administrativa no sustituye a una copia de seguridad de PostgreSQL. El registro de actividad no incluye las anotaciones en las citas.',
     };
   }
 

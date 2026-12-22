@@ -17,6 +17,8 @@ import { fakeClinicalDb } from './support/fake-clinical-db';
 const WS = 'ws-1';
 const WS2 = 'ws-2';
 const PASSWORD = 'contrasena-ficticia-123';
+const FUTURE = new Date(Date.now() + 7 * 86_400_000);
+const OLD_SUMMARY = 'Resumen interno ficticio del profesional anterior';
 const OLD_NOTE = 'Nota interna ficticia del profesional anterior';
 const actor = (sub: string, role: string, workspaceId = WS) => ({ sub, workspaceId, role, email: `${sub}@example.test` }) as any;
 
@@ -33,6 +35,7 @@ async function setup() {
     ],
     patient: [{ id: 'pat-1', workspaceId: WS, firstName: 'Paciente', lastName: 'Uno', status: 'ACTIVE', deletedAt: null }],
     clinicalProcess: [{ id: 'p-active', workspaceId: WS, patientId: 'pat-1', therapistId: 'ther-1', status: 'ACTIVE', title: 'Proceso ficticio', internalNotes: encryptField(OLD_NOTE), startedAt: new Date() }],
+    session: [{ id: 's-1', workspaceId: WS, patientId: 'pat-1', therapistId: 'ther-1', clinicalProcessId: 'p-active', status: 'SCHEDULED', startsAt: FUTURE, endsAt: new Date(FUTURE.getTime() + 3_000_000), internalSummary: encryptField(OLD_SUMMARY) }],
     patientPortalAccount: [{ id: 'acc-1', workspaceId: WS, patientId: 'pat-1', isActive: true }],
     therapeuticResource: [], invoice: [], conversation: [], consentRecord: [],
   } as any);
@@ -46,6 +49,8 @@ function expectNoNote(value: unknown, cipher: string) {
   const json = JSON.stringify(value);
   expect(json).not.toContain(OLD_NOTE);
   expect(json).not.toContain(cipher);
+  expect(json).not.toContain(OLD_SUMMARY);
+  expect(json).not.toMatch(/enc:v[12]:/);
 }
 
 describe('Las notas internas archivadas no salen en ninguna exportación', () => {
@@ -57,6 +62,21 @@ describe('Las notas internas archivadas no salen en ninguna exportación', () =>
     expectNoNote(out, cipher);
     expect(prisma.clinicalProcessPrivateNote.findMany).not.toHaveBeenCalled();
     expect(prisma.clinicalProcessPrivateNote.count).toHaveBeenCalledWith({ where: { workspaceId: WS } });
+  });
+
+  it('exportación del workspace: su registro de actividad no distingue las citas con notas', async () => {
+    const { prisma } = await setup();
+    prisma.__store.auditLog.push(
+      { id: 'a-notes', workspaceId: WS, action: 'SESSION_NOTES_UPDATED', entityType: 'Session', entityId: 's-1', metadata: { notesUpdated: true, internalSummaryUpdated: true }, createdAt: new Date() },
+      { id: 'a-moved', workspaceId: WS, action: 'SESSION_RESCHEDULED', entityType: 'Session', entityId: 's-1', metadata: { source: 'AGENDA', notesUpdated: true }, createdAt: new Date() },
+      { id: 'a-old', workspaceId: WS, action: 'MEMBER_WORK_REASSIGNED', entityType: 'WorkspaceMember', entityId: 'm-x', metadata: { processes: 1, keptSessionIdsWithPrivateNotes: ['s-1'] }, createdAt: new Date() },
+    );
+    const out: any = await new ExportsService(prisma).exportWorkspace(actor('owner-1', 'OWNER'), PASSWORD);
+    expect(JSON.stringify(out)).not.toMatch(/SESSION_NOTES_UPDATED|SESSION_PRIVATE_NOTES_ARCHIVED|SessionPrivateNote|notesUpdated|internalSummary|keptSessionIds/);
+    expect(out.recentAuditLogs.find((a: any) => a.id === 'a-moved').metadata).toEqual({ source: 'AGENDA' });
+    expect(out.recentAuditLogs.map((a: any) => a.action)).toEqual(expect.arrayContaining(['MEMBER_REMOVED', 'MEMBER_WORK_REASSIGNED']));
+    // En la BD la auditoría sigue completa.
+    expect(prisma.__store.auditLog.some((a: any) => a.action === 'SESSION_PRIVATE_NOTES_ARCHIVED')).toBe(true);
   });
 
   it('exportación del workspace desde otro espacio: recuento 0 y nada de este', async () => {
@@ -79,7 +99,7 @@ describe('Las notas internas archivadas no salen en ninguna exportación', () =>
     expectNoNote(out, cipher);
   });
 
-  it('ningún código de la API lee filas de ClinicalProcessPrivateNote: solo recuentos y la escritura del archivo', () => {
+  it('ningún código de la API lee filas de ClinicalProcessPrivateNote ni de SessionPrivateNote: solo recuentos y la escritura del archivo', () => {
     const root = join(__dirname, '..', 'src');
     const files: string[] = [];
     const walk = (dir: string) => readdirSync(dir).forEach((name) => {
@@ -88,10 +108,12 @@ describe('Las notas internas archivadas no salen en ninguna exportación', () =>
       else if (path.endsWith('.ts')) files.push(path);
     });
     walk(root);
-    const readers = files.filter((f) => /clinicalProcessPrivateNote\.(findMany|findFirst|findUnique|findFirstOrThrow|findUniqueOrThrow|aggregate|groupBy)/.test(readFileSync(f, 'utf8')));
+    const readers = files.filter((f) => /(clinicalProcess|session)PrivateNote\.(findMany|findFirst|findUnique|findFirstOrThrow|findUniqueOrThrow|aggregate|groupBy)/.test(readFileSync(f, 'utf8')));
     expect(readers).toEqual([]);
     // Las únicas escrituras: la creación en la reasignación, que solo devuelve el id.
     const removal = readFileSync(join(root, 'workspace-members', 'member-removal.service.ts'), 'utf8');
     expect(removal).toMatch(/clinicalProcessPrivateNote\.create\(\{[\s\S]*?select: \{ id: true \}/);
+    const sessionNotes = readFileSync(join(root, 'workspace-members', 'session-private-notes.util.ts'), 'utf8');
+    expect(sessionNotes).toMatch(/sessionPrivateNote\.create\(\{[\s\S]*?select: \{ id: true \}/);
   });
 });
