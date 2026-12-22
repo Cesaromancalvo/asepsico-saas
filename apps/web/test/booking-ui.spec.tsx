@@ -1,10 +1,12 @@
 import { describe, expect, it, jest } from '@jest/globals';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type {
   PortalAppointmentRequestContract, PortalBookingOptionsContract, StaffAppointmentRequestContract,
 } from '@asepsico/contracts';
 import { BookingAnnouncer, BookingFeedback, BookingPanel, BookingPanelProps, RequestsList, SlotPicker } from '../components/PortalBooking';
-import PortalBookingToggle from '../components/PortalBookingToggle';
+import PortalBookingToggle, { SAMPLE_SCHEDULE_NOTICE } from '../components/PortalBookingToggle';
 import RequestCard from '../components/RequestCard';
 import WeeklyWindows from '../components/WeeklyWindows';
 
@@ -231,6 +233,18 @@ describe('Disponibilidad', () => {
     expect(html).toContain('role="switch"');
     expect(html).toContain('Permitir que mis pacientes pidan cita desde su portal');
     expect(html).not.toContain('checked=""');
+  });
+
+  it('el texto del horario de ejemplo sale solo en el espacio de prueba y no contradice al interruptor', () => {
+    const trial = renderToStaticMarkup(<PortalBookingToggle canToggle isSelf enabled hasWindows sampleSchedule busy={false} onToggle={noop} />);
+    expect(trial).toContain(SAMPLE_SCHEDULE_NOTICE);
+    expect(trial).not.toContain('Viene desactivado');
+    const real = renderToStaticMarkup(<PortalBookingToggle canToggle isSelf enabled={false} hasWindows busy={false} onToggle={noop} />);
+    expect(real).not.toContain(SAMPLE_SCHEDULE_NOTICE);
+    expect(real).toContain('Viene desactivado');
+    const page = readFileSync(join(__dirname, '..', 'app/agenda/disponibilidad/page.tsx'), 'utf8');
+    expect(page).toContain('const trialSpace = useTrialSpace();');
+    expect(page).toContain('sampleSchedule={trialSpace && view.windows.length > 0}');
   });
 
   it('recepción no ve el interruptor, solo el estado', () => {

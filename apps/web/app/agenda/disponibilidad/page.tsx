@@ -17,6 +17,7 @@ import {
   createBlock, deleteBlock, getAvailability, listProfessionals, saveAvailability, setPortalBooking, setTimeZone,
 } from '@/lib/booking-client';
 import { isAdminRole, isForbidden, useViewer } from '@/lib/clinical';
+import { useTrialSpace } from '@/lib/environment';
 
 type Professional = { id: string; name: string };
 type Settings = { sessionMinutes: number; breakMinutes: number; minNoticeHours: number; maxHorizonDays: number; cancelNoticeHours: number; maxPendingPerPatient: number };
@@ -54,6 +55,7 @@ const CANCEL_NOTICE = [0, 2, 12, 24, 48, 72];
 export default function AvailabilityPage() {
   const viewer = useViewer();
   const role = viewer?.role ?? null;
+  const trialSpace = useTrialSpace();
   const [professionals, setProfessionals] = useState<Professional[] | null>(null);
   const [therapistId, setTherapistId] = useState('');
   const [view, setView] = useState<AvailabilityViewContract | null>(null);
@@ -211,6 +213,7 @@ export default function AvailabilityPage() {
               enabled={view.settings.portalBookingEnabled}
               hasWindows={draft.windows.length > 0}
               busy={busy}
+              sampleSchedule={trialSpace && view.windows.length > 0}
               onToggle={(enabled) => void toggleBooking(enabled)}
             />
 
