@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type {
   PortalAppointmentRequestContract,
   PortalBookingAppointmentContract,
@@ -27,6 +27,42 @@ import Icon, { EmptyState } from './Icon';
  */
 
 const WEEK_HEADER = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+
+/* ------------------------------------------------------------------------------------------ */
+/* Resultado de una acción: se ve junto al botón y se anuncia una vez                          */
+/* ------------------------------------------------------------------------------------------ */
+
+/** Dónde se pulsó: el formulario de pedir o cambiar, una cita de la lista o una solicitud. */
+export type FeedbackPlace = { area: 'form' } | { area: 'appointment' | 'request'; id: string };
+export type BookingFeedback = { kind: 'success' | 'error'; text: string; place: FeedbackPlace };
+
+/**
+ * Mensaje visible. No lleva role: lo anuncia BookingAnnouncer, para que no se oiga dos veces.
+ * Si queda fuera de la pantalla (móvil), se desplaza lo justo; también cuando termina la recarga
+ * de horas, que cambia la altura de lo que tiene encima.
+ */
+export function FeedbackMessage({ feedback, busy }: { feedback: BookingFeedback; busy: boolean }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { ref.current?.scrollIntoView({ block: 'nearest' }); }, [feedback, busy]);
+  return <p ref={ref} className={`bk-feedback ${feedback.kind === 'error' ? 'agenda-error' : 'patient-save-state'}`}>{feedback.text}</p>;
+}
+
+/** Regiones vivas siempre montadas. Se vacían a los pocos segundos: al recorrer la página solo se lee el mensaje visible. */
+export function BookingAnnouncer({ feedback }: { feedback: BookingFeedback | null }) {
+  const [current, setCurrent] = useState(feedback);
+  useEffect(() => {
+    setCurrent(feedback);
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setCurrent(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+  return (
+    <>
+      <p className="bk-sr" role="status">{current?.kind === 'success' ? current.text : ''}</p>
+      <p className="bk-sr" role="alert">{current?.kind === 'error' ? current.text : ''}</p>
+    </>
+  );
+}
 
 /* ------------------------------------------------------------------------------------------ */
 /* Selector de huecos: calendario del mes + horas del día                                      */
@@ -124,10 +160,11 @@ type RequestsListProps = {
   appointments: PortalBookingAppointmentContract[];
   timeZone?: string;
   busy: boolean;
+  feedback?: BookingFeedback | null;
   onWithdraw: (request: PortalAppointmentRequestContract) => void;
 };
 
-export function RequestsList({ requests, appointments, timeZone, busy, onWithdraw }: RequestsListProps) {
+export function RequestsList({ requests, appointments, timeZone, busy, feedback, onWithdraw }: RequestsListProps) {
   const [confirming, setConfirming] = useState<string | null>(null);
 
   if (!requests.length) {
@@ -163,6 +200,7 @@ export function RequestsList({ requests, appointments, timeZone, busy, onWithdra
                 <button type="button" className="button secondary bk-small" disabled={busy} onClick={() => setConfirming(request.id)}>Retirar solicitud</button>
               )
             )}
+            {feedback?.place.area === 'request' && feedback.place.id === request.id && <FeedbackMessage feedback={feedback} busy={busy} />}
           </li>
         );
       })}
@@ -181,8 +219,7 @@ export type BookingPanelProps = {
   slotsState: 'loading' | 'ready' | 'error';
   therapistId: string;
   busy: boolean;
-  notice: string;
-  error: string;
+  feedback: BookingFeedback | null;
   rescheduleOf: PortalBookingAppointmentContract | null;
   onTherapist: (id: string) => void;
   onStartReschedule: (appointment: PortalBookingAppointmentContract) => void;
@@ -191,10 +228,12 @@ export type BookingPanelProps = {
   onCancelAppointment: (appointment: PortalBookingAppointmentContract) => void;
   onWithdraw: (request: PortalAppointmentRequestContract) => void;
   onRetrySlots: () => void;
+  /** La persona sigue con otra cosa: el mensaje anterior deja de tener sentido. */
+  onDismissFeedback: () => void;
 };
 
 export function BookingPanel(props: BookingPanelProps) {
-  const { options, requests, slots, slotsState, therapistId, busy, notice, error, rescheduleOf } = props;
+  const { options, requests, slots, slotsState, therapistId, busy, feedback, rescheduleOf } = props;
   const [selected, setSelected] = useState<PortalSlotContract | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
   const ids = useId();
@@ -209,6 +248,10 @@ export function BookingPanel(props: BookingPanelProps) {
   const therapist = options.therapists.find((t) => t.id === therapistId) ?? options.therapists[0];
   const emergency = options.emergencyNotice || EMERGENCY_FALLBACK;
   const reschedulable = options.appointments;
+  // Si la cita o la solicitud del mensaje ya no está en pantalla, el mensaje sale en el formulario.
+  const place = feedback?.place;
+  const inAppointment = place?.area === 'appointment' && !rescheduleOf && reschedulable.some((a) => a.id === place.id);
+  const inRequest = place?.area === 'request' && requests.some((r) => r.id === place.id);
 
   return (
     <div className="bk-portal-wrap">
@@ -222,9 +265,6 @@ export function BookingPanel(props: BookingPanelProps) {
             ? `Elige la nueva hora para tu cita del ${longDateTimeLabel(rescheduleOf.startsAt, timeZone)}. Tu cita actual sigue en pie hasta que tu profesional confirme el cambio.`
             : 'Elige el día y la hora que mejor te vengan. Tu profesional lo revisará y te confirmará la cita.'}
         </p>
-
-        {notice && <p className="patient-save-state" role="status">{notice}</p>}
-        {error && <p className="agenda-error" role="alert">{error}</p>}
 
         {rescheduleOf && (
           <button type="button" className="bk-link-button bk-stop" onClick={props.onStopReschedule}>
@@ -257,10 +297,10 @@ export function BookingPanel(props: BookingPanelProps) {
           </EmptyState>
         )}
         {slotsState === 'ready' && slots && slots.slots.length > 0 && (
-          <SlotPicker slots={slots.slots} timeZone={timeZone} selected={selected} onSelect={setSelected} />
+          <SlotPicker slots={slots.slots} timeZone={timeZone} selected={selected} onSelect={(slot) => { setSelected(slot); props.onDismissFeedback(); }} />
         )}
 
-        {selected && (
+        {selected && slotsState === 'ready' && (
           <div className="bk-confirm" role="group" aria-label="Confirmar tu solicitud">
             <p>
               {rescheduleOf ? 'Vas a pedir cambiar tu cita al ' : 'Vas a pedir cita para el '}
@@ -275,6 +315,8 @@ export function BookingPanel(props: BookingPanelProps) {
             </div>
           </div>
         )}
+
+        {feedback && !inAppointment && !inRequest && <FeedbackMessage feedback={feedback} busy={busy} />}
 
         <p className="bk-emergency"><Icon name="info" size={16} /><span>{emergency}</span></p>
       </article>
@@ -299,13 +341,14 @@ export function BookingPanel(props: BookingPanelProps) {
                     ) : (
                       <div className="bk-actions">
                         <button type="button" className="button secondary bk-small" disabled={busy} onClick={() => props.onStartReschedule(appointment)}>Pedir otro día u hora</button>
-                        <button type="button" className="button secondary bk-small" disabled={busy} onClick={() => setConfirmCancel(appointment.id)}>Pedir cancelación</button>
+                        <button type="button" className="button secondary bk-small" disabled={busy} onClick={() => { setConfirmCancel(appointment.id); props.onDismissFeedback(); }}>Pedir cancelación</button>
                       </div>
                     )
                   )}
                   {!appointment.changeAllowed && !appointment.hasPendingRequest && (
                     <span className="bk-note">Falta poco para esta cita. Si necesitas cambiarla, llama a la consulta.</span>
                   )}
+                  {feedback && inAppointment && place.id === appointment.id && <FeedbackMessage feedback={feedback} busy={busy} />}
                 </li>
               ))}
             </ul>
@@ -314,7 +357,7 @@ export function BookingPanel(props: BookingPanelProps) {
 
         <article className="portal-card bk-card">
           <h2 className="portal-card-title"><span className="portal-card-icon"><Icon name="inbox" size={18} /></span>Mis solicitudes</h2>
-          <RequestsList requests={requests} appointments={options.appointments} timeZone={timeZone} busy={busy} onWithdraw={props.onWithdraw} />
+          <RequestsList requests={requests} appointments={options.appointments} timeZone={timeZone} busy={busy} feedback={feedback} onWithdraw={props.onWithdraw} />
         </article>
       </div>
     </div>
@@ -335,8 +378,7 @@ export default function PortalBooking() {
   const [slotsState, setSlotsState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [rescheduleOf, setRescheduleOf] = useState<PortalBookingAppointmentContract | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState<BookingFeedback | null>(null);
 
   const loadAll = useCallback(async () => {
     try {
@@ -356,8 +398,9 @@ export default function PortalBooking() {
   const activeTherapist = rescheduleOf?.therapist.id ?? therapistId;
   const canBook = Boolean(data?.options.canBook);
 
-  const loadSlots = useCallback(async (id: string) => {
-    setSlotsState('loading');
+  // `quiet`: tras una acción las horas se refrescan sin quitar el calendario, para que no salte la pantalla.
+  const loadSlots = useCallback(async (id: string, quiet = false) => {
+    if (!quiet) setSlotsState('loading');
     try {
       setSlots(await portalSlots(id));
       setSlotsState('ready');
@@ -370,20 +413,21 @@ export default function PortalBooking() {
     if (canBook && activeTherapist) void loadSlots(activeTherapist);
   }, [canBook, activeTherapist, loadSlots]);
 
-  async function run(action: () => Promise<unknown>, success: string) {
-    setBusy(true); setError(''); setNotice('');
+  async function run(place: FeedbackPlace, action: () => Promise<unknown>, success: string) {
+    setBusy(true); setFeedback(null);
     try {
       await action();
-      setNotice(success);
+      setFeedback({ kind: 'success', text: success, place });
       setRescheduleOf(null);
       await loadAll();
-      if (activeTherapist) await loadSlots(activeTherapist);
+      // Al terminar un cambio se vuelve al profesional elegido en «Pedir cita», no al de la cita cambiada.
+      if (therapistId) await loadSlots(therapistId, true);
     } catch (err) {
       const status = err instanceof ApiError ? err.status : undefined;
       const code = err instanceof ApiError ? err.code : undefined;
-      setError(bookingErrorMessage(status, code, err instanceof Error ? err.message : ''));
+      setFeedback({ kind: 'error', text: bookingErrorMessage(status, code, err instanceof Error ? err.message : ''), place });
       // Hueco ocupado o solicitud ya resuelta: se refresca lo que ve la persona.
-      if (code === 'SLOT_NOT_AVAILABLE' && activeTherapist) await loadSlots(activeTherapist);
+      if (code === 'SLOT_NOT_AVAILABLE' && activeTherapist) await loadSlots(activeTherapist, true);
       await loadAll();
     } finally {
       setBusy(false);
@@ -400,29 +444,42 @@ export default function PortalBooking() {
       </div>
     );
   }
-  if (!data || !data.options.canBook) return null;
+  if (!data) return null;
+  if (!data.options.canBook) {
+    // Si la reserva se apaga justo al pedir, se enseña la respuesta en vez de que la tarjeta desaparezca sin más.
+    return (
+      <>
+        <BookingAnnouncer feedback={feedback} />
+        {feedback && <div className="bk-portal-wrap"><article className="portal-card bk-card"><FeedbackMessage feedback={feedback} busy={busy} /></article></div>}
+      </>
+    );
+  }
 
   return (
-    <BookingPanel
-      options={data.options}
-      requests={data.requests}
-      slots={slots}
-      slotsState={slotsState}
-      therapistId={therapistId}
-      busy={busy}
-      notice={notice}
-      error={error}
-      rescheduleOf={rescheduleOf}
-      onTherapist={(id) => { setTherapistId(id); setError(''); setNotice(''); }}
-      onStartReschedule={(a) => { setRescheduleOf(a); setError(''); setNotice(''); }}
-      onStopReschedule={() => { setRescheduleOf(null); setError(''); }}
-      onSubmitSlot={(slot) => run(
-        () => (rescheduleOf ? portalReschedule(rescheduleOf.id, slot.startsAt) : portalCreate(activeTherapist, slot.startsAt)),
-        rescheduleOf ? 'Petición enviada. Tu cita actual sigue en pie hasta que la consulta confirme el cambio.' : 'Solicitud enviada. La consulta te confirmará la cita.',
-      )}
-      onCancelAppointment={(a) => run(() => portalCancel(a.id), 'Petición enviada. Tu cita sigue en pie hasta que la consulta responda.')}
-      onWithdraw={(r) => run(() => portalWithdraw(r.id), 'Has retirado tu solicitud.')}
-      onRetrySlots={() => activeTherapist && void loadSlots(activeTherapist)}
-    />
+    <>
+      <BookingAnnouncer feedback={feedback} />
+      <BookingPanel
+        options={data.options}
+        requests={data.requests}
+        slots={slots}
+        slotsState={slotsState}
+        therapistId={therapistId}
+        busy={busy}
+        feedback={feedback}
+        rescheduleOf={rescheduleOf}
+        onTherapist={(id) => { setTherapistId(id); setFeedback(null); }}
+        onStartReschedule={(a) => { setRescheduleOf(a); setFeedback(null); }}
+        onStopReschedule={() => { setRescheduleOf(null); setFeedback(null); }}
+        onSubmitSlot={(slot) => run(
+          { area: 'form' },
+          () => (rescheduleOf ? portalReschedule(rescheduleOf.id, slot.startsAt) : portalCreate(activeTherapist, slot.startsAt)),
+          rescheduleOf ? 'Petición enviada. Tu cita actual sigue en pie hasta que la consulta confirme el cambio.' : 'Solicitud enviada. La consulta te confirmará la cita.',
+        )}
+        onCancelAppointment={(a) => run({ area: 'appointment', id: a.id }, () => portalCancel(a.id), 'Petición enviada. Tu cita sigue en pie hasta que la consulta responda.')}
+        onWithdraw={(r) => run({ area: 'request', id: r.id }, () => portalWithdraw(r.id), 'Has retirado tu solicitud.')}
+        onRetrySlots={() => activeTherapist && void loadSlots(activeTherapist)}
+        onDismissFeedback={() => setFeedback(null)}
+      />
+    </>
   );
 }
