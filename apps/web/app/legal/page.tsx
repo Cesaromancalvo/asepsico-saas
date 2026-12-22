@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { fetchLegalTerms, legalSectionId, LegalDocument } from '@/lib/legal';
+import BrandMark from '@/components/BrandMark';
 
 /**
  * El texto se muestra tal cual (el hash aceptado es el de este texto). Solo se envuelven los
@@ -53,7 +54,7 @@ export default function LegalPage() {
     <main className="shell">
       <div className="legal-page">
         <div className="card">
-          <div className="brand"><span className="brand-mark" aria-hidden="true">A</span>AsePsico</div>
+          <div className="brand"><BrandMark />AsePsico</div>
           <h1>Condiciones vigentes</h1>
           <p className="muted">
             Estos son los textos que acepta cada persona al darse de alta, tanto quien crea la consulta como quien se
