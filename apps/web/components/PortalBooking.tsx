@@ -237,6 +237,7 @@ export function BookingPanel(props: BookingPanelProps) {
   const { options, requests, slots, slotsState, therapistId, busy, feedback, rescheduleOf } = props;
   const [selected, setSelected] = useState<PortalSlotContract | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<string | null>(null);
+  const list = useShowAll<HTMLLIElement>();
   const ids = useId();
 
   // Un cambio de profesional, de modo o de huecos descarta la hora elegida.
@@ -249,7 +250,6 @@ export function BookingPanel(props: BookingPanelProps) {
   const therapist = options.therapists.find((t) => t.id === therapistId) ?? options.therapists[0];
   const emergency = options.emergencyNotice || EMERGENCY_FALLBACK;
   const reschedulable = options.appointments;
-  const list = useShowAll<HTMLLIElement>();
   // Si la cita o la solicitud del mensaje ya no está en pantalla, el mensaje sale en el formulario.
   const place = feedback?.place;
   const inAppointment = place?.area === 'appointment' && !rescheduleOf && reschedulable.some((a) => a.id === place.id);
