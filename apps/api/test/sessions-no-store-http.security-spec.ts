@@ -8,6 +8,7 @@ import { SessionsController } from '../src/sessions/sessions.controller';
 import { SessionsService } from '../src/sessions/sessions.service';
 import { PatientAgendaService } from '../src/sessions/patient-agenda.service';
 import { SessionPreparationService } from '../src/sessions/session-preparation.service';
+import { SessionSeriesService } from '../src/sessions/session-series.service';
 import { NotificationsController } from '../src/notifications/notifications.controller';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { PatientRemindersService } from '../src/notifications/patient-reminders.service';
@@ -33,6 +34,7 @@ describe('Cache-Control: no-store en las lecturas de una cita (HTTP real)', () =
         { provide: SessionsService, useValue: sessions },
         { provide: PatientAgendaService, useValue: {} },
         { provide: SessionPreparationService, useValue: preparation },
+        { provide: SessionSeriesService, useValue: {} },
         { provide: NotificationsService, useValue: {} },
         { provide: PatientRemindersService, useValue: reminders },
         CsrfGuard,
