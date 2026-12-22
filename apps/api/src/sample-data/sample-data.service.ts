@@ -6,6 +6,8 @@ import { AuthUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../database/prisma.service';
 import { accessModesAllowing, isAccessorAllowed, isPatientPortalOpen, PORTAL_CLOSED_PATIENT_STATUSES } from '../portal/portal-access-mode.util';
 import { randomPassword } from './demo-writer';
+import { resetSampleBooking } from './sample-booking';
+import { SAMPLE_DATA_LOADED } from './sample-data-loader';
 import { assertPurgeable, deleteSamplePatients, DemoRefusal, samplePatientsScope } from './sample-data-purge';
 
 export const SAMPLE_DATA_NOT_PURGEABLE = 'SAMPLE_DATA_NOT_PURGEABLE';
@@ -106,7 +108,10 @@ export class SampleDataService {
     return { patientId: patient.id, firstName: patient.firstName, lastName: patient.lastName, email: account.email, temporaryPassword, mustChangePassword: true };
   }
 
-  /** Borra SOLO los pacientes de ejemplo (isDemo) del espacio y lo que cuelga de ellos. Auditado. */
+  /**
+   * Borra SOLO los pacientes de ejemplo (isDemo) del espacio y lo que cuelga de ellos, y el horario de
+   * ejemplo de la titular si no lo ha cambiado (sample-booking.ts). Auditado.
+   */
   async clear(workspaceId: string, actor: AuthUser, meta: Meta): Promise<ClearSampleDataResultContract> {
     assertDemoEnvironment();
     const clearedAt = new Date();
@@ -119,12 +124,14 @@ export class SampleDataService {
         if (error instanceof DemoRefusal) throw new ConflictException({ statusCode: 409, code: SAMPLE_DATA_NOT_PURGEABLE, message: error.message });
         throw error;
       }
+      // Antes de borrar: toma el lock de la agenda en el mismo orden que la reserva del portal.
+      const portalBookingReset = await resetSampleBooking(tx, workspaceId, SAMPLE_DATA_LOADED);
       const deleted = await deleteSamplePatients(tx, workspaceId, scope);
       await tx.workspace.updateMany({ where: { id: workspaceId }, data: { sampleDataClearedAt: clearedAt } });
       await tx.auditLog.create({
         data: {
           workspaceId, actorId: actor.sub, action: 'SAMPLE_DATA_CLEARED', entityType: 'Workspace', entityId: workspaceId,
-          metadata: { dataset: 'E1', ...deleted }, ipAddress: meta.ip, userAgent: meta.userAgent,
+          metadata: { dataset: 'E1', portalBookingReset, ...deleted }, ipAddress: meta.ip, userAgent: meta.userAgent,
         },
       });
       return deleted;
