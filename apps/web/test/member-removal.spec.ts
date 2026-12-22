@@ -33,14 +33,15 @@ describe('Baja de miembros', () => {
     const lines = removalSummaryLines('Ana', {
       revokedSessions: 2,
       rejectedAppointmentRequests: 1,
-      reassignment: { toUserId: 'l1', processes: 3, futureSessions: 4, archivedProcessNotes: 1 },
+      reassignment: { toUserId: 'l1', processes: 3, futureSessions: 4 },
       pending: { activeProcesses: 0, pausedProcesses: 0, futureSessions: 2, pendingAppointmentRequests: 0 },
     }, 'Luis');
     const text = lines.join(' ');
     expect(text).toContain('Han pasado a Luis 3 procesos y 4 citas futuras');
     expect(text).toContain('Siguen a nombre de Ana: 2 citas futuras');
     expect(text).not.toMatch(/citas?[^.]*notas/);
-    expect(text).toContain('no las verá Luis');
+    expect(text).not.toMatch(/\d+[^.]*notas/);
+    expect(lines).toContain('Las notas internas de Ana, si las hay, se conservan con su autoría y no las verá Luis.');
   });
 
   it('resume lo pendiente en español natural', () => {

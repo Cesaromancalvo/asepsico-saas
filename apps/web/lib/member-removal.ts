@@ -106,9 +106,8 @@ export function removalSummaryLines(
   const r = result.reassignment;
   if (r) {
     lines.push(`Han pasado a ${targetName ?? 'el profesional elegido'} ${plural(r.processes, 'proceso', 'procesos')} y ${plural(r.futureSessions, 'cita futura', 'citas futuras')}.`);
-    if (r.archivedProcessNotes) {
-      lines.push(`Sus notas internas de ${plural(r.archivedProcessNotes, 'proceso', 'procesos')} se conservan con su autoría y no las verá ${targetName ?? 'el nuevo profesional'}.`);
-    }
+    // Frase fija: la API no dice si había notas internas.
+    lines.push(`Las notas internas de ${memberName}, si las hay, se conservan con su autoría y no las verá ${targetName ?? 'el nuevo profesional'}.`);
   }
   if (hasPendingWork(result.pending)) {
     lines.push(`Siguen a nombre de ${memberName}: ${pendingSummary(result.pending)}. Puedes pasarlo a otra persona desde Equipo cuando lo decidas.`);
