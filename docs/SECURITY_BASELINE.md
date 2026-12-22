@@ -54,8 +54,11 @@ datos clínicos reales en producción.
   tarde con `POST :userId/reassign`), sus procesos ACTIVE/PAUSED y las citas futuras sin proceso o
   de esos procesos pasan a otro profesional clínico activo, con 409 si choca con su agenda
   (`REASSIGN_SCHEDULE_CONFLICT`) o si ya tiene un proceso abierto con el paciente
-  (`REASSIGN_PROCESS_CONFLICT`); una cita con resumen interno del que se va no se mueve (no se
-  expone ni se borra). `MEMBER_WORK_REASSIGNED` guarda ids de procesos y citas, sin nombres.
+  (`REASSIGN_PROCESS_CONFLICT`). El resumen interno de esas citas (`internalSummary`) se archiva
+  cifrado tal cual, con su autor, en `SessionPrivateNote`, y el campo vivo queda vacío, en la misma
+  transacción; ni la respuesta ni la exportación administrativa dicen en qué citas lo había. Mismas
+  reglas que las notas internas del proceso, abajo: sin vía de lectura hoy, y entra en H1.
+  `MEMBER_WORK_REASSIGNED` guarda ids de procesos y citas, sin nombres.
   Las notas internas de un proceso tienen autor: al reasignarlo, sus `internalNotes` pasan
   cifradas tal cual a `ClinicalProcessPrivateNote` (con `authorId`) y el campo vivo queda vacío
   para el nuevo profesional, que solo ve el indicador `hasPreviousAuthorNotes`; nunca las lee ni

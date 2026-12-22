@@ -39,6 +39,8 @@ export const ENCRYPTED_TEXT_FIELDS = {
   clinicalProcess: ['consultationReason', 'goals', 'internalNotes'],
   // Notas internas de un profesional anterior, archivadas al reasignar (se copian ya cifradas).
   clinicalProcessPrivateNote: ['notes'],
+  // Ídem con el resumen interno de una cita que cambia de profesional.
+  sessionPrivateNote: ['notes'],
   session: ['notes', 'internalSummary'],
   clinicalAssessment: ['interpretation', 'clinicalNotes', 'result'],
   clinicalReport: ['content'],

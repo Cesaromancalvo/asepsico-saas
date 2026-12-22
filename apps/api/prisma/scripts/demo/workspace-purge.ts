@@ -51,6 +51,7 @@ const STEPS: { name: string; model: string }[] = [
   { name: 'invoices', model: 'invoice' },
   { name: 'patientImportItems', model: 'patientImportItem' },
   { name: 'patientImportJobs', model: 'patientImportJob' },
+  { name: 'sessionPrivateNotes', model: 'sessionPrivateNote' },
   { name: 'sessions', model: 'session' },
   { name: 'clinicalProcessPrivateNotes', model: 'clinicalProcessPrivateNote' },
   { name: 'clinicalProcessOpenings', model: 'clinicalProcessOpening' },

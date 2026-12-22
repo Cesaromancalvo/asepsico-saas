@@ -106,17 +106,12 @@ export function removalSummaryLines(
   const r = result.reassignment;
   if (r) {
     lines.push(`Han pasado a ${targetName ?? 'el profesional elegido'} ${plural(r.processes, 'proceso', 'procesos')} y ${plural(r.futureSessions, 'cita futura', 'citas futuras')}.`);
-    if (r.keptSessionsWithPrivateNotes) {
-      lines.push(`${r.keptSessionsWithPrivateNotes === 1 ? 'Una cita sigue' : `${r.keptSessionsWithPrivateNotes} citas siguen`} a nombre de ${memberName} porque ${r.keptSessionsWithPrivateNotes === 1 ? 'tiene' : 'tienen'} notas internas suyas. Revísalas en la agenda.`);
-    }
     if (r.archivedProcessNotes) {
       lines.push(`Sus notas internas de ${plural(r.archivedProcessNotes, 'proceso', 'procesos')} se conservan con su autoría y no las verá ${targetName ?? 'el nuevo profesional'}.`);
     }
   }
-  // Las citas con notas internas ya se han contado arriba y no se reasignan nunca: no se repiten aquí.
-  const remaining = { ...result.pending, futureSessions: Math.max(0, result.pending.futureSessions - (r?.keptSessionsWithPrivateNotes ?? 0)) };
-  if (hasPendingWork(remaining)) {
-    lines.push(`Siguen a nombre de ${memberName}: ${pendingSummary(remaining)}. Puedes pasarlo a otra persona desde Equipo cuando lo decidas.`);
+  if (hasPendingWork(result.pending)) {
+    lines.push(`Siguen a nombre de ${memberName}: ${pendingSummary(result.pending)}. Puedes pasarlo a otra persona desde Equipo cuando lo decidas.`);
   }
   return lines;
 }

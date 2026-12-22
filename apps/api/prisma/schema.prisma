@@ -181,6 +181,7 @@ model Workspace {
   portalSignupRequests        PortalSignupRequest[]
   portalActivationTokens      PortalActivationToken[]
   clinicalProcessPrivateNotes ClinicalProcessPrivateNote[]
+  sessionPrivateNotes         SessionPrivateNote[]
   /// E1 · Espacio de prueba: cuándo se cargaron los datos de ejemplo al registrarse (piloto demo).
   /// Compare-and-set de la carga: si no es nulo, nunca se vuelve a cargar (idempotente). Los datos
   /// de ejemplo son los pacientes con isDemo=true y lo que cuelga de ellos.
@@ -245,6 +246,7 @@ model User {
   portalIntakeLinks            PortalIntakeLink[]           @relation("PortalIntakeLinkProfessional")
   portalSignupRequests         PortalSignupRequest[]        @relation("PortalSignupRequestProfessional")
   clinicalProcessPrivateNotes  ClinicalProcessPrivateNote[]
+  sessionPrivateNotes          SessionPrivateNote[]
   /// Usuario ficticio creado por db:seed-demo-workspace (Recepción Demo, Terapeuta Demo). Solo lo
   /// borra db:purge-demo-workspace. Nunca se marca a un usuario real.
   isDemo                       Boolean                      @default(false)
@@ -543,11 +545,12 @@ model Session {
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
-  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
-  patient          Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  therapist        User              @relation(fields: [therapistId], references: [id], onDelete: Restrict)
-  clinicalProcess  ClinicalProcess?  @relation(fields: [clinicalProcessId], references: [id], onDelete: SetNull)
+  workspace        Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  patient          Patient              @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  therapist        User                 @relation(fields: [therapistId], references: [id], onDelete: Restrict)
+  clinicalProcess  ClinicalProcess?     @relation(fields: [clinicalProcessId], references: [id], onDelete: SetNull)
   therapeuticTasks TherapeuticTask[]
+  privateNotes     SessionPrivateNote[]
 
   @@index([workspaceId, startsAt])
   @@index([therapistId, startsAt])
@@ -1490,6 +1493,27 @@ model ClinicalProcessPrivateNote {
   author      User            @relation(fields: [authorId], references: [id], onDelete: Restrict)
 
   @@index([workspaceId, processId])
+  @@index([authorId])
+}
+
+/// Resumen interno de una cita que cambió de profesional: se archiva aquí, cifrado y con su autor, y
+/// el campo vivo queda vacío. Mismas reglas que ClinicalProcessPrivateNote (sin vía de lectura hoy).
+/// Tabla aparte porque hay citas sin proceso clínico.
+model SessionPrivateNote {
+  id          String    @id @default(cuid())
+  workspaceId String
+  sessionId   String
+  authorId    String
+  /// Texto cifrado con el cifrado de campos (igual que internalSummary).
+  notes       String
+  /// Por qué se archivó (hoy solo REASSIGNED).
+  reason      String    @default("REASSIGNED")
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  session     Session   @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  author      User      @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([workspaceId, sessionId])
   @@index([authorId])
 }
 

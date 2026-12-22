@@ -516,12 +516,14 @@ export class SessionsService {
       );
     }
 
-    // updateMany con workspaceId: la escritura nunca va solo por id.
+    // updateMany con workspaceId: la escritura nunca va solo por id. Y con el profesional comprobado
+    // arriba: si la cita cambió de manos entretanto, no se escribe.
     const { count: notesCount } =
       await this.prisma.session.updateMany({
         where: {
           id,
           workspaceId,
+          therapistId: actor.sub,
         },
 
         data: {

@@ -73,6 +73,8 @@ export async function deleteSamplePatients(tx: Prisma.TransactionClient, workspa
   const appointmentRequests = await tx.appointmentRequest.deleteMany({ where: inPatients });
   const payments = await tx.payment.deleteMany({ where: inPatients });
   const invoices = await tx.invoice.deleteMany({ where: { ...inPatients, status: 'DRAFT' } });
+  // Resúmenes internos archivados de citas de ejemplo (FK RESTRICT hacia la cita), acotados igual.
+  await tx.sessionPrivateNote.deleteMany({ where: { workspaceId, session: { is: inPatients } } });
   const sessions = await tx.session.deleteMany({ where: inPatients });
   // Notas archivadas de procesos de ejemplo (FK RESTRICT hacia el proceso), acotadas igual.
   await tx.clinicalProcessPrivateNote.deleteMany({ where: { workspaceId, process: { is: inPatients } } });
