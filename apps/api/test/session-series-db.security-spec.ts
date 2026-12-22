@@ -4,11 +4,15 @@ import { Test } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
 import * as cookieParser from 'cookie-parser';
 import request = require('supertest');
+import { hash } from 'bcryptjs';
 import { getJwtSecret } from '../src/auth/jwt-secret.util';
 import { getCurrentLegalDocuments } from '../src/legal/legal-documents';
 import { SampleDataGuideService } from '../src/sample-data/sample-data-guide.service';
 import { ClinicalProcessesService } from '../src/clinical-processes/clinical-processes.service';
 import { NotificationsService } from '../src/notifications/notifications.service';
+import { ExportsService } from '../src/exports/exports.service';
+import { PortalService } from '../src/portal/portal.service';
+import { encryptField } from '../src/common/crypto/field-encryption';
 import { PortalBookingService } from '../src/scheduling/portal-booking.service';
 import { SessionSeriesService } from '../src/sessions/session-series.service';
 import { SessionsService } from '../src/sessions/sessions.service';
@@ -27,7 +31,7 @@ jest.setTimeout(180_000);
 
 const run = `series-${Date.now()}`;
 const NOTE = 'NOTA-CLINICA-FICTICIA';
-const YEAR = new Date().getUTCFullYear() + 2;
+const YEAR = new Date().getUTCFullYear() + 1;
 /** Primer martes de marzo de un año futuro: la serie semanal cruza el cambio de hora de marzo. */
 const FIRST = (() => { const d = new Date(Date.UTC(YEAR, 2, 1)); d.setUTCDate(1 + ((2 - d.getUTCDay() + 7) % 7)); return d; })();
 /** Instante de las hh:mm de Madrid, `days` días después del primer martes. */
@@ -163,35 +167,31 @@ describeDb('Citas periódicas (PostgreSQL real)', () => {
     expect(await codeOf(series().cancel(ws, reception, loose.id))).toBe('NOT_IN_SERIES');
   });
 
-  it('cancelar esta y las siguientes: respeta pasadas, realizadas, canceladas y con nota; un solo aviso a cada uno', async () => {
+  it('cancelar esta y las siguientes: respeta pasadas, realizadas y canceladas; un solo aviso a cada uno', async () => {
     const s = await scenario();
     const { seriesId, created } = await series().create(ws, reception, s.dto({ recurrence: { frequency: 'WEEKLY', count: 8 } }));
     const id = (i: number) => created[i].id;
     await prisma.session.update({ where: { id: id(0) }, data: { startsAt: new Date(Date.now() - 86_400_000), endsAt: new Date(Date.now() - 82_800_000) } });
     await prisma.session.update({ where: { id: id(3) }, data: { status: 'COMPLETED' } });
     await prisma.session.update({ where: { id: id(4) }, data: { status: 'CANCELLED' } });
-    await prisma.session.update({ where: { id: id(5) }, data: { notes: NOTE } });
-    await prisma.session.update({ where: { id: id(6) }, data: { internalSummary: NOTE } });
     expect(await codeOf(series().cancel(ws, reception, id(0)))).toBe('SESSION_ALREADY_STARTED');
     expect(await codeOf(series().cancel(ws, reception, id(3)))).toBe('SESSION_NOT_SCHEDULED');
-    expect(await codeOf(series().cancel(ws, reception, id(5)))).toBe('SERIES_NOT_CHANGEABLE');
 
     const scope = await series().scope(ws, reception, id(2));
-    expect(scope).toMatchObject({ changeable: true, cancel: { count: 2, lastStartsAt: created[7].startsAt } });
+    expect(scope).toMatchObject({ changeable: true, cancel: { count: 4, lastStartsAt: created[7].startsAt } });
     const result = await series().cancel(ws, reception, id(2));
-    expect(result.cancelled.map((c) => c.id)).toEqual([id(2), id(7)]);
-    expect(result.notCancelled.map((c) => [c.id, c.reason])).toEqual([[id(5), 'NOT_CHANGEABLE'], [id(6), 'NOT_CHANGEABLE']]);
-    expect(JSON.stringify([result, scope])).not.toContain(NOTE);
+    expect(result.cancelled.map((c) => c.id)).toEqual([id(2), id(5), id(6), id(7)]);
+    expect(Object.keys(result).sort()).toEqual(['cancelled', 'seriesId']);
     const status = Object.fromEntries((await rows(seriesId)).map((r) => [r.id, r.status]));
-    expect(created.map((c) => status[c.id])).toEqual(['SCHEDULED', 'SCHEDULED', 'CANCELLED', 'COMPLETED', 'CANCELLED', 'SCHEDULED', 'SCHEDULED', 'CANCELLED']);
+    expect(created.map((c) => status[c.id])).toEqual(['SCHEDULED', 'SCHEDULED', 'CANCELLED', 'COMPLETED', 'CANCELLED', 'CANCELLED', 'CANCELLED', 'CANCELLED']);
 
     const patientNotices = await notices(s.patientId);
     expect(patientNotices.map((x) => [x.title, x.body])).toEqual([['Citas canceladas', 'Se han cancelado algunas de tus próximas citas. Las demás siguen en «Próximas citas». Contacta con tu consulta si tienes dudas.']]);
     expect(await prisma.notificationDelivery.count({ where: { notificationId: { in: patientNotices.map((x) => x.id) } } })).toBe(0);
     const staff = await new NotificationsService(prisma as any).listProfessional(s.therapist);
     expect(staff).toHaveLength(1);
-    expect((staff[0] as any).body).toContain('y otra de la serie');
-    expect(await audits(seriesId, 'SESSION_SERIES_CANCELLED')).toEqual([expect.objectContaining({ metadata: expect.objectContaining({ cancelled: 2, notCancelled: 2 }) })]);
+    expect((staff[0] as any).body).toContain('y otras 3 de la serie');
+    expect(await audits(seriesId, 'SESSION_SERIES_CANCELLED')).toEqual([expect.objectContaining({ metadata: expect.objectContaining({ cancelled: 4, sessionIds: [id(2), id(5), id(6), id(7)] }) })]);
   });
 
   it('mover esta y las siguientes: hora local estable, anteriores intactas, un aviso y las peticiones del portal cerradas', async () => {
@@ -209,6 +209,15 @@ describeDb('Citas periódicas (PostgreSQL real)', () => {
     expect(list[0].body).toMatch(/^Se han movido 4 de tus próximas citas\. La primera pasa al miércoles .*, 17:00\. .*ya no es válida/);
     expect(await prisma.appointmentRequest.count({ where: { workspaceId: ws, patientId: s.patientId, status: 'REJECTED' } })).toBe(1);
     expect(await audits(seriesId, 'SESSION_SERIES_RESCHEDULED')).toHaveLength(1);
+    // Cada cita movida se encuentra también por su propio id; las que no se tocan, no tienen entrada.
+    const own = await prisma.auditLog.findMany({ where: { workspaceId: ws, entityType: 'Session', entityId: { in: created.map((c) => c.id) } } });
+    expect(own).toHaveLength(4);
+    expect(own.find((a) => a.entityId === created[3].id)).toMatchObject({
+      action: 'SESSION_RESCHEDULED_IN_SERIES', actorId: reception.sub,
+      metadata: { seriesId, from: { startsAt: madrid(21).toISOString() }, to: { startsAt: madrid(22, 17).toISOString() } },
+    });
+    await series().cancel(ws, reception, created[5].id);
+    expect(await prisma.auditLog.findMany({ where: { workspaceId: ws, entityId: created[5].id, action: 'SESSION_CANCELLED_IN_SERIES' } })).toEqual([expect.objectContaining({ entityType: 'Session', metadata: expect.objectContaining({ seriesId, to: 'CANCELLED' }) })]);
   });
 
   it('mover con choques: 409 sin tocar nada; con skipConflicts se mueven las demás y otra vez en bloque no las descoloca', async () => {
@@ -221,7 +230,11 @@ describeDb('Citas periódicas (PostgreSQL real)', () => {
     expect(await starts(seriesId)).toEqual(weekly(0, 6));
     expect(await notices(s.patientId)).toHaveLength(0);
 
+    const keptBefore = await prisma.session.findUniqueOrThrow({ where: { id: created[3].id } });
     const moved = await series().reschedule(ws, reception, created[1].id, { ...to(8, 12), skipConflicts: true });
+    const keptAfter = await prisma.session.findUniqueOrThrow({ where: { id: created[3].id } });
+    expect(keptAfter).toEqual({ ...keptBefore, seriesSlotAt: madrid(22, 12) });
+    expect(await audits(seriesId, 'SESSION_SERIES_RESCHEDULED')).toEqual([expect.objectContaining({ metadata: expect.objectContaining({ moved: 4, slotOnlySessionIds: [created[3].id] }) })]);
     expect(moved.notMoved.map((x) => [x.id, x.reason])).toEqual([[created[3].id, 'SESSION_OVERLAP']]);
     expect(await starts(seriesId)).toEqual([madrid(0), madrid(8, 12), madrid(15, 12), madrid(21), madrid(29, 12), madrid(36, 12)].map((d) => d.toISOString()));
     const again = await series().reschedule(ws, reception, created[1].id, to(9, 12));
@@ -247,7 +260,7 @@ describeDb('Citas periódicas (PostgreSQL real)', () => {
     expect((await series().cancel(ws, reception, created[2].id)).cancelled.map((c) => c.id)).toEqual([created[2].id, created[3].id, created[5].id]);
   });
 
-  it('si el aviso falla se deshace todo; una nota escrita a la vez nunca acaba en una cita cancelada en bloque', async () => {
+  it('si el aviso falla se deshace todo; si una cita cambia de estado a la vez, no se aplica nada', async () => {
     const s = await scenario();
     const { seriesId, created } = await series().create(ws, reception, s.dto());
     const failing: any = new Proxy(prisma, { get: (t: any, k) => (k !== '$transaction' ? t[k] : (cb: any, o: any) => t.$transaction((tx: any) => cb(new Proxy(tx, { get: (i: any, j) => (j === 'notification' ? { create: async () => { throw new Error('fallo simulado'); } } : i[j]) })), o)) });
@@ -257,10 +270,10 @@ describeDb('Citas periódicas (PostgreSQL real)', () => {
     expect((await rows(seriesId)).every((r) => r.status === 'SCHEDULED')).toBe(true);
     expect(await prisma.auditLog.count({ where: { workspaceId: ws, entityId: seriesId } })).toBe(1);
 
-    // Nota escrita justo entre la lectura y la cancelación: la transacción lo detecta y no aplica nada.
-    const racing: any = new Proxy(prisma, { get: (t: any, k) => (k !== '$transaction' ? t[k] : (cb: any, o: any) => t.$transaction((tx: any) => cb(new Proxy(tx, { get: (i: any, j) => (j !== 'session' ? i[j] : new Proxy(i.session, { get: (m: any, f) => (f !== 'updateMany' ? m[f].bind(m) : async (args: any) => { await prisma.session.update({ where: { id: created[2].id }, data: { notes: NOTE } }); return m.updateMany(args); }) })) })), o)) });
+    // Otra persona la marca como realizada justo entre la lectura y la cancelación.
+    const racing: any = new Proxy(prisma, { get: (t: any, k) => (k !== '$transaction' ? t[k] : (cb: any, o: any) => t.$transaction((tx: any) => cb(new Proxy(tx, { get: (i: any, j) => (j !== 'session' ? i[j] : new Proxy(i.session, { get: (m: any, f) => (f !== 'updateMany' ? m[f].bind(m) : async (args: any) => { await prisma.session.update({ where: { id: created[2].id }, data: { status: 'COMPLETED' } }); return m.updateMany(args); }) })) })), o)) });
     expect(await codeOf(new SessionSeriesService(racing).cancel(ws, reception, created[1].id))).toBe('SERIES_CHANGED');
-    expect((await rows(seriesId)).every((r) => r.status === 'SCHEDULED')).toBe(true);
+    expect((await rows(seriesId)).map((r) => r.status)).toEqual(['SCHEDULED', 'SCHEDULED', 'COMPLETED', 'SCHEDULED', 'SCHEDULED', 'SCHEDULED']);
   });
 
   it('cancelar la serie y cerrar el proceso, o mover y cancelar, a la vez: sin interbloqueos y un aviso', async () => {
@@ -290,6 +303,87 @@ describeDb('Citas periódicas (PostgreSQL real)', () => {
     await new NotificationsService(prisma as any).processDue(owner);
     expect(await reminders()).toBe(2);
     expect(await prisma.notificationDelivery.count({ where: { notification: { patientId: s.patientId } } })).toBe(0);
+  });
+
+  it('una cita con nota se trata igual: misma respuesta para recepción y OWNER no clínica, y la nota no cambia', async () => {
+    for (const actor of [reception, owner]) {
+      const outcome = async (withNote: boolean) => {
+        const s = await scenario();
+        const { created } = await series().create(ws, actor, s.dto());
+        const cipher = { notes: encryptField(NOTE)!, internalSummary: encryptField(`${NOTE}-interna`)! };
+        const noted = [created[1].id, created[3].id];
+        if (withNote) await prisma.session.updateMany({ where: { id: { in: noted } }, data: cipher });
+        const label = new Map(created.map((c, i) => [c.id, `cita-${i}`]));
+        const scope = await series().scope(ws, actor, created[1].id);
+        const moved = await series().reschedule(ws, actor, created[1].id, { startsAt: madrid(8, 12).toISOString(), endsAt: plus(madrid(8, 12)).toISOString() });
+        const cancelled = await series().cancel(ws, actor, created[1].id);
+        if (withNote) for (const row of await prisma.session.findMany({ where: { id: { in: noted } } })) expect(row).toMatchObject({ ...cipher, status: 'CANCELLED' });
+        return JSON.parse(JSON.stringify([scope, moved, cancelled], (k, v) => (k === 'seriesId' ? 'serie' : k === 'id' ? label.get(v) : v)));
+      };
+      const plain = await outcome(false);
+      expect(await outcome(true)).toEqual(plain);
+      expect(plain[2].cancelled).toHaveLength(5);
+    }
+  });
+
+  it('serie repartida entre dos profesionales: solo se tocan las citas del profesional de la elegida', async () => {
+    const s = await scenario();
+    const colleague = await user('THERAPIST');
+    const { seriesId, created } = await series().create(ws, reception, s.dto());
+    const others = [created[3].id, created[5].id];
+    await prisma.session.updateMany({ where: { workspaceId: ws, id: { in: others } }, data: { therapistId: colleague.sub } });
+    const before = await prisma.session.findMany({ where: { id: { in: others } }, orderBy: { id: 'asc' } });
+    const moved = await series().reschedule(ws, reception, created[1].id, { startsAt: madrid(8, 12).toISOString(), endsAt: plus(madrid(8, 12)).toISOString() });
+    expect(moved.moved.map((m) => m.id)).toEqual([created[1].id, created[2].id, created[4].id]);
+    expect(JSON.stringify(moved)).not.toMatch(new RegExp(others.join('|')));
+    expect(await codeOf(series().cancel(ws, s.therapist, others[0]))).toBe('NOT_OWN_SESSION');
+    expect((await series().cancel(ws, s.therapist, created[1].id)).cancelled).toHaveLength(3);
+    expect(await prisma.session.findMany({ where: { id: { in: others } }, orderBy: { id: 'asc' } })).toEqual(before);
+    expect((await series().cancel(ws, colleague, others[0])).cancelled.map((c) => c.id)).toEqual(others);
+    expect((await rows(seriesId)).filter((r) => r.status === 'SCHEDULED').map((r) => r.id)).toEqual([created[0].id]);
+  });
+
+  it('el portal enseña las 26 citas de la serie, en orden, en «Próximas citas» y en las que se pueden cambiar', async () => {
+    const s = await scenario();
+    const { created } = await series().create(ws, reception, s.dto({ recurrence: { frequency: 'WEEKLY', count: 26 } }));
+    expect(created).toHaveLength(26);
+    const account = await prisma.patientPortalAccount.create({ data: { workspaceId: ws, patientId: s.patientId, accessorType: 'PATIENT', email: `v${n}-${run}@example.test`, passwordHash: 'hash-ficticio' } });
+    const portal = { portalAccountId: account.id, patientId: s.patientId, workspaceId: ws, accessorType: 'PATIENT' } as any;
+    const ids = created.map((c) => c.id);
+    const dashboard = await new PortalService(prisma as any, {} as any).dashboard(portal);
+    expect(dashboard.sessions.map((x: any) => x.id)).toEqual(ids);
+    expect((await new PortalBookingService(prisma as any).options(portal)).appointments.map((a) => a.id)).toEqual(ids);
+    expect(JSON.stringify(dashboard.sessions)).not.toMatch(/series/);
+  });
+
+  it('la hora de pauta no sale en el detalle de la cita, ni en el del proceso, ni en la exportación clínica', async () => {
+    const s = await scenario();
+    await prisma.user.update({ where: { id: s.therapist.sub }, data: { passwordHash: await hash('ClaveFicticia-123456', 4) } });
+    const { created, seriesId } = await series().create(ws, s.therapist, s.dto());
+    const views = [
+      await sessions().get(ws, s.therapist, created[0].id), await sessions().get(ws, owner, created[0].id), await sessions().get(ws, reception, created[0].id),
+      await new ClinicalProcessesService(prisma as any).get(ws, s.therapist, s.processId),
+      await new ExportsService(prisma as any).exportPatient(s.therapist, s.patientId, 'ClaveFicticia-123456'),
+    ];
+    for (const view of views) {
+      expect(JSON.stringify(view)).toContain(seriesId);
+      expect(JSON.stringify(view)).not.toContain('seriesSlotAt');
+    }
+  });
+
+  it('como mucho a dos años vista, al crear y al mover: 400 con texto claro, también en el año 9999', async () => {
+    const s = await scenario();
+    const { seriesId, created } = await series().create(ws, reception, s.dto());
+    const far = new Date(); far.setUTCFullYear(far.getUTCFullYear() + 2); far.setUTCDate(far.getUTCDate() + 1);
+    for (const start of [far, new Date('9999-12-28T10:00:00Z')]) {
+      const dates = { startsAt: start.toISOString(), endsAt: plus(start).toISOString() };
+      expect(await codeOf(series().create(ws, reception, s.dto(dates)))).toBe('START_TOO_FAR');
+      expect(await codeOf(series().preview(ws, reception, s.dto(dates)))).toBe('START_TOO_FAR');
+      await expect(series().reschedule(ws, reception, created[0].id, dates)).rejects.toMatchObject({ status: 400, message: 'No se puede mover una cita a más de dos años vista' });
+    }
+    expect(await starts(seriesId)).toEqual(weekly(0, 6));
+    const near = new Date(far.getTime() - 3 * 86_400_000);
+    expect((await series().preview(ws, reception, s.dto({ startsAt: near.toISOString(), endsAt: plus(near).toISOString() }))).total).toBe(6);
   });
 
   it('citas de ejemplo desplazadas al día de entrada: la serie creada en la prueba conserva su pauta', async () => {
@@ -344,7 +438,12 @@ describeDb('Citas periódicas (PostgreSQL real)', () => {
       expect(detail.body.seriesId).toBe(made.body.seriesId);
       expect(detail.body).not.toHaveProperty('seriesSlotAt');
       await http().patch(`/api/v1/sessions/${id}/series/reschedule`).set({ ...auth(s.therapist), ...csrf }).send({ startsAt: madrid(8).toISOString(), endsAt: plus(madrid(8)).toISOString() }).expect(200).expect((r) => expect(r.body.moved).toHaveLength(5));
-      await http().patch(`/api/v1/sessions/${id}/series/cancel`).set({ ...auth(reception), ...csrf }).expect(200).expect((r) => expect(r.body.cancelled).toHaveLength(5));
+      const cancel = await http().patch(`/api/v1/sessions/${id}/series/cancel`).set({ ...auth(reception), ...csrf }).expect(200);
+      expect(cancel.body.cancelled).toHaveLength(5);
+      // Límite por minuto propio de cada ruta: 20 al escribir y 30 en la vista previa.
+      expect(cancel.headers['x-ratelimit-limit']).toBe('20');
+      expect(made.headers['x-ratelimit-limit']).toBe('20');
+      expect(preview.headers['x-ratelimit-limit']).toBe('30');
     } finally {
       await app?.close();
       if (savedUrl === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = savedUrl;

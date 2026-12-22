@@ -1,5 +1,6 @@
 import { ValidationPipe } from '@nestjs/common';
 import { renderAppointmentChange } from '../src/notifications/appointment-change-notice.util';
+import { AGENDA_REPORT_ACTIONS, AGENDA_STEP_ACTIONS } from '../src/sample-data/activation-signals';
 import { CreateSessionSeriesDto, RescheduleSessionSeriesDto } from '../src/sessions/dto/session-series.dto';
 import { conflictOf, moveConflicts, seriesDates, shiftedDate } from '../src/sessions/session-series.util';
 import { SESSION_BUSY_SELECT, SESSION_SUMMARY_SELECT } from '../src/sessions/session-view.util';
@@ -63,6 +64,13 @@ describe('Choques al mover en bloque', () => {
     const agenda = [busy('a', '2027-01-12T10:00:00Z'), busy('b', '2027-01-19T10:00:00Z'), busy('otra', '2027-01-26T10:00:00Z')];
     const conflicts = moveConflicts(new Map([['a', date('2027-01-19T10:00:00Z')], ['b', date('2027-01-26T10:00:00Z')]]), agenda);
     expect([...conflicts.keys()].sort()).toEqual(['a', 'b']);
+  });
+});
+
+describe('Informe de activación', () => {
+  it('cuenta la operación en bloque una vez: las entradas por cita quedan fuera', () => {
+    for (const list of [AGENDA_STEP_ACTIONS, AGENDA_REPORT_ACTIONS]) expect(list.filter((a) => a.endsWith('_IN_SERIES'))).toEqual([]);
+    expect(AGENDA_REPORT_ACTIONS).toEqual(expect.arrayContaining(['SESSION_SERIES_CREATED', 'SESSION_SERIES_RESCHEDULED', 'SESSION_SERIES_CANCELLED']));
   });
 });
 
