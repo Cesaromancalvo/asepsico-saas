@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../../lib/api';
+import { useSearchParams } from 'next/navigation';
+import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { api, ApiError } from '../../lib/api';
 import { fetchPatientClinicalAccess, isForbidden, isStaffWithProcessAccess, processLabel, therapistName, useViewer } from '../../lib/clinical';
 import Sidebar from '../../components/Sidebar';
 import { patientHref } from '@/lib/routes';
@@ -49,7 +50,14 @@ const STATUS_LABEL: Record<Conversation['status'], string> = { OPEN: 'Abierta', 
 // Mismo formato en la lista, en los metadatos y en cada mensaje: «25 oct 2026, 22:03».
 const formatDateTime = (value?: string | null) => formatShortDateTime(value);
 
+// Export estático: useSearchParams() exige un <Suspense> por encima.
 export default function MessagesPage() {
+  return <Suspense fallback={null}><Messages /></Suspense>;
+}
+
+function Messages() {
+  // «?patientId=» de la ficha o de un aviso. Se sigue también si cambia con la pantalla ya abierta.
+  const requestedPatientId = useSearchParams().get('patientId');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string>('');
   // Último hilo recibido. Solo se enseña si es el de la conversación elegida (ver `thread`).
@@ -116,7 +124,8 @@ export default function MessagesPage() {
     // nada a la API (evita un 403 auditado por visita).
     if (!viewer) return;
     if (!canUseMessages) { setLoadingList(false); return; }
-    const patientId = new URLSearchParams(window.location.search).get('patientId');
+    const patientId = requestedPatientId;
+    let cancelled = false;
     (async () => {
       let openedId = '';
       // Abrir (o crear) la conversación solo si le trata; si no, se muestra la existente con metadatos.
@@ -129,13 +138,23 @@ export default function MessagesPage() {
           if (!isForbidden(err)) throw err;
         }
       }
+      if (cancelled) return;
       const rows = await loadList();
+      if (cancelled) return;
       const target = openedId || (patientId ? rows.find((row) => row.patient.id === patientId)?.id : '') || '';
       if (target) setSelectedId(target);
     })()
-      .catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'))
-      .finally(() => setLoadingList(false));
-  }, [viewer, canUseMessages]);
+      .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'); })
+      .finally(() => { if (!cancelled) setLoadingList(false); });
+    return () => { cancelled = true; };
+  }, [viewer, canUseMessages, requestedPatientId]);
+
+  function choose(id: string) {
+    if (id !== selectedId) setError('');
+    setSelectedId(id);
+    // La dirección deja de pedir a otro paciente: así un aviso suyo posterior vuelve a abrirlo.
+    if (requestedPatientId) window.history.replaceState(null, '', window.location.pathname);
+  }
 
   const selected = useMemo(() => conversations.find((c) => c.id === selectedId), [conversations, selectedId]);
   const metadataOnly = selected?.canReadMessages === false && historyRequested !== selectedId;
@@ -161,20 +180,26 @@ export default function MessagesPage() {
     void loadThread(selectedId);
   }, [selectedId, selected?.canReadMessages, metadataOnly]);
 
+  // Cierre inmediato: `busyId` no se ve hasta el siguiente pintado y un doble clic llegaría antes.
+  const writing = useRef(false);
+
   /** Escribe en `target`, la conversación que se veía al pulsar, aunque después se elija otra. */
-  async function write(target: Thread, init: RequestInit, failure: string): Promise<boolean> {
-    if (busyId) return false;
+  async function write(target: Thread, init: RequestInit, texts: { failed: string; unconfirmed: string; link: 'a' | 'con'; check: string }): Promise<boolean> {
+    if (writing.current) return false;
+    writing.current = true;
     setBusyId(target.id); setError('');
     try {
       await api(`/messages/${target.id}`, init);
       return true;
     } catch (e) {
-      const reason = e instanceof Error ? e.message : '';
-      setError(now.current.selectedId === target.id
-        ? reason || `${failure}.`
-        : `${failure} a ${target.patient.firstName} ${target.patient.lastName}.${reason ? ` ${reason}` : ''}`);
+      const elsewhere = now.current.selectedId !== target.id;
+      const who = elsewhere ? ` ${texts.link} ${target.patient.firstName} ${target.patient.lastName}` : '';
+      // Solo un rechazo de la API (4xx) asegura que no se guardó. Sin respuesta, o con un fallo del
+      // servidor, puede haber llegado: se pide comprobarlo para no duplicarlo.
+      if (!(e instanceof ApiError) || e.status >= 500) setError(`${texts.unconfirmed}${who}. ${texts.check}`);
+      else setError(elsewhere ? `${texts.failed}${who}. ${e.message}` : e.message || `${texts.failed}.`);
       return false;
-    } finally { setBusyId(''); }
+    } finally { writing.current = false; setBusyId(''); }
   }
 
   async function refresh(id: string) {
@@ -188,7 +213,7 @@ export default function MessagesPage() {
     const text = drafts[target.id] ?? '';
     const body = text.trim();
     if (!body) return;
-    if (!await write(target, { method: 'POST', body: JSON.stringify({ body }) }, 'No se ha enviado tu mensaje')) return;
+    if (!await write(target, { method: 'POST', body: JSON.stringify({ body }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: 'Comprueba la conversación antes de repetirlo.' })) return;
     setDrafts((current) => (current[target.id] === text ? { ...current, [target.id]: '' } : current));
     await refresh(target.id);
   }
@@ -196,7 +221,7 @@ export default function MessagesPage() {
   async function updateConversation(patch: Record<string, unknown>) {
     if (!thread) return;
     const target = thread;
-    if (!await write(target, { method: 'PATCH', body: JSON.stringify(patch) }, 'No se ha guardado el cambio en la conversación')) return;
+    if (!await write(target, { method: 'PATCH', body: JSON.stringify(patch) }, { failed: 'No se ha guardado el cambio en la conversación', unconfirmed: 'No hemos podido confirmar el cambio en la conversación', link: 'con', check: 'Compruébala antes de repetirlo.' })) return;
     if (patch.status === 'ARCHIVED') {
       // Sale de la bandeja: si seguía abierta se cierra; si ya se ve otra, no se toca.
       setSelectedId((current) => (current === target.id ? '' : current));
@@ -223,7 +248,7 @@ export default function MessagesPage() {
           <aside className="messages-list" aria-label="Conversaciones">
             <label className="field">Buscar paciente<input value={search} onChange={e => { setSearch(e.target.value); loadList(e.target.value).catch(err => setError(err.message)); }} placeholder="Nombre o apellidos" /></label>
             {loadingList && <p className="muted" role="status">Cargando conversaciones…</p>}
-            {conversations.map(c => <button key={c.id} type="button" aria-current={selectedId === c.id ? 'true' : undefined} className={`conversation-row ${selectedId === c.id ? 'active' : ''}`} onClick={() => { if (c.id !== selectedId) setError(''); setSelectedId(c.id); }}>
+            {conversations.map(c => <button key={c.id} type="button" aria-current={selectedId === c.id ? 'true' : undefined} className={`conversation-row ${selectedId === c.id ? 'active' : ''}`} onClick={() => choose(c.id)}>
               <strong>{c.patient.firstName} {c.patient.lastName}</strong>
               <span>{c.canReadMessages === false ? 'Contenido reservado a su terapeuta' : (c.messages[0]?.body || 'Sin mensajes todavía')}</span>
               <small>{STATUS_LABEL[c.status]} · Última actividad: {formatDateTime(c.lastActivityAt ?? c.updatedAt)}{c.unreadCount ? ` · ${c.unreadCount} sin leer` : ''}</small>

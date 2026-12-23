@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 /* Mensajes: lo que se ve, lo que se escribe y a quién se envía son siempre del mismo paciente. Datos ficticios. */
 
 jest.mock('next/link', () => ({ __esModule: true, default: ({ children }: { children: ReactNode }) => children }));
+let mockSearch = '';
+jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(mockSearch) }));
 jest.mock('../components/Sidebar', () => ({ __esModule: true, default: () => null }));
 let mockTreating = true;
 jest.mock('../lib/clinical', () => ({
@@ -26,23 +28,29 @@ const row = (id: string, extra = {}) => ({
 const thread = (id: string, text = `HILO-DE-${PEOPLE[id]}`) => ({ ...row(id), messages: [{ id: `m-${id}`, body: text, senderType: 'PATIENT', createdAt: '2027-01-05T09:00:00.000Z' }] });
 
 type Call = { method: string; path: string; body: any; done: boolean; answer: (body?: unknown, status?: number) => Promise<void> };
+let offline = false;
+let failures = 0;
 let calls: Call[];
 let rows: unknown[];
 let view: ReturnType<typeof mount>;
 
 beforeEach(() => {
+  offline = false;
+  failures = 0;
   calls = [];
   rows = [row('a'), row('b'), row('c')];
   mockTreating = true;
-  globals.window = { location: { search: '', pathname: '/messages/' }, confirm: () => true, addEventListener: () => undefined, removeEventListener: () => undefined };
+  mockSearch = '';
+  globals.window = { location: { search: '', pathname: '/messages/' }, confirm: () => true, history: { replaceState: () => { mockSearch = ''; } }, addEventListener: () => undefined, removeEventListener: () => undefined };
   globals.document = { cookie: '' };
   // Formulario sin controlar (versión anterior): el texto que hay en la caja.
   globals.FormData = class { get() { return 'Texto escrito'; } };
-  globals.fetch = (url: string, init?: RequestInit) => new Promise((resolve) => {
+  globals.fetch = (url: string, init?: RequestInit) => new Promise((resolve, reject) => {
     const path = String(url).replace(/^.*\/v1/, '');
     const reply = (body: unknown, status = 200) => resolve(new Response(JSON.stringify(body), { status }));
     const method = init?.method ?? 'GET';
     if (method === 'GET' && path === '/messages') { reply(rows); return; }
+    if (offline && method !== 'GET') { failures += 1; reject(new TypeError('Failed to fetch')); return; }
     const call: Call = { method, path, body: init?.body ? JSON.parse(String(init.body)) : null, done: false, answer: async (body = {}, status) => { call.done = true; reply(body, status); await view.settle(); } };
     calls.push(call);
   });
@@ -51,6 +59,7 @@ afterEach(() => { Object.assign(globals, saved); });
 
 async function open(search = '') {
   globals.window.location.search = search;
+  mockSearch = search;
   view = mount(<MessagesPage />);
   await view.settle();
 }
@@ -198,8 +207,8 @@ describe('Mensajes con respuestas desordenadas', () => {
     await submit();
     await choose('b');
     await pending('/messages/b').answer(thread('b'));
-    await pending('/messages/a', 'POST').answer({ message: 'Sin conexión' }, 500);
-    expect(shown()).toContain('No se ha enviado tu mensaje a Ana Ficticia');
+    await pending('/messages/a', 'POST').answer({ message: 'La conversación está cerrada' }, 400);
+    expect(shown()).toContain('No se ha enviado tu mensaje a Ana Ficticia. La conversación está cerrada');
     await choose('a');
     await pending('/messages/a').answer(thread('a'));
     expect(draft()).toBe('Solo para Ana');
@@ -224,5 +233,69 @@ describe('Mensajes con respuestas desordenadas', () => {
     mockTreating = false;
     await open('?patientId=p-b');
     expect(calls.map((c) => c.path)).toEqual(['/messages/b']);
+  });
+
+  it('dos envíos seguidos, antes de que se repinte el botón: un solo POST', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Una vez');
+    const form = view.find('form');
+    const event = { preventDefault: () => undefined, currentTarget: { reset: () => undefined } };
+    void form.props.onSubmit(event);
+    void form.props.onSubmit(event);
+    await view.settle();
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    await pending('/messages/a', 'POST').answer();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Otra');
+    await submit();
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body.body)).toEqual(['Una vez', 'Otra']);
+  });
+
+  it('si se corta la red no afirma que no se envió, y conserva el texto', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Texto');
+    offline = true;
+    await submit();
+    expect(failures).toBe(1);
+    expect(shown()).toContain('No hemos podido confirmar el envío. Comprueba la conversación antes de repetirlo.');
+    expect(shown()).not.toContain('Failed to fetch');
+    expect(draft()).toBe('Texto');
+  });
+
+  it('un fallo del servidor tampoco permite afirmarlo; si ya se ve a otra, dice de quién es', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Texto');
+    await submit();
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    await pending('/messages/a', 'POST').answer({ message: 'Internal server error' }, 502);
+    expect(shown()).toContain('No hemos podido confirmar el envío a Ana Ficticia. Comprueba la conversación antes de repetirlo.');
+    expect(shown()).not.toContain('No se ha enviado');
+  });
+
+  it('un cambio en la conversación sin confirmar tampoco se da por fallido', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    offline = true;
+    view.find('button', (_p, text) => text === 'Bloquear respuestas').props.onClick();
+    await view.settle();
+    expect(shown()).toContain('No hemos podido confirmar el cambio en la conversación. Compruébala antes de repetirlo.');
+  });
+
+  it('ya en Mensajes, pulsar el aviso de otra paciente abre la suya; elegir a mano después también manda', async () => {
+    mockTreating = false;
+    await open('?patientId=p-a');
+    await pending('/messages/a').answer(thread('a'));
+    mockSearch = '?patientId=p-b';
+    view.update(<MessagesPage />);
+    await view.settle();
+    await pending('/messages/b').answer(thread('b'));
+    expect(shown()).toContain('HILO-DE-Berta');
+    await choose('c');
+    await pending('/messages/c').answer(thread('c'));
+    expect(shown()).toContain('HILO-DE-Carla');
   });
 });
