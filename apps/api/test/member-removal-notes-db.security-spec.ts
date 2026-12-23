@@ -1,13 +1,8 @@
-import { ValidationPipe } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import { decryptField, encryptField } from '../src/common/crypto/field-encryption';
 import { DashboardService } from '../src/dashboard/dashboard.service';
-import { UpdateTherapeuticTaskDto } from '../src/patients/dto/update-therapeutic-task.dto';
-import { PatientAccessService } from '../src/patients/patient-access.service';
 import { PatientCoreService } from '../src/patients/patient-core.service';
-import { PatientRecordsService } from '../src/patients/patient-records.service';
-import { PatientTasksService } from '../src/patients/patient-tasks.service';
 import { PortalBookingService } from '../src/scheduling/portal-booking.service';
 import { ClinicalProcessesService } from '../src/clinical-processes/clinical-processes.service';
 import { PatientAgendaService } from '../src/sessions/patient-agenda.service';
@@ -328,49 +323,44 @@ describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)'
       await processes().update(s.ws, s.leaving, s.processId, { internalNotes: SUMMARY } as any);
       expect(await exported()).toEqual(before);
 
-      // Edición mixta: sale el resto de campos. Lo editado por quien exporta sale completo.
+      // Edición mixta: sale sin decir qué campos. Lo editado por quien exporta sale completo.
       await processes().update(s.ws, s.leaving, s.processId, { title: 'Otro título ficticio', internalNotes: SUMMARY } as any);
       const log = (actorId: string, updatedFields: string[]) => prisma.auditLog.create({ data: { workspaceId: s.ws, actorId, action: 'CLINICAL_PROCESS_UPDATED', entityType: 'ClinicalProcess', entityId: s.processId, metadata: { updatedFields } } });
       await log(s.owner.sub, ['internalNotes']);
       const fields = (await exported()).recentAuditLogs.filter((a: any) => a.action === 'CLINICAL_PROCESS_UPDATED').map((a: any) => [a.actorId, a.metadata.updatedFields]);
       // Sin depender del orden: dos eventos pueden caer en el mismo milisegundo.
       expect(fields).toHaveLength(3);
-      expect(fields).toEqual(expect.arrayContaining([[s.owner.sub, ['internalNotes']], [s.leaving.sub, ['title']], [s.owner.sub, ['frequency']]]));
+      expect(fields).toEqual(expect.arrayContaining([[s.owner.sub, ['internalNotes']], [s.leaving.sub, undefined], [s.owner.sub, ['frequency']]]));
 
       // La auditoría guardada sigue completa.
       expect(await prisma.auditLog.count({ where: { workspaceId: s.ws, actorId: s.leaving.sub, metadata: { path: ['updatedFields'], array_contains: ['internalNotes'] } } })).toBe(2);
     });
 
-    it('la exportación administrativa trata igual las notas de tareas y consentimientos', async () => {
+    it('la exportación administrativa no detalla las ediciones clínicas ajenas, tampoco en un evento nuevo', async () => {
       const s = await twoActive();
       await setPassword(s.owner.sub);
-      const { id: taskId } = await prisma.therapeuticTask.create({ data: { patientId: s.patientId, title: encryptField('Tarea ficticia')!, status: 'PENDING' } });
-      const consent = await prisma.consentRecord.create({ data: { workspaceId: s.ws, patientId: s.patientId, createdById: s.leaving.sub, type: 'DATA_PROCESSING', title: 'Consentimiento ficticio', status: 'PENDING' } });
-      const service = () => new PatientTasksService(prisma as any, new PatientAccessService(prisma as any));
-      const records = () => new PatientRecordsService(prisma as any, new PatientAccessService(prisma as any));
-      // El DTO tal como llega por HTTP: con todos sus campos declarados.
-      const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
-      const task = async (body: object) => service().updateTherapeuticTask(s.ws, s.leaving, s.patientId, taskId, await pipe.transform(body, { type: 'body', metatype: UpdateTherapeuticTaskDto }));
-      const logs = async () => (await new ExportsService(prisma as any).exportWorkspace(s.owner, PASSWORD)).recentAuditLogs.filter((a: any) => /_UPDATED$/.test(a.action)) as any[];
-
-      await task({ clinicianNotes: 'Nota ficticia' });
-      await service().updateTherapeuticTask(s.ws, s.leaving, s.patientId, taskId, { clinicianNotes: 'Nota ficticia' } as any);
-      await records().updateConsentRecord(s.ws, s.leaving, s.patientId, consent.id, { notes: 'Nota ficticia' } as any);
-      expect(await prisma.auditLog.count({ where: { workspaceId: s.ws, action: { endsWith: '_UPDATED' } } })).toBe(3);
-      expect(await logs()).toEqual([]);
-
-      await task({ status: 'IN_PROGRESS', clinicianNotes: 'Nota ficticia' });
-      await service().updateTherapeuticTask(s.ws, s.leaving, s.patientId, taskId, { title: 'Otra tarea ficticia' } as any);
-      await records().updateConsentRecord(s.ws, s.leaving, s.patientId, consent.id, { title: 'Otro ficticio', notes: 'Nota ficticia' } as any);
-      const seen = await logs();
-      expect(seen).toHaveLength(3);
-      const event = (action: string, metadata: object) => expect.objectContaining({ action, metadata: expect.objectContaining(metadata) });
-      expect(seen).toEqual(expect.arrayContaining([
-        event('CONSENT_RECORD_UPDATED', { updatedFields: ['title'] }),
-        event('THERAPEUTIC_TASK_UPDATED', { from: 'IN_PROGRESS', to: 'IN_PROGRESS', updatedFields: ['title'] }),
-        event('THERAPEUTIC_TASK_UPDATED', { from: 'PENDING', to: 'IN_PROGRESS' }),
-      ]));
-      expect(JSON.stringify(seen)).not.toMatch(/clinicianNotes|"notes"/);
+      const log = (actorId: string, action: string, entityType: string, metadata: object) => prisma.auditLog.create({ data: { workspaceId: s.ws, actorId, action, entityType, entityId: 'id-ficticio', metadata: { updatedFields: ['title'], ...metadata } } });
+      const events: [string, string, object, object][] = [
+        ['CLINICAL_HISTORY_UPDATED', 'ClinicalHistory', { patientId: 'p' }, { patientId: 'p' }],
+        ['THERAPY_GOAL_UPDATED', 'TherapyGoal', { patientId: 'p' }, { patientId: 'p' }],
+        ['CLINICAL_REPORT_UPDATED', 'ClinicalReport', { patientId: 'p', previousStatus: 'DRAFT', newStatus: 'FINAL' }, { patientId: 'p', previousStatus: 'DRAFT', newStatus: 'FINAL' }],
+        ['CONSENT_RECORD_UPDATED', 'ConsentRecord', { patientId: 'p', previousStatus: 'PENDING', newStatus: 'PENDING' }, { patientId: 'p', previousStatus: 'PENDING', newStatus: 'PENDING' }],
+        ['THERAPEUTIC_TASK_UPDATED', 'TherapeuticTask', { from: 'PENDING', to: 'PENDING' }, { from: 'PENDING', to: 'PENDING' }],
+        ['CLINICAL_PROCESS_UPDATED', 'ClinicalProcess', {}, {}],
+        ['EVENTO_NUEVO_CLINICO', 'ClinicalProcess', { claveNueva: 'x' }, {}],
+        ['EVENTO_NUEVO', 'EntidadNueva', { otra: 1 }, { otra: 1 }],
+        ['TASK_TEMPLATE_UPDATED', 'TherapeuticTaskTemplate', {}, { updatedFields: ['title'] }],
+      ];
+      for (const [action, entityType, metadata] of events) {
+        await log(s.leaving.sub, action, entityType, metadata);
+        await log(s.owner.sub, action, entityType, metadata);
+      }
+      const { recentAuditLogs } = await new ExportsService(prisma as any).exportWorkspace(s.owner, PASSWORD);
+      const metadataOf = (actorId: string, action: string) => recentAuditLogs.filter((a: any) => a.actorId === actorId && a.action === action).map((a: any) => a.metadata);
+      for (const [action, , stored, exported] of events) {
+        expect([action, metadataOf(s.leaving.sub, action)]).toEqual([action, [exported]]);
+        expect([action, metadataOf(s.owner.sub, action)]).toEqual([action, [{ updatedFields: ['title'], ...stored }]]);
+      }
     });
 
     it('la exportación del paciente solo lleva updatedAt en los procesos y citas de quien exporta', async () => {
