@@ -1,8 +1,14 @@
+import { ValidationPipe } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import { decryptField, encryptField } from '../src/common/crypto/field-encryption';
 import { DashboardService } from '../src/dashboard/dashboard.service';
+import { UpdateTherapeuticTaskDto } from '../src/patients/dto/update-therapeutic-task.dto';
+import { PatientAccessService } from '../src/patients/patient-access.service';
 import { PatientCoreService } from '../src/patients/patient-core.service';
+import { PatientRecordsService } from '../src/patients/patient-records.service';
+import { PatientTasksService } from '../src/patients/patient-tasks.service';
+import { PortalBookingService } from '../src/scheduling/portal-booking.service';
 import { ClinicalProcessesService } from '../src/clinical-processes/clinical-processes.service';
 import { PatientAgendaService } from '../src/sessions/patient-agenda.service';
 import { SessionsService } from '../src/sessions/sessions.service';
@@ -25,6 +31,7 @@ jest.setTimeout(120_000);
 
 const run = `member-notes-${Date.now()}`;
 const SUMMARY = 'Resumen interno ficticio';
+const PASSWORD = 'contrasena-ficticia-123';
 const HOUR = 3_600_000;
 
 describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)', () => {
@@ -221,6 +228,7 @@ describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)'
   describe('dos procesos activos del mismo paciente', () => {
     const processes = () => new ClinicalProcessesService(prisma as any);
     const patients = () => new PatientCoreService(prisma as any);
+    const setPassword = async (id: string) => prisma.user.update({ where: { id }, data: { passwordHash: await hash(PASSWORD, 4) } });
     /** El proceso de `leaving` es el más antiguo; el de `target`, el más reciente. */
     async function twoActive() {
       const s = await space();
@@ -310,9 +318,9 @@ describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)'
 
     it('la exportación administrativa es la misma antes y después de guardar una nota interna ajena', async () => {
       const s = await twoActive();
-      await prisma.user.update({ where: { id: s.owner.sub }, data: { passwordHash: await hash('contrasena-ficticia-123', 4) } });
+      await setPassword(s.owner.sub);
       const exported = async (): Promise<any> => {
-        const out: any = await new ExportsService(prisma as any).exportWorkspace(s.owner, 'contrasena-ficticia-123');
+        const out: any = await new ExportsService(prisma as any).exportWorkspace(s.owner, PASSWORD);
         return { ...out, generatedAt: null, recentAuditLogs: out.recentAuditLogs.filter((a: any) => a.action !== 'WORKSPACE_DATA_EXPORTED') };
       };
       await processes().update(s.ws, s.owner, s.processId, { frequency: 'Semanal' } as any);
@@ -329,6 +337,61 @@ describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)'
 
       // La auditoría guardada sigue completa.
       expect(await prisma.auditLog.count({ where: { workspaceId: s.ws, actorId: s.leaving.sub, metadata: { path: ['updatedFields'], array_contains: ['internalNotes'] } } })).toBe(2);
+    });
+
+    it('la exportación administrativa trata igual las notas de tareas y consentimientos', async () => {
+      const s = await twoActive();
+      await setPassword(s.owner.sub);
+      const { id: taskId } = await prisma.therapeuticTask.create({ data: { patientId: s.patientId, title: encryptField('Tarea ficticia')!, status: 'PENDING' } });
+      const consent = await prisma.consentRecord.create({ data: { workspaceId: s.ws, patientId: s.patientId, createdById: s.leaving.sub, type: 'DATA_PROCESSING', title: 'Consentimiento ficticio', status: 'PENDING' } });
+      const service = () => new PatientTasksService(prisma as any, new PatientAccessService(prisma as any));
+      const records = () => new PatientRecordsService(prisma as any, new PatientAccessService(prisma as any));
+      // El DTO tal como llega por HTTP: con todos sus campos declarados.
+      const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
+      const task = async (body: object) => service().updateTherapeuticTask(s.ws, s.leaving, s.patientId, taskId, await pipe.transform(body, { type: 'body', metatype: UpdateTherapeuticTaskDto }));
+      const logs = async () => (await new ExportsService(prisma as any).exportWorkspace(s.owner, PASSWORD)).recentAuditLogs.filter((a: any) => /_UPDATED$/.test(a.action)) as any[];
+
+      await task({ clinicianNotes: 'Nota ficticia' });
+      await service().updateTherapeuticTask(s.ws, s.leaving, s.patientId, taskId, { clinicianNotes: 'Nota ficticia' } as any);
+      await records().updateConsentRecord(s.ws, s.leaving, s.patientId, consent.id, { notes: 'Nota ficticia' } as any);
+      expect(await prisma.auditLog.count({ where: { workspaceId: s.ws, action: { endsWith: '_UPDATED' } } })).toBe(3);
+      expect(await logs()).toEqual([]);
+
+      await task({ status: 'IN_PROGRESS', clinicianNotes: 'Nota ficticia' });
+      await service().updateTherapeuticTask(s.ws, s.leaving, s.patientId, taskId, { title: 'Otra tarea ficticia' } as any);
+      await records().updateConsentRecord(s.ws, s.leaving, s.patientId, consent.id, { title: 'Otro ficticio', notes: 'Nota ficticia' } as any);
+      const seen = await logs();
+      expect(seen.map((a) => a.action)).toEqual(['CONSENT_RECORD_UPDATED', 'THERAPEUTIC_TASK_UPDATED', 'THERAPEUTIC_TASK_UPDATED']);
+      expect(seen[0].metadata.updatedFields).toEqual(['title']);
+      expect(seen[1].metadata.updatedFields).toEqual(['title']);
+      expect(seen[2].metadata).toMatchObject({ from: 'PENDING', to: 'IN_PROGRESS' });
+      expect(JSON.stringify(seen)).not.toMatch(/clinicianNotes|"notes"/);
+    });
+
+    it('la exportación del paciente solo lleva updatedAt en los procesos y citas de quien exporta', async () => {
+      const s = await twoActive();
+      const own = await s.session(inDays(2));
+      const other = await s.session(inDays(3), { therapistId: s.target.sub, clinicalProcessId: s.recentId });
+      for (const [actor, processId, sessionId] of [[s.leaving, s.processId, own.id], [s.target, s.recentId, other.id]] as const) {
+        await setPassword(actor.sub);
+        const { patient } = (await new ExportsService(prisma as any).exportPatient(actor, s.patientId, PASSWORD)) as any;
+        expect(patient.clinicalProcesses).toHaveLength(2);
+        expect(patient.sessions).toHaveLength(2);
+        const dated = (rows: any[]) => rows.filter((row) => 'updatedAt' in row).map((row) => row.id);
+        expect(dated(patient.clinicalProcesses)).toEqual([processId]);
+        expect(dated(patient.sessions)).toEqual([sessionId]);
+      }
+    });
+
+    it('portal: los profesionales reservables salen en el mismo orden tras guardar una nota interna', async () => {
+      const s = await twoActive();
+      await prisma.therapistAvailability.createMany({ data: [s.leaving, s.target].map((t) => ({ workspaceId: s.ws, therapistId: t.sub, portalBookingEnabled: true })) });
+      const portal = { portalAccountId: 'cuenta-ficticia', patientId: s.patientId, workspaceId: s.ws, accessorType: 'PATIENT' } as any;
+      const options = () => new PortalBookingService(prisma as any).options(portal);
+      const before = await options();
+      expect(before.therapists.map((t) => t.id)).toEqual([s.target.sub, s.leaving.sub]);
+      await processes().update(s.ws, s.leaving, s.processId, { internalNotes: SUMMARY } as any);
+      expect(await options()).toEqual(before);
     });
   });
 });
