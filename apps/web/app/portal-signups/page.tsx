@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PortalSignupAcceptedContract, SchedulingProfessionalContract } from '@asepsico/contracts';
 import Sidebar from '@/components/Sidebar';
 import Icon, { EmptyState } from '@/components/Icon';
@@ -11,6 +11,7 @@ import ActivationDialog from '@/components/ActivationDialog';
 import { ApiError } from '@/lib/api';
 import { listProfessionals } from '@/lib/booking-client';
 import { isAdminRole, isForbidden, useViewer } from '@/lib/clinical';
+import { useLatestRequest } from '@/lib/latest-request';
 import {
   acceptCreatingPatient, listSignupRequests, rejectSignupRequest, rejectSignupRequests, SignupRequest,
 } from '@/lib/portal-signup';
@@ -50,20 +51,27 @@ export default function PortalSignupsPage() {
   const isAdmin = isAdminRole(viewer?.role);
   const showProfessional = viewer?.role !== 'THERAPIST';
 
+  const begin = useLatestRequest();
+  // Al terminar una acción se recarga el filtro que se está viendo, no el que había al empezarla.
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
   const load = useCallback(async (professionalId: string) => {
+    const isLatest = begin();
     setState('loading');
     setError('');
     try {
       const rows = await listSignupRequests(professionalId || undefined);
+      if (!isLatest()) return;
       setItems(rows);
       setSelectedIds((current) => new Set([...current].filter((id) => rows.some((row) => row.id === id))));
       setState('ready');
     } catch (err) {
+      if (!isLatest()) return;
       if (isForbidden(err)) { setState('forbidden'); return; }
       setError(err instanceof Error && err.message ? err.message : 'No se han podido cargar las solicitudes.');
       setState('error');
     }
-  }, []);
+  }, [begin]);
 
   useEffect(() => { void load(filter); }, [filter, load]);
 
@@ -96,7 +104,7 @@ export default function PortalSignupsPage() {
       const result = await acceptCreatingPatient(request.id);
       setAccepted({ result, name: request.firstName, context: 'Paciente nuevo creado' });
       setStatus(`Solicitud aceptada: ${request.firstName} ${request.lastName} ya tiene ficha y su cuenta del portal espera la activación.`);
-      await load(filter);
+      await load(filterRef.current);
     } catch (err) {
       setError(acceptErrorMessage(err));
     } finally {
@@ -113,7 +121,7 @@ export default function PortalSignupsPage() {
       setError(err instanceof ApiError && err.status === 404 ? 'Esa solicitud ya no existe.' : err instanceof Error && err.message ? err.message : 'No se ha podido rechazar.');
     } finally {
       setBusy(false);
-      await load(filter);
+      await load(filterRef.current);
     }
   }
 
@@ -131,7 +139,7 @@ export default function PortalSignupsPage() {
       setError(err instanceof Error && err.message ? err.message : 'No se han podido rechazar las solicitudes.');
     } finally {
       setBusy(false);
-      await load(filter);
+      await load(filterRef.current);
     }
   }
 
@@ -239,7 +247,7 @@ export default function PortalSignupsPage() {
           onLinked={(result, request, patient) => {
             setAccepted({ result, name: patient.firstName, context: `Vinculada a la ficha de ${patient.firstName} ${patient.lastName}` });
             setStatus(`Solicitud de ${request.firstName} ${request.lastName} vinculada. Su cuenta del portal espera la activación.`);
-            void load(filter);
+            void load(filterRef.current);
           }}
         />
         <ActivationDialog
