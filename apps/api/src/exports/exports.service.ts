@@ -21,7 +21,7 @@ const SESSION_NOTE_METADATA_KEYS = ['notesUpdated', 'internalSummaryUpdated', 'k
  * Listas de lo permitido en eventos de OTRAS personas: lo que no esté aquí no sale, tampoco en un evento
  * nuevo. Al añadir una clave, comprobar que no dice nada del contenido clínico.
  */
-const CLINICAL_ENTITY_TYPES = ['ClinicalHistory', 'TherapyGoal', 'ClinicalReport', 'ClinicalProcess', 'TherapeuticTask', 'ConsentRecord'];
+const CLINICAL_ENTITY_TYPES = ['ClinicalHistory', 'TherapyGoal', 'ClinicalReport', 'ClinicalProcess', 'TherapeuticTask', 'ConsentRecord', 'ClinicalAssessment', 'ResourceShare'];
 const CLINICAL_METADATA_KEYS = [
   'patientId', 'therapistId', 'authorId', 'targetTherapistId', 'accessorType',
   'type', 'status', 'from', 'to', 'previousStatus', 'newStatus',
@@ -55,7 +55,8 @@ function exportableMetadata<T extends { action: string; entityType: string; acto
   const visible = Object.entries(metadata).filter(([key]) => {
     if (SESSION_NOTE_METADATA_KEYS.includes(key)) return false;
     if (own) return true;
-    if (clinical) return CLINICAL_METADATA_KEYS.includes(key);
+    // En tareas, `from` igual a `to` delataría la nota privada: es la única edición sin cambio de estado.
+    if (clinical) return CLINICAL_METADATA_KEYS.includes(key) && !(log.entityType === 'TherapeuticTask' && (key === 'from' || key === 'to'));
     return key !== 'updatedFields' || UPDATED_FIELDS_ACTIONS.includes(log.action);
   });
   return { ...log, metadata: Object.fromEntries(visible) };

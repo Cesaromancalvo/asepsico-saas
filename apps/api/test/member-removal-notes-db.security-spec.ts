@@ -339,28 +339,34 @@ describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)'
     it('la exportación administrativa no detalla las ediciones clínicas ajenas, tampoco en un evento nuevo', async () => {
       const s = await twoActive();
       await setPassword(s.owner.sub);
-      const log = (actorId: string, action: string, entityType: string, metadata: object) => prisma.auditLog.create({ data: { workspaceId: s.ws, actorId, action, entityType, entityId: 'id-ficticio', metadata: { updatedFields: ['title'], ...metadata } } });
       const events: [string, string, object, object][] = [
         ['CLINICAL_HISTORY_UPDATED', 'ClinicalHistory', { patientId: 'p' }, { patientId: 'p' }],
         ['THERAPY_GOAL_UPDATED', 'TherapyGoal', { patientId: 'p' }, { patientId: 'p' }],
         ['CLINICAL_REPORT_UPDATED', 'ClinicalReport', { patientId: 'p', previousStatus: 'DRAFT', newStatus: 'FINAL' }, { patientId: 'p', previousStatus: 'DRAFT', newStatus: 'FINAL' }],
         ['CONSENT_RECORD_UPDATED', 'ConsentRecord', { patientId: 'p', previousStatus: 'PENDING', newStatus: 'PENDING' }, { patientId: 'p', previousStatus: 'PENDING', newStatus: 'PENDING' }],
-        ['THERAPEUTIC_TASK_UPDATED', 'TherapeuticTask', { from: 'PENDING', to: 'PENDING' }, { from: 'PENDING', to: 'PENDING' }],
+        ['THERAPEUTIC_TASK_UPDATED', 'TherapeuticTask', { patientId: 'p', from: 'PENDING', to: 'PENDING' }, { patientId: 'p' }],
+        ['THERAPEUTIC_TASK_UPDATED', 'TherapeuticTask', { patientId: 'p', from: 'PENDING', to: 'COMPLETED' }, { patientId: 'p' }],
+        ['CLINICAL_PROCESS_STATUS_CHANGED', 'ClinicalProcess', { from: 'ACTIVE', to: 'PAUSED' }, { from: 'ACTIVE', to: 'PAUSED' }],
+        ['CLINICAL_ASSESSMENT_CREATED', 'ClinicalAssessment', { patientId: 'p', scaleCode: 'PHQ9' }, { patientId: 'p' }],
+        ['CLINICAL_ASSESSMENT_DELETED', 'ClinicalAssessment', { patientId: 'p', scaleCode: 'PHQ9' }, { patientId: 'p' }],
+        ['RESOURCE_SHARED', 'ResourceShare', { patientId: 'p', resourceId: 'r' }, { patientId: 'p' }],
+        ['RESOURCE_REVOKED', 'ResourceShare', { patientId: 'p', resourceId: 'r' }, { patientId: 'p' }],
         ['CLINICAL_PROCESS_UPDATED', 'ClinicalProcess', {}, {}],
         ['EVENTO_NUEVO_CLINICO', 'ClinicalProcess', { claveNueva: 'x' }, {}],
         ['EVENTO_NUEVO', 'EntidadNueva', { otra: 1 }, { otra: 1 }],
         ['TASK_TEMPLATE_UPDATED', 'TherapeuticTaskTemplate', {}, { updatedFields: ['title'] }],
       ];
-      for (const [action, entityType, metadata] of events) {
-        await log(s.leaving.sub, action, entityType, metadata);
-        await log(s.owner.sub, action, entityType, metadata);
-      }
+      // Un entityId por caso: hay acciones repetidas.
+      const { count } = await prisma.auditLog.createMany({ data: events.flatMap(([action, entityType, metadata], i) => [s.leaving.sub, s.owner.sub].map((actorId) => ({
+        workspaceId: s.ws, actorId, action, entityType, entityId: `caso-${i}`, metadata: { updatedFields: ['title'], ...metadata },
+      }))) });
+      expect(count).toBe(events.length * 2);
       const { recentAuditLogs } = await new ExportsService(prisma as any).exportWorkspace(s.owner, PASSWORD);
-      const metadataOf = (actorId: string, action: string) => recentAuditLogs.filter((a: any) => a.actorId === actorId && a.action === action).map((a: any) => a.metadata);
-      for (const [action, , stored, exported] of events) {
-        expect([action, metadataOf(s.leaving.sub, action)]).toEqual([action, [exported]]);
-        expect([action, metadataOf(s.owner.sub, action)]).toEqual([action, [{ updatedFields: ['title'], ...stored }]]);
-      }
+      const metadataOf = (actorId: string, i: number) => recentAuditLogs.filter((a: any) => a.actorId === actorId && a.entityId === `caso-${i}`).map((a: any) => a.metadata);
+      events.forEach(([action, , stored, exported], i) => {
+        expect([action, metadataOf(s.leaving.sub, i)]).toEqual([action, [exported]]);
+        expect([action, metadataOf(s.owner.sub, i)]).toEqual([action, [{ updatedFields: ['title'], ...stored }]]);
+      });
     });
 
     it('la exportación del paciente solo lleva updatedAt en los procesos y citas de quien exporta', async () => {
