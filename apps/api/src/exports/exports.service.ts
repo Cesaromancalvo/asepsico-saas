@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
-import { Prisma, TherapeuticTaskStatus } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { compare } from 'bcryptjs';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../database/prisma.service';
@@ -12,60 +12,53 @@ import { SESSION_PRIVATE_NOTES_ARCHIVED_ACTION } from '../workspace-members/sess
 const CLINICAL_ROLES = ['OWNER', 'ADMIN', 'THERAPIST'];
 const ADMIN_ROLES = ['OWNER', 'ADMIN'];
 /**
- * La exportación administrativa no dice qué citas, procesos, tareas ni consentimientos tienen notas del
- * profesional: su registro de actividad va sin estos eventos ni estas claves. En la BD, la auditoría sigue completa.
+ * La exportación administrativa no dice qué citas ni qué procesos tienen notas del profesional: su registro
+ * de actividad va sin estos eventos ni estas claves. En la BD, la auditoría sigue completa.
  */
 const NOTE_ACTIONS = ['SESSION_NOTES_UPDATED', SESSION_PRIVATE_NOTES_ARCHIVED_ACTION, PRIVATE_NOTES_ARCHIVED_ACTION];
-const TASK_UPDATED_ACTION = 'THERAPEUTIC_TASK_UPDATED';
-/** Campo de notas del profesional en cada evento con `updatedFields`. Los demás eventos no tienen ninguno. */
-const PRIVATE_FIELD_BY_ACTION: Record<string, string> = {
-  CLINICAL_PROCESS_UPDATED: 'internalNotes',
-  [TASK_UPDATED_ACTION]: 'clinicianNotes',
-  CONSENT_RECORD_UPDATED: 'notes',
-};
 const SESSION_NOTE_METADATA_KEYS = ['notesUpdated', 'internalSummaryUpdated', 'keptSessionIdsWithPrivateNotes'];
+/**
+ * Listas de lo permitido en eventos de OTRAS personas: lo que no esté aquí no sale, tampoco en un evento
+ * nuevo. Al añadir una clave, comprobar que no dice nada del contenido clínico.
+ */
+const CLINICAL_ENTITY_TYPES = ['ClinicalHistory', 'TherapyGoal', 'ClinicalReport', 'ClinicalProcess', 'TherapeuticTask', 'ConsentRecord'];
+const CLINICAL_METADATA_KEYS = [
+  'patientId', 'therapistId', 'authorId', 'targetTherapistId', 'accessorType',
+  'type', 'status', 'from', 'to', 'previousStatus', 'newStatus',
+  'selfAssigned', 'overHistory', 'reasonCode', 'cancelledFutureSessions', 'patientPortalNotice',
+  'source', 'origin', 'importJobId',
+];
+/** Únicas acciones cuyo `updatedFields` sale: plantillas del espacio, sin paciente. */
+const UPDATED_FIELDS_ACTIONS = ['TASK_TEMPLATE_UPDATED'];
 
 /**
- * Eventos exportables. Una edición que solo tocó las notas del profesional sale únicamente en la
+ * Eventos exportables. Una edición de proceso que solo tocó las notas internas sale únicamente en la
  * exportación de quien la hizo; va en la consulta para que tampoco cuente en el límite de filas.
- * En las tareas, `updatedFields` trae todos los campos del DTO, así que se omite también la edición sin
- * cambio de estado que los incluya: no se puede saber qué campo cambió.
  */
 function exportableAuditWhere(user: AuthUser): Prisma.AuditLogWhereInput {
   return {
     workspaceId: user.workspaceId,
     action: { notIn: NOTE_ACTIONS },
-    AND: [
-      ...Object.entries(PRIVATE_FIELD_BY_ACTION).map(([action, field]): Prisma.AuditLogWhereInput => ({
-        OR: [
-          { action: { not: action } },
-          { actorId: user.sub },
-          { NOT: { metadata: { path: ['updatedFields'], equals: [field] } } },
-        ],
-      })),
-      {
-        OR: [
-          { action: { not: TASK_UPDATED_ACTION } },
-          { actorId: user.sub },
-          { NOT: { metadata: { path: ['updatedFields'], array_contains: [PRIVATE_FIELD_BY_ACTION[TASK_UPDATED_ACTION]] } } },
-          { NOT: { OR: Object.values(TherapeuticTaskStatus).map((status) => ({ AND: [
-            { metadata: { path: ['from'], equals: status } }, { metadata: { path: ['to'], equals: status } },
-          ] })) } },
-        ],
-      },
+    OR: [
+      { action: { not: 'CLINICAL_PROCESS_UPDATED' } },
+      { actorId: user.sub },
+      { NOT: { metadata: { path: ['updatedFields'], equals: ['internalNotes'] } } },
     ],
   };
 }
 
-function withoutNoteMetadata<T extends { action: string; actorId: string | null; metadata: unknown }>(log: T, userId: string): T {
+function exportableMetadata<T extends { action: string; entityType: string; actorId: string | null; metadata: unknown }>(log: T, userId: string): T {
   const { metadata } = log;
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return log;
-  const visible: Record<string, unknown> = Object.fromEntries(Object.entries(metadata).filter(([key]) => !SESSION_NOTE_METADATA_KEYS.includes(key)));
-  const privateField = PRIVATE_FIELD_BY_ACTION[log.action];
-  if (privateField && log.actorId !== userId && Array.isArray(visible.updatedFields)) {
-    visible.updatedFields = visible.updatedFields.filter((field) => field !== privateField);
-  }
-  return { ...log, metadata: visible };
+  const own = log.actorId === userId;
+  const clinical = CLINICAL_ENTITY_TYPES.includes(log.entityType);
+  const visible = Object.entries(metadata).filter(([key]) => {
+    if (SESSION_NOTE_METADATA_KEYS.includes(key)) return false;
+    if (own) return true;
+    if (clinical) return CLINICAL_METADATA_KEYS.includes(key);
+    return key !== 'updatedFields' || UPDATED_FIELDS_ACTIONS.includes(log.action);
+  });
+  return { ...log, metadata: Object.fromEntries(visible) };
 }
 
 @Injectable()
@@ -221,8 +214,8 @@ export class ExportsService {
       // Sin las notas internas archivadas de profesionales anteriores, ni su recuento: su devolución
       // depende de la futura exportación clínica completa H1.
       inventory: { sessions, invoices, resources, conversations },
-      recentAuditLogs: this.decryptForExport(auditLogs.map((log) => withoutNoteMetadata(log, user.sub)), 'WORKSPACE_ADMIN_EXPORT'),
-      notice: 'Esta exportación administrativa no sustituye a una copia de seguridad de PostgreSQL. El registro de actividad no incluye las anotaciones en las citas ni las notas de otros profesionales en procesos, tareas y consentimientos.',
+      recentAuditLogs: this.decryptForExport(auditLogs.map((log) => exportableMetadata(log, user.sub)), 'WORKSPACE_ADMIN_EXPORT'),
+      notice: 'Esta exportación administrativa no sustituye a una copia de seguridad de PostgreSQL. El registro de actividad no incluye las anotaciones en las citas ni las notas internas de otros profesionales, y en lo clínico que han editado otras personas no detalla qué campos cambiaron.',
     };
   }
 
