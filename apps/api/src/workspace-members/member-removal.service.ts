@@ -7,6 +7,7 @@ import { PrismaService } from '../database/prisma.service';
 import { rejectPendingRequestsOfTherapist } from '../scheduling/appointment-request-lifecycle.util';
 import { findScheduleConflict, lockTherapistSchedule } from '../scheduling/schedule-lock.util';
 import { ReassignMemberWorkDto, RemoveMemberDto } from './dto/remove-member.dto';
+import { reassignSessions } from './session-private-notes.util';
 
 type Tx = Prisma.TransactionClient;
 
@@ -187,9 +188,9 @@ export class MemberRemovalService {
   }
 
   /**
-   * Mueve procesos ACTIVE/PAUSED y sus citas futuras SCHEDULED (o sin proceso, y sin resumen
-   * interno) de `from` a `toUserId`. Exige un destino
-   * clínico ACTIVE del mismo workspace y sin solapes en su agenda (409 con el número de choques).
+   * Mueve procesos ACTIVE/PAUSED y sus citas futuras SCHEDULED (o sin proceso) de `from` a
+   * `toUserId`; las notas internas de ambos se archivan con su autor. Exige un destino clínico ACTIVE
+   * del mismo workspace y sin solapes en su agenda (409 con el número de choques).
    * Un único evento de auditoría con recuentos e ids (sin nombres ni contenido).
    */
   private async reassignInTx(
@@ -228,24 +229,22 @@ export class MemberRemovalService {
     }
 
     const processIds = processesToMove.map((p) => p.id);
-    // Citas futuras que se mueven: solo las sin proceso o de un proceso que se reasigna ahora (las de
-    // un proceso cerrado o ajeno conservan su profesional). Y nunca una con resumen interno: en
-    // sessions.service el internalSummary solo lo lee el profesional de la cita (session.therapistId),
-    // así que moverla se lo enseñaría al destino, y vaciarlo borraría una nota clínica de su autor.
-    // Esas se quedan a nombre de quien se fue (pendientes, visibles en los recuentos) y se auditan.
-    const movable = { workspaceId, therapistId: from.userId, status: 'SCHEDULED' as const, startsAt: { gte: now } };
-    const [sessions, withPrivateNotes] = await Promise.all([
-      tx.session.findMany({
-        where: { ...movable, internalSummary: null, OR: [{ clinicalProcessId: null }, { clinicalProcessId: { in: processIds } }] },
-        orderBy: { startsAt: 'asc' },
-        select: { id: true, startsAt: true, endsAt: true },
-      }),
-      tx.session.findMany({
-        where: { ...movable, internalSummary: { not: null }, OR: [{ clinicalProcessId: null }, { clinicalProcessId: { in: processIds } }] },
-        orderBy: { startsAt: 'asc' },
-        select: { id: true },
-      }),
-    ]);
+    // Citas futuras que se mueven: las sin proceso, las de un proceso que se reasigna ahora y las que
+    // se quedaron a su nombre aunque su proceso abierto ya es del destino (las de un proceso cerrado o
+    // de otro profesional conservan el suyo). Tener o no resumen interno no cambia nada: se archiva a
+    // nombre de su autor en reassignSessions.
+    const sessions = await tx.session.findMany({
+      where: {
+        workspaceId, therapistId: from.userId, status: 'SCHEDULED', startsAt: { gte: now },
+        OR: [
+          { clinicalProcessId: null },
+          { clinicalProcessId: { in: processIds } },
+          { clinicalProcess: { workspaceId, therapistId: toUserId, status: { in: [...OPEN_PROCESS_STATUSES] } } },
+        ],
+      },
+      orderBy: { startsAt: 'asc' },
+      select: { id: true, startsAt: true, endsAt: true, internalSummary: true },
+    });
     let conflicts = 0;
     for (const s of sessions) {
       const clash = await findScheduleConflict(tx, {
@@ -289,13 +288,7 @@ export class MemberRemovalService {
         },
       });
     }
-    const moved = sessions.length
-      ? await tx.session.updateMany({
-          where: { workspaceId, id: { in: sessions.map((s) => s.id) }, therapistId: from.userId, status: 'SCHEDULED', internalSummary: null },
-          data: { therapistId: toUserId },
-        })
-      : { count: 0 };
-    if (moved.count !== sessions.length) throw conflict('MEMBER_CHANGED', 'La agenda cambió mientras se reasignaba; vuelve a intentarlo');
+    const futureSessions = await reassignSessions(tx, { workspaceId, actorId: actor.sub, fromUserId: from.userId, toUserId, sessions });
 
     await tx.auditLog.create({
       data: {
@@ -306,16 +299,12 @@ export class MemberRemovalService {
         entityId: from.id,
         // Ids (sin nombres ni contenido) para poder responder a un art. 15 RGPD: qué pasó a quién.
         metadata: {
-          fromUserId: from.userId, toUserId, processes: processes.count, futureSessions: moved.count,
+          fromUserId: from.userId, toUserId, processes: processes.count, futureSessions,
           processIds, sessionIds: sessions.map((s) => s.id),
-          keptSessionIdsWithPrivateNotes: withPrivateNotes.map((s) => s.id),
         },
       },
     });
-    return {
-      toUserId, processes: processes.count, futureSessions: moved.count,
-      keptSessionsWithPrivateNotes: withPrivateNotes.length, archivedProcessNotes: archived.length,
-    };
+    return { toUserId, processes: processes.count, futureSessions };
   }
 
   /** Recuentos de lo que sigue a nombre del miembro (sin pacientes ni contenido). */

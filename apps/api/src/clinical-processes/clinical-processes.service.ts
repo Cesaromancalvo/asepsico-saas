@@ -306,9 +306,13 @@ export class ClinicalProcessesService {
     };
 
     // updateMany + comprobación de count, en vez de update({where:{id}}): así el filtro por
-    // workspaceId se aplica también en la escritura, no solo en la comprobación previa.
-    const { count } = await this.prisma.clinicalProcess.updateMany({ where: { id, workspaceId }, data });
-    if (count === 0) throw new NotFoundException('Proceso clínico no encontrado');
+    // workspaceId se aplica también en la escritura, no solo en la comprobación previa. Y con el
+    // profesional y el estado comprobados arriba: si cambiaron entretanto, 409 y no se escribe.
+    const { count } = await this.prisma.clinicalProcess.updateMany({
+      where: { id, workspaceId, therapistId: process.therapistId, status: process.status },
+      data,
+    });
+    if (count === 0) throw new ConflictException('El proceso ha cambiado mientras se actualizaba; recarga e inténtalo de nuevo');
 
     await this.prisma.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CLINICAL_PROCESS_UPDATED', entityType: 'ClinicalProcess', entityId: id, metadata: { updatedFields: Object.keys(dto) } } });
     const saved = await this.getRaw(workspaceId, id);

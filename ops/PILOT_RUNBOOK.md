@@ -267,6 +267,8 @@ OWNER/ADMIN solo con `isClinician`; ASSISTANT nunca). Cada intento denegado qued
   ningún endpoint ni exportación devuelve su contenido (la exportación del workspace solo da el
   recuento `archivedPrivateNotes`) y **nadie las lee consultando la BD directamente** (tampoco el
   operador de la plataforma).
+- El resumen interno de las citas futuras que cambian de profesional se archiva igual, en
+  `SessionPrivateNote`, con las mismas reglas.
 - Su devolución a la consulta depende de la futura exportación clínica completa **H1**: mismo
   apartado que las `internalNotes` vivas, con autor, solo OWNER con reautenticación, auditoría por
   proceso (ids) y siempre excluidas de la exportación del paciente (art. 18.3 Ley 41/2002) y de la
@@ -379,7 +381,9 @@ DATABASE_URL="$DB_URL" npm run users:set-password -- --allow-non-demo [--reset-m
 
 1. Detener la operación afectada sin borrar evidencias.
 2. Registrar hora, alcance, usuarios y datos potencialmente afectados.
-3. Rotar secretos cuando exista sospecha de compromiso.
+3. Rotar secretos cuando exista sospecha de compromiso. La clave de cifrado de campos no se retira
+   hasta que `npm run db:encrypt-fields -- --dry-run --rotate` dé `pendientes=0` en todos los campos
+   (`docs/SECURITY_BASELINE.md`, «Migración y rotación»).
 4. Restaurar únicamente desde una copia verificada.
 5. Documentar causa, corrección y medidas preventivas.
 

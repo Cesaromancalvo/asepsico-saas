@@ -29,7 +29,13 @@ export const CLINICAL_HISTORY_ENCRYPTED_FIELDS = [
   'clinicalObservations',
 ] as const;
 
-/** Campos de texto cifrados, por delegado de Prisma (nombre en camelCase). */
+/**
+ * Campos de texto cifrados, por delegado de Prisma (nombre en camelCase).
+ *
+ * El orden importa: la rotación de clave recorre las tablas en este orden. Una tabla de archivo, que
+ * recibe copias ya cifradas de otra, va DESPUÉS de su origen: así lo copiado durante la rotación
+ * también se revisa.
+ */
 export const ENCRYPTED_TEXT_FIELDS = {
   patient: ['consultationReason'],
   clinicalHistory: CLINICAL_HISTORY_ENCRYPTED_FIELDS,
@@ -40,6 +46,8 @@ export const ENCRYPTED_TEXT_FIELDS = {
   // Notas internas de un profesional anterior, archivadas al reasignar (se copian ya cifradas).
   clinicalProcessPrivateNote: ['notes'],
   session: ['notes', 'internalSummary'],
+  // Ídem con el resumen interno de una cita que cambia de profesional.
+  sessionPrivateNote: ['notes'],
   clinicalAssessment: ['interpretation', 'clinicalNotes', 'result'],
   clinicalReport: ['content'],
   patientDocument: ['description', 'fileName'],

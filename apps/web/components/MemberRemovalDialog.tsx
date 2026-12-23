@@ -5,7 +5,7 @@ import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import type { MemberRemovalPreviewContract, MemberRemovalReason } from '@asepsico/contracts';
 import { ROLE_LABEL } from '@/lib/clinical';
 import {
-  getRemovalPreview, hasPendingWork, pendingSummary, reassignMemberWork, REMOVAL_REASON_LABEL, REMOVAL_REASONS,
+  getRemovalPreview, hasPendingWork, nothingMoved, pendingSummary, privateNotesLine, reassignMemberWork, REMOVAL_REASON_LABEL, REMOVAL_REASONS,
   removalErrorMessage, removalSummaryLines, removeMember,
 } from '@/lib/member-removal';
 
@@ -42,19 +42,20 @@ export default function MemberRemovalDialog({ target, onClose, onDone }: Props) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [summary, setSummary] = useState<string[]>([]);
+  const [nothing, setNothing] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (target && !dialog.open) {
       returnFocusRef.current = document.activeElement as HTMLElement | null;
-      setPhase('loading'); setPreview(null); setReason(''); setDestination('reassign'); setToUserId(''); setBusy(false); setError(''); setSummary([]);
+      setPhase('loading'); setPreview(null); setReason(''); setDestination('reassign'); setToUserId(''); setBusy(false); setError(''); setSummary([]); setNothing(false);
       dialog.showModal();
       requestAnimationFrame(() => headingRef.current?.focus());
       getRemovalPreview(target.userId)
         .then((data) => {
           setPreview(data);
-          setToUserId(data.reassignTargets[0]?.userId ?? '');
+          // Nadie preseleccionado: la API no dice quién lleva ya a esos pacientes.
           setDestination(data.reassignTargets.length ? 'reassign' : 'later');
           setPhase('form');
         })
@@ -82,24 +83,27 @@ export default function MemberRemovalDialog({ target, onClose, onDone }: Props) 
   const isReassign = target.mode === 'reassign';
   const chosen = preview?.reassignTargets.find((t) => t.userId === toUserId) ?? null;
   const chosenName = chosen ? targetName(chosen) : null;
-  const reassigning = pending && destination === 'reassign' && Boolean(toUserId);
+  const reassigning = pending && destination === 'reassign';
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!target || !preview) return;
-    if (isReassign && !toUserId) { setError('Elige a quién pasar su trabajo.'); return; }
+    // Nunca se da de baja sin destino si se había marcado «Pasarlos a otro profesional».
+    if ((isReassign || reassigning) && !toUserId) {
+      setError(isReassign ? 'Elige a quién pasar su trabajo.' : 'Elige a quién pasar su trabajo o marca «Decidir después».');
+      return;
+    }
     setBusy(true); setError('');
     try {
-      const lines = isReassign
-        ? removalSummaryLines(target.name, await reassignMemberWork(target.userId, toUserId), chosenName)
-        : removalSummaryLines(
-            target.name,
-            await removeMember(target.userId, { ...(reason ? { reason } : {}), ...(reassigning ? { reassignToUserId: toUserId } : {}) }),
-            chosenName,
-          );
-      setSummary(lines);
+      const result = isReassign
+        ? await reassignMemberWork(target.userId, toUserId)
+        : await removeMember(target.userId, { ...(reason ? { reason } : {}), ...(reassigning ? { reassignToUserId: toUserId } : {}) });
+      const none = nothingMoved(result.reassignment);
+      setSummary(removalSummaryLines(target.name, result, chosenName));
+      setNothing(none);
       setPhase('done');
-      onDone(isReassign ? `Trabajo de ${target.name} reasignado.` : `${target.name} se ha dado de baja.`);
+      // Sin nada pasado no se anuncia un éxito en la página: lo explica esta ventana.
+      onDone(isReassign ? (none ? '' : `Trabajo de ${target.name} reasignado.`) : `${target.name} se ha dado de baja.`);
     } catch (err) {
       setError(removalErrorMessage(err, { member: target.name, target: chosenName }));
     } finally {
@@ -120,7 +124,7 @@ export default function MemberRemovalDialog({ target, onClose, onDone }: Props) 
       <div className="agenda-modal-header">
         <div>
           {preview && <p className="ps-dialog-kicker">{ROLE_LABEL[preview.role] ?? preview.role}</p>}
-          <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>{phase === 'done' ? (isReassign ? 'Trabajo reasignado' : 'Baja hecha') : title}</h2>
+          <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>{phase === 'done' ? (isReassign ? (nothing ? 'No se ha pasado nada' : 'Trabajo reasignado') : 'Baja hecha') : title}</h2>
         </div>
         <button type="button" aria-label="Cerrar" disabled={busy} onClick={() => dialogRef.current?.close()}>×</button>
       </div>
@@ -168,7 +172,7 @@ export default function MemberRemovalDialog({ target, onClose, onDone }: Props) 
               ) : (
                 <div className="xa-options">
                   <label className={`xa-option${destination === 'reassign' ? ' is-selected' : ''}`}>
-                    <input type="radio" name={`${id}-dest`} checked={destination === 'reassign'} onChange={() => setDestination('reassign')} />
+                    <input type="radio" name={`${id}-dest`} checked={destination === 'reassign'} onChange={() => { setDestination('reassign'); setError(''); }} />
                     <span>
                       Pasarlos a otro profesional
                       <small>Sus procesos abiertos y sus citas futuras pasan a la persona que elijas.</small>
@@ -177,14 +181,15 @@ export default function MemberRemovalDialog({ target, onClose, onDone }: Props) 
                   {destination === 'reassign' && (
                     <label className="field mr-select">
                       Profesional
-                      <select value={toUserId} onChange={(event) => { setToUserId(event.target.value); setError(''); }}>
+                      <select required value={toUserId} onChange={(event) => { setToUserId(event.target.value); setError(''); }}>
+                        <option value="" disabled>Elige a un profesional</option>
                         {preview.reassignTargets.map((t) => <option key={t.userId} value={t.userId}>{targetName(t)}</option>)}
                       </select>
                     </label>
                   )}
                   {!isReassign && (
                     <label className={`xa-option${destination === 'later' ? ' is-selected' : ''}`}>
-                      <input type="radio" name={`${id}-dest`} checked={destination === 'later'} onChange={() => setDestination('later')} />
+                      <input type="radio" name={`${id}-dest`} checked={destination === 'later'} onChange={() => { setDestination('later'); setError(''); }} />
                       <span>
                         Decidir después
                         <small>Quedan a su nombre, sin que nadie acceda a su contenido, hasta que los pases desde Equipo.</small>
@@ -194,7 +199,7 @@ export default function MemberRemovalDialog({ target, onClose, onDone }: Props) 
                 </div>
               )}
               <p className="mr-notes" role="note">
-                Sus notas internas no pasan a nadie: se conservan con su autoría y el nuevo profesional solo verá que existen.
+                {privateNotesLine(target.name, destination === 'reassign' ? chosenName : null)}
               </p>
             </fieldset>
           ) : (

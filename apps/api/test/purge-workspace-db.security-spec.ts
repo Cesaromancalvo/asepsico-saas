@@ -63,6 +63,8 @@ describeDb('db:purge-workspace (PostgreSQL real)', () => {
     const assistant = await prisma.user.create({ data: { email: `recepcion-${run}-${n}@example.test`, passwordHash: 'hash-ficticio', firstName: 'Recepción', lastName: 'Ficticia' } });
     await prisma.workspaceMember.create({ data: { workspaceId: ws.id, userId: assistant.id, role: 'ASSISTANT' } });
     await loadSampleData(prisma, { workspaceId: ws.id, ownerUserId: owner.id, registrationInviteId: `inv-${run}-${n}` });
+    const archivable = await prisma.session.findFirstOrThrow({ where: { workspaceId: ws.id } });
+    await prisma.sessionPrivateNote.create({ data: { workspaceId: ws.id, sessionId: archivable.id, authorId: owner.id, notes: 'enc:ficticio' } });
     const own = await prisma.patient.create({ data: { workspaceId: ws.id, firstName: 'Creado', lastName: 'Por Ella', isDemo: false } });
     await prisma.patientDocument.create({ data: { workspaceId: ws.id, patientId: own.id, title: 'Documento ficticio', type: 'OTHER', storageKey: `private/ficticio-${n}.pdf`, createdById: owner.id } });
     // Factura emitida (no borrador) con su línea y un cobro: en un espacio de prueba también se borran.

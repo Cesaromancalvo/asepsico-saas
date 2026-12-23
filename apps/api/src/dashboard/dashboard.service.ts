@@ -49,11 +49,12 @@ export class DashboardService {
         where: { workspaceId: user.workspaceId, startsAt: { gte: start, lte: end }, ...therapistFilter },
         orderBy: { startsAt: 'asc' },
         // Vista general: NUNCA notes ni internalSummary (contenido clínico narrativo), ni el
-        // título del proceso (puede revelar el motivo clínico): solo su modalidad.
+        // título del proceso (puede revelar el motivo clínico): solo su modalidad. Sin updatedAt,
+        // igual que en la agenda (session-view.util.ts).
         select: {
           id: true, workspaceId: true, patientId: true, therapistId: true, clinicalProcessId: true,
           startsAt: true, endsAt: true, status: true, type: true, location: true, videoCallUrl: true,
-          createdAt: true, updatedAt: true,
+          createdAt: true,
           patient: { select: { id: true, firstName: true, lastName: true } },
           clinicalProcess: { select: { modality: true } },
         },

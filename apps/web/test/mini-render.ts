@@ -4,7 +4,8 @@ import * as React from 'react';
  * Montaje mínimo para probar COMPORTAMIENTO sin DOM (el entorno de jest es node y el repo no tiene
  * jsdom): ejecuta los componentes reales, guarda su estado entre pintados y deja pulsar y escribir
  * llamando a sus manejadores. Como React, falla si un componente cambia de número de hooks.
- * No hay refs ni eventos del navegador: el foco y la propagación se prueban en el navegador.
+ * Sin eventos del navegador; las refs solo apuntan a algo si se pasa `stub` (un sustituto por etiqueta).
+ * El foco y la propagación se prueban en el navegador.
  */
 
 type Host = { type: string; props: Record<string, any>; children: (Host | string)[] };
@@ -14,7 +15,7 @@ type Instance = { hooks: Hook[]; count: number | null };
 const internals = (React as any).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE as { H: unknown };
 const changed = (a?: readonly unknown[], b?: readonly unknown[]) => !a || !b || a.length !== b.length || a.some((x, i) => !Object.is(x, b[i]));
 
-export function mount(initial: React.ReactElement) {
+export function mount(initial: React.ReactElement, stub?: (type: string) => unknown) {
   let element = initial;
   let tree: (Host | string)[] = [];
   let dirty = false;
@@ -72,6 +73,7 @@ export function mount(initial: React.ReactElement) {
       seen.add(here);
       return walk(callComponent(type as any, props, here, effects), here, effects, seen);
     }
+    if (stub && props.ref && typeof props.ref === 'object') props.ref.current ??= stub(String(type));
     return [{ type: String(type), props, children: walk(props.children, `${path}/${String(type)}`, effects, seen) }];
   }
 

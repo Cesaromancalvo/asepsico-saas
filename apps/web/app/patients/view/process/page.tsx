@@ -2,12 +2,13 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import Sidebar from '@/components/Sidebar';
 import Icon from '@/components/Icon';
 import NewProcessForm from '@/components/NewProcessForm';
 import { useOpeningReasonPrompt } from '@/components/OpeningReasonPicker';
 import { api } from '@/lib/api';
+import { processSaveErrorMessage } from '@/lib/process-save';
 import type { CurrentExceptionalAccessResponse } from '@asepsico/contracts';
 import { OpeningCancelled, withOpeningReason } from '@/lib/exceptional-access';
 import {
@@ -78,6 +79,9 @@ export default function ProcessPage() {
   const [summary, setSummary] = useState<ClinicalProcessRow | null>(null);
   const [state, setState] = useState<'loading' | 'clinical' | 'administrative' | 'no-module' | 'error'>('loading');
   const [error, setError] = useState('');
+  // Error al guardar el formulario: va junto al botón, no arriba, y recibe el foco.
+  const [saveError, setSaveError] = useState('');
+  const saveErrorRef = useRef<HTMLParagraphElement>(null);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [switching, setSwitching] = useState(false);
@@ -85,6 +89,12 @@ export default function ProcessPage() {
   const [exceptional, setExceptional] = useState(false);
   const [canRequestExceptional, setCanRequestExceptional] = useState(false);
   const { ask: askOpeningReason, dialog: openingReasonDialog } = useOpeningReasonPrompt('Reactivar proceso');
+
+  useEffect(() => {
+    if (!saveError) return;
+    saveErrorRef.current?.focus({ preventScroll: true });
+    saveErrorRef.current?.scrollIntoView({ block: 'center' });
+  }, [saveError]);
 
   async function load() {
     setError('');
@@ -155,6 +165,7 @@ export default function ProcessPage() {
     setDetail(null);
     setSummary(null);
     setSwitching(false);
+    setSaveError('');
     setStatus('');
     setState('loading');
     load();
@@ -189,6 +200,7 @@ export default function ProcessPage() {
     if (!detail || readOnly) return;
     const data = new FormData(event.currentTarget);
     setBusy(true);
+    setSaveError('');
     setError('');
     setStatus('');
     try {
@@ -204,7 +216,7 @@ export default function ProcessPage() {
       setStatus('Proceso guardado.');
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar el proceso');
+      setSaveError(processSaveErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -329,6 +341,7 @@ export default function ProcessPage() {
             <label className="field">Objetivos<textarea name="goals" defaultValue={detail.goals ?? ''} maxLength={6000} rows={4} /></label>
             {isAuthor && <label className="field">Notas internas (solo tú)<textarea name="internalNotes" defaultValue={detail.internalNotes ?? ''} maxLength={6000} rows={4} /></label>}
             {detail.hasPreviousAuthorNotes && <p className="ps-prev-notes" role="note"><Icon name="lock" size={16} />Hay notas internas del profesional anterior, no visibles.</p>}
+            {saveError && <p ref={saveErrorRef} tabIndex={-1} className="agenda-error" role="alert">{saveError}</p>}
             <div className="e1-actions"><button className="button" type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Guardar cambios'}</button></div>
           </form>
         ))}

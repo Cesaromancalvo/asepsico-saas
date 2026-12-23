@@ -106,6 +106,8 @@ describeDb('E1 · datos de ejemplo (PostgreSQL real)', () => {
     expect(await prisma.therapeuticTask.count({ where: { patientId: { in: patientIds }, sessionId: { not: null } } })).toBeGreaterThanOrEqual(1);
     // Nota privada archivada de un proceso de ejemplo (FK RESTRICT hacia el proceso).
     await prisma.clinicalProcessPrivateNote.create({ data: { workspaceId: a.workspaceId, processId: proc.id, authorId: a.ownerUserId, notes: 'enc:ficticio' } });
+    // Y resumen interno archivado de una cita de ejemplo (FK RESTRICT hacia la cita).
+    await prisma.sessionPrivateNote.create({ data: { workspaceId: a.workspaceId, sessionId: session.id, authorId: a.ownerUserId, notes: 'enc:ficticio' } });
     // Mensaje con adjunto de un paciente de ejemplo.
     const conversation = await prisma.conversation.findFirst({ where: { workspaceId: a.workspaceId, patientId: { in: patientIds } } })
       ?? await prisma.conversation.create({ data: { workspaceId: a.workspaceId, patientId: proc.patientId, status: 'OPEN' } as any });
@@ -121,6 +123,7 @@ describeDb('E1 · datos de ejemplo (PostgreSQL real)', () => {
       prisma.session.count({ where: { patientId: { in: patientIds } } }),
       prisma.clinicalProcess.count({ where: { id: { in: processIds } } }),
       prisma.clinicalProcessPrivateNote.count({ where: { processId: { in: processIds } } }),
+      prisma.sessionPrivateNote.count({ where: { workspaceId: a.workspaceId } }),
       prisma.therapeuticTask.count({ where: { patientId: { in: patientIds } } }),
       prisma.therapyGoal.count({ where: { patientId: { in: patientIds } } }),
       prisma.clinicalAssessment.count({ where: { patientId: { in: patientIds } } }),

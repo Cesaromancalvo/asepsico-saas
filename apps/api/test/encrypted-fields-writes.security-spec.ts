@@ -11,6 +11,7 @@ import { MessagesService } from '../src/messages/messages.service';
 import { PortalService } from '../src/portal/portal.service';
 import { MfaService } from '../src/auth/mfa.service';
 import { MemberRemovalService } from '../src/workspace-members/member-removal.service';
+import { reassignSessions } from '../src/workspace-members/session-private-notes.util';
 import { treatingAccessStub } from './support/clinical-access-fixture';
 import { WaitlistService } from '../src/waitlist/waitlist.service';
 import { ExceptionalAccessService } from '../src/exceptional-access/exceptional-access.service';
@@ -127,6 +128,8 @@ const CASES: Case[] = [
   { name: 'MemberRemoval.reassignWork (archivo de notas internas)', writes: { clinicalProcessPrivateNote: ['notes'] },
     rows: { workspaceMember: { userId: 'ther-old', role: 'OWNER', status: 'REMOVED' }, clinicalProcess: { internalNotes: encryptField(text('nota interna')) } },
     run: (p) => new MemberRemovalService(p).reassignWork('ws-1', owner, 'ther-old', { toUserId: 'owner-1' }) },
+  { name: 'reassignSessions (archivo del resumen interno)', writes: { sessionPrivateNote: ['notes'] },
+    run: (p) => reassignSessions(p, { workspaceId: 'ws-1', actorId: 'owner-1', fromUserId: 'ther-old', toUserId: 'owner-1', sessions: [{ id: 'session-1', internalSummary: encryptField(text('resumen')) }] }) },
   { name: 'Mfa.setupMfa', writes: { user: ['totpSecret'] },
     run: (p) => new MfaService(p).setupMfa({ userId: 'owner-1', workspaceId: 'ws-1' }, {}) },
   { name: 'Waitlist.submit', writes: { waitlistEntry: ['name', 'email', 'tools', 'phone'] },
@@ -147,6 +150,14 @@ describe('Todo campo marcado como cifrado llega cifrado a Prisma en sus escritur
   it('la tabla cubre todos los campos del registro (añadir un campo obliga a añadir su caso)', () => {
     const covered = new Set(CASES.flatMap((c) => Object.entries(c.writes).flatMap(([m, fs]) => fs.map((f) => `${m}.${f}`))));
     expect(registeredFields().filter((f) => !covered.has(f))).toEqual([]);
+  });
+
+  it('las tablas de archivo se rotan después de la tabla de la que reciben el texto cifrado', () => {
+    const order = Object.keys(ENCRYPTED_TEXT_FIELDS);
+    for (const [archive, source] of [['clinicalProcessPrivateNote', 'clinicalProcess'], ['sessionPrivateNote', 'session']]) {
+      expect(order).toEqual(expect.arrayContaining([archive, source]));
+      expect(order.indexOf(archive)).toBeGreaterThan(order.indexOf(source));
+    }
   });
 
   it.each(CASES.map((c) => [c.name, c] as const))('%s', async (_name, testCase) => {
