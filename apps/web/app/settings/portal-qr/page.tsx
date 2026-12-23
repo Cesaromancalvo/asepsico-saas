@@ -10,6 +10,7 @@ import { ApiError } from '@/lib/api';
 import { listProfessionals } from '@/lib/booking-client';
 import { isAdminRole, useViewer } from '@/lib/clinical';
 import { disableIntakeLink, formatDateTime, getIntakeLink, intakeUrl, rotateIntakeLink } from '@/lib/portal-signup';
+import { useLatestRequest } from '@/lib/latest-request';
 import { qrSvgDocument } from '@/lib/qr';
 
 type State = 'loading' | 'ready' | 'not-clinical' | 'forbidden' | 'error';
@@ -54,18 +55,29 @@ export default function PortalQrPage() {
       .catch(() => { setError('No se ha podido cargar la lista de profesionales.'); setState('error'); });
   }, [viewer, isAdmin]);
 
+  const begin = useLatestRequest();
   const load = useCallback(async (id: string) => {
-    setState('loading'); setError(''); setConfirm(null); setCopyState('');
+    const isLatest = begin();
+    setLink(null); setState('loading'); setError(''); setConfirm(null); setCopyState('');
     try {
-      setLink(await getIntakeLink(id));
+      const next = await getIntakeLink(id);
+      if (!isLatest()) return;
+      setLink(next);
       setState('ready');
     } catch (err) {
+      if (!isLatest()) return;
       if (err instanceof ApiError && err.status === 404) { setState('not-clinical'); return; }
       if (err instanceof ApiError && err.status === 403) { setState('forbidden'); return; }
       setError(err instanceof Error && err.message ? err.message : 'No se ha podido cargar el QR.');
       setState('error');
     }
-  }, []);
+  }, [begin]);
+
+  /** El QR del anterior se quita en el mismo pintado en que cambia el nombre: no se puede imprimir por error. */
+  function choose(id: string) {
+    setLink(null); setState('loading'); setStatus('');
+    setProfessionalId(id);
+  }
 
   useEffect(() => { if (professionalId) void load(professionalId); }, [professionalId, load]);
 
@@ -147,7 +159,7 @@ export default function PortalQrPage() {
           <div className="ps-toolbar">
             <label className="ps-filter">
               <span>QR de</span>
-              <select value={professionalId ?? ''} disabled={busy} onChange={(event) => { setStatus(''); setProfessionalId(event.target.value); }}>
+              <select value={professionalId ?? ''} disabled={busy} onChange={(event) => choose(event.target.value)}>
                 {professionals.map((p) => <option key={p.id} value={p.id}>{p.id === viewer?.userId ? `${p.name} (tú)` : p.name}</option>)}
               </select>
             </label>
