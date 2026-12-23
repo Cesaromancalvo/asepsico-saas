@@ -264,9 +264,8 @@ OWNER/ADMIN solo con `isClinician`; ASSISTANT nunca). Cada intento denegado qued
 
 - Al reasignar los procesos de un profesional dado de baja, sus notas internas se archivan en
   `ClinicalProcessPrivateNote` (cifradas, con su autor). **Hoy no tienen ninguna vía de lectura**:
-  ningún endpoint ni exportación devuelve su contenido (la exportación del workspace solo da el
-  recuento `archivedPrivateNotes`) y **nadie las lee consultando la BD directamente** (tampoco el
-  operador de la plataforma).
+  ningún endpoint ni exportación devuelve su contenido ni su recuento, y **nadie las lee
+  consultando la BD directamente** (tampoco el operador de la plataforma).
 - El resumen interno de las citas futuras que cambian de profesional se archiva igual, en
   `SessionPrivateNote`, con las mismas reglas.
 - Su devolución a la consulta depende de la futura exportación clínica completa **H1**: mismo

@@ -61,11 +61,12 @@ datos clínicos reales en producción.
   `MEMBER_WORK_REASSIGNED` guarda ids de procesos y citas, sin nombres.
   Las notas internas de un proceso tienen autor: al reasignarlo, sus `internalNotes` pasan
   cifradas tal cual a `ClinicalProcessPrivateNote` (con `authorId`) y el campo vivo queda vacío
-  para el nuevo profesional, que solo ve el indicador `hasPreviousAuthorNotes`; nunca las lee ni
-  las pisa (auditado como `CLINICAL_PROCESS_PRIVATE_NOTES_ARCHIVED`, solo ids). Las notas
+  para el nuevo profesional, que ni las lee, ni las pisa, ni ve que existen (auditado como
+  `CLINICAL_PROCESS_PRIVATE_NOTES_ARCHIVED`, solo ids; ese evento no sale en la exportación
+  administrativa). El `updatedAt` de un proceso o de una cita solo lo recibe su autor, y los
+  procesos se ordenan siempre con `CLINICAL_PROCESS_ORDER`, nunca por `updatedAt`. Las notas
   archivadas **no tienen hoy ninguna vía de lectura**: ningún endpoint ni exportación devuelve su
-  contenido (la exportación administrativa del workspace solo da el recuento agregado
-  `archivedPrivateNotes`), y nadie las lee consultando la BD directamente. Su devolución a la
+  contenido ni su recuento, y nadie las lee consultando la BD directamente. Su devolución a la
   consulta depende de la futura exportación clínica completa **H1**, que deberá incluir en el
   mismo apartado las `internalNotes` vivas y `ClinicalProcessPrivateNote` con su autor, solo para
   el OWNER con reautenticación, con auditoría por proceso (ids) y excluidas siempre de la
