@@ -67,7 +67,8 @@ export function mount(initial: React.ReactElement, stub?: (type: string) => unkn
     if (typeof node === 'string' || typeof node === 'number') return [String(node)];
     if (Array.isArray(node)) return node.flatMap((child, i) => walk(child, `${path}/${(child as any)?.key ?? i}`, effects, seen));
     const { type, props } = node as React.ReactElement<any>;
-    if (type === React.Fragment) return walk(props.children, `${path}/f`, effects, seen);
+    // Como en React: un <Fragment> con otra `key` desmonta lo que había dentro y lo monta de nuevo.
+    if (type === React.Fragment) return walk(props.children, `${path}/f${(node as React.ReactElement).key ?? ''}`, effects, seen);
     if (typeof type === 'function') {
       const here = `${path}/${type.name}`;
       seen.add(here);
