@@ -16,6 +16,7 @@ import { PATIENT_VIEW_SELECT, projectSelect, toPatientView } from '../patients/p
 import { SESSION_BUSY_SELECT, SESSION_SUMMARY_SELECT } from '../sessions/session-view.util';
 import { OpeningDecision, OpeningDeniedSignal, decideOpening, hasForeignHistory, lockPatientForOpening, recordOpeningOverHistory } from './process-opening';
 import { CLINICAL_PROCESS_ORDER } from './clinical-process-order.util';
+import { sentFields } from '../common/sent-fields.util';
 
 /** Código del 403 al abrir o reactivar un proceso sobre historia ajena sin ser OWNER/ADMIN (H6). */
 export const PATIENT_HAS_FOREIGN_HISTORY = 'PATIENT_HAS_FOREIGN_HISTORY';
@@ -309,7 +310,7 @@ export class ClinicalProcessesService {
     });
     if (count === 0) throw new ConflictException('El proceso ha cambiado mientras se actualizaba; recarga e inténtalo de nuevo');
 
-    await this.prisma.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CLINICAL_PROCESS_UPDATED', entityType: 'ClinicalProcess', entityId: id, metadata: { updatedFields: Object.keys(dto) } } });
+    await this.prisma.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CLINICAL_PROCESS_UPDATED', entityType: 'ClinicalProcess', entityId: id, metadata: { updatedFields: sentFields(dto) } } });
     const saved = await this.getRaw(workspaceId, id);
     return isAuthor && saved.therapistId === actor.sub ? decryptProcess(saved) : toAdminView(saved);
   }
