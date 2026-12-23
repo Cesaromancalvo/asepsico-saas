@@ -8,6 +8,7 @@ import { findScheduleConflict, lockPatientBooking, lockTherapistSchedule } from 
 import { expireDueRequests, notifyProfessionalOfRequest } from './appointment-request-lifecycle.util';
 import { agendaManagers, notifyStaffOfAppointmentChange, slot as noticeSlot } from '../notifications/appointment-change-notice.util';
 import { BookingSettings, bookingConflict, isUniqueViolation, loadBookingConfig, PORTAL_UPCOMING_SESSIONS_LIMIT, slotNotAvailable, tooManyRequests } from './booking-config.util';
+import { CLINICAL_PROCESS_ORDER } from '../clinical-processes/clinical-process-order.util';
 
 /** Sesión del portal ya validada por PortalGuard. Los ids salen del token, nunca del cliente. */
 export type PortalUser = { portalAccountId: string; patientId: string; workspaceId: string; accessorType: 'PATIENT' | 'GUARDIAN' };
@@ -347,7 +348,7 @@ export class PortalBookingService {
     if (!patient) return [];
     const processes = await this.prisma.clinicalProcess.findMany({
       where: { workspaceId, patientId, status: 'ACTIVE' },
-      orderBy: { updatedAt: 'desc' },
+      orderBy: CLINICAL_PROCESS_ORDER,
       select: { id: true, therapistId: true },
     });
     const therapistIds = [...new Set(processes.map((p) => p.therapistId))];
