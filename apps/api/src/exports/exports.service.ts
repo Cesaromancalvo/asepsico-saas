@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, TherapeuticTaskStatus } from '@prisma/client';
 import { compare } from 'bcryptjs';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../database/prisma.service';
@@ -12,36 +12,58 @@ import { SESSION_PRIVATE_NOTES_ARCHIVED_ACTION } from '../workspace-members/sess
 const CLINICAL_ROLES = ['OWNER', 'ADMIN', 'THERAPIST'];
 const ADMIN_ROLES = ['OWNER', 'ADMIN'];
 /**
- * La exportación administrativa no dice qué citas ni qué procesos tienen notas internas: su registro de
- * actividad va sin estos eventos ni estas claves. En la BD, la auditoría sigue completa.
+ * La exportación administrativa no dice qué citas, procesos, tareas ni consentimientos tienen notas del
+ * profesional: su registro de actividad va sin estos eventos ni estas claves. En la BD, la auditoría sigue completa.
  */
 const NOTE_ACTIONS = ['SESSION_NOTES_UPDATED', SESSION_PRIVATE_NOTES_ARCHIVED_ACTION, PRIVATE_NOTES_ARCHIVED_ACTION];
-const PROCESS_UPDATED_ACTION = 'CLINICAL_PROCESS_UPDATED';
-const PRIVATE_FIELD = 'internalNotes';
+const TASK_UPDATED_ACTION = 'THERAPEUTIC_TASK_UPDATED';
+/** Campo de notas del profesional en cada evento con `updatedFields`. Los demás eventos no tienen ninguno. */
+const PRIVATE_FIELD_BY_ACTION: Record<string, string> = {
+  CLINICAL_PROCESS_UPDATED: 'internalNotes',
+  [TASK_UPDATED_ACTION]: 'clinicianNotes',
+  CONSENT_RECORD_UPDATED: 'notes',
+};
 const SESSION_NOTE_METADATA_KEYS = ['notesUpdated', 'internalSummaryUpdated', 'keptSessionIdsWithPrivateNotes'];
 
 /**
- * Eventos exportables. Una edición de proceso que solo tocó las notas internas sale únicamente en la
+ * Eventos exportables. Una edición que solo tocó las notas del profesional sale únicamente en la
  * exportación de quien la hizo; va en la consulta para que tampoco cuente en el límite de filas.
+ * En las tareas, `updatedFields` trae todos los campos del DTO, así que se omite también la edición sin
+ * cambio de estado que los incluya: no se puede saber qué campo cambió.
  */
 function exportableAuditWhere(user: AuthUser): Prisma.AuditLogWhereInput {
   return {
     workspaceId: user.workspaceId,
     action: { notIn: NOTE_ACTIONS },
-    OR: [
-      { action: { not: PROCESS_UPDATED_ACTION } },
-      { actorId: user.sub },
-      { NOT: { metadata: { path: ['updatedFields'], equals: [PRIVATE_FIELD] } } },
+    AND: [
+      ...Object.entries(PRIVATE_FIELD_BY_ACTION).map(([action, field]): Prisma.AuditLogWhereInput => ({
+        OR: [
+          { action: { not: action } },
+          { actorId: user.sub },
+          { NOT: { metadata: { path: ['updatedFields'], equals: [field] } } },
+        ],
+      })),
+      {
+        OR: [
+          { action: { not: TASK_UPDATED_ACTION } },
+          { actorId: user.sub },
+          { NOT: { metadata: { path: ['updatedFields'], array_contains: [PRIVATE_FIELD_BY_ACTION[TASK_UPDATED_ACTION]] } } },
+          { NOT: { OR: Object.values(TherapeuticTaskStatus).map((status) => ({ AND: [
+            { metadata: { path: ['from'], equals: status } }, { metadata: { path: ['to'], equals: status } },
+          ] })) } },
+        ],
+      },
     ],
   };
 }
 
-function withoutNoteMetadata<T extends { actorId: string | null; metadata: unknown }>(log: T, userId: string): T {
+function withoutNoteMetadata<T extends { action: string; actorId: string | null; metadata: unknown }>(log: T, userId: string): T {
   const { metadata } = log;
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return log;
   const visible: Record<string, unknown> = Object.fromEntries(Object.entries(metadata).filter(([key]) => !SESSION_NOTE_METADATA_KEYS.includes(key)));
-  if (log.actorId !== userId && Array.isArray(visible.updatedFields)) {
-    visible.updatedFields = visible.updatedFields.filter((field) => field !== PRIVATE_FIELD);
+  const privateField = PRIVATE_FIELD_BY_ACTION[log.action];
+  if (privateField && log.actorId !== userId && Array.isArray(visible.updatedFields)) {
+    visible.updatedFields = visible.updatedFields.filter((field) => field !== privateField);
   }
   return { ...log, metadata: visible };
 }
@@ -134,15 +156,15 @@ export class ExportsService {
     });
     if (!patient) throw new NotFoundException('Paciente no encontrado');
     const record: any = decryptPatientRecord(patient);
-    // Notas internas: solo las propias (proceso y resumen interno de sesión).
+    // Notas internas (proceso y resumen interno de sesión) y updatedAt: solo en lo propio.
     record.clinicalProcesses = (record.clinicalProcesses ?? []).map((process: any) => {
       if (process.therapistId === user.sub) return process;
-      const { internalNotes: _hidden, ...rest } = process;
+      const { internalNotes: _hidden, updatedAt: _updatedAt, ...rest } = process;
       return rest;
     });
     record.sessions = (record.sessions ?? []).map((session: any) => {
       if (session.therapistId === user.sub) return session;
-      const { internalSummary: _hidden, ...rest } = session;
+      const { internalSummary: _hidden, updatedAt: _updatedAt, ...rest } = session;
       return rest;
     });
     // El motivo de consulta de la ficha no es atribuible a un autor: solo para quien trata.
@@ -200,7 +222,7 @@ export class ExportsService {
       // depende de la futura exportación clínica completa H1.
       inventory: { sessions, invoices, resources, conversations },
       recentAuditLogs: this.decryptForExport(auditLogs.map((log) => withoutNoteMetadata(log, user.sub)), 'WORKSPACE_ADMIN_EXPORT'),
-      notice: 'Esta exportación administrativa no sustituye a una copia de seguridad de PostgreSQL. El registro de actividad no incluye las anotaciones en las citas ni las notas internas de otros profesionales.',
+      notice: 'Esta exportación administrativa no sustituye a una copia de seguridad de PostgreSQL. El registro de actividad no incluye las anotaciones en las citas ni las notas de otros profesionales en procesos, tareas y consentimientos.',
     };
   }
 
