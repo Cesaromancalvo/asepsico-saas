@@ -1,25 +1,49 @@
 import { ForbiddenException, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { compare } from 'bcryptjs';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../database/prisma.service';
 import { decryptDeep, decryptPatientRecord } from '../common/crypto/clinical-crypto';
 import { ClinicalAccessService, readsWholeRecord } from '../clinical-access/clinical-access.service';
 import { EXPORT_ALLOWED_REASONS } from '../exceptional-access/exceptional-access.policy';
+import { PRIVATE_NOTES_ARCHIVED_ACTION } from '../workspace-members/member-removal.service';
 import { SESSION_PRIVATE_NOTES_ARCHIVED_ACTION } from '../workspace-members/session-private-notes.util';
 
 const CLINICAL_ROLES = ['OWNER', 'ADMIN', 'THERAPIST'];
 const ADMIN_ROLES = ['OWNER', 'ADMIN'];
 /**
- * La exportación administrativa no dice qué citas tienen notas: su registro de actividad va sin estos
- * eventos ni estas claves. En la BD, la auditoría sigue completa.
+ * La exportación administrativa no dice qué citas ni qué procesos tienen notas internas: su registro de
+ * actividad va sin estos eventos ni estas claves. En la BD, la auditoría sigue completa.
  */
-const SESSION_NOTE_ACTIONS = ['SESSION_NOTES_UPDATED', SESSION_PRIVATE_NOTES_ARCHIVED_ACTION];
+const NOTE_ACTIONS = ['SESSION_NOTES_UPDATED', SESSION_PRIVATE_NOTES_ARCHIVED_ACTION, PRIVATE_NOTES_ARCHIVED_ACTION];
+const PROCESS_UPDATED_ACTION = 'CLINICAL_PROCESS_UPDATED';
+const PRIVATE_FIELD = 'internalNotes';
 const SESSION_NOTE_METADATA_KEYS = ['notesUpdated', 'internalSummaryUpdated', 'keptSessionIdsWithPrivateNotes'];
 
-function withoutSessionNoteMetadata<T extends { metadata: unknown }>(log: T): T {
+/**
+ * Eventos exportables. Una edición de proceso que solo tocó las notas internas sale únicamente en la
+ * exportación de quien la hizo; va en la consulta para que tampoco cuente en el límite de filas.
+ */
+function exportableAuditWhere(user: AuthUser): Prisma.AuditLogWhereInput {
+  return {
+    workspaceId: user.workspaceId,
+    action: { notIn: NOTE_ACTIONS },
+    OR: [
+      { action: { not: PROCESS_UPDATED_ACTION } },
+      { actorId: user.sub },
+      { NOT: { metadata: { path: ['updatedFields'], equals: [PRIVATE_FIELD] } } },
+    ],
+  };
+}
+
+function withoutNoteMetadata<T extends { actorId: string | null; metadata: unknown }>(log: T, userId: string): T {
   const { metadata } = log;
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return log;
-  return { ...log, metadata: Object.fromEntries(Object.entries(metadata).filter(([key]) => !SESSION_NOTE_METADATA_KEYS.includes(key))) };
+  const visible: Record<string, unknown> = Object.fromEntries(Object.entries(metadata).filter(([key]) => !SESSION_NOTE_METADATA_KEYS.includes(key)));
+  if (log.actorId !== userId && Array.isArray(visible.updatedFields)) {
+    visible.updatedFields = visible.updatedFields.filter((field) => field !== PRIVATE_FIELD);
+  }
+  return { ...log, metadata: visible };
 }
 
 @Injectable()
@@ -156,16 +180,12 @@ export class ExportsService {
     });
     if (!workspace) throw new NotFoundException('Workspace no encontrado');
 
-    const [sessions, invoices, resources, conversations, auditLogs, archivedPrivateNotes] = await Promise.all([
+    const [sessions, invoices, resources, conversations, auditLogs] = await Promise.all([
       this.prisma.session.count({ where: { workspaceId: user.workspaceId } }),
       this.prisma.invoice.count({ where: { workspaceId: user.workspaceId } }),
       this.prisma.therapeuticResource.count({ where: { workspaceId: user.workspaceId, archivedAt: null } }),
       this.prisma.conversation.count({ where: { workspaceId: user.workspaceId } }),
-      this.prisma.auditLog.findMany({ where: { workspaceId: user.workspaceId, action: { notIn: SESSION_NOTE_ACTIONS } }, orderBy: { createdAt: 'desc' }, take: 1000 }),
-      // Notas internas de profesionales anteriores (historia B): solo el recuento agregado. Su
-      // contenido no sale en esta exportación administrativa (decisión de Argos): su devolución
-      // depende de la futura exportación clínica completa H1.
-      this.prisma.clinicalProcessPrivateNote.count({ where: { workspaceId: user.workspaceId } }),
+      this.prisma.auditLog.findMany({ where: exportableAuditWhere(user), orderBy: { createdAt: 'desc' }, take: 1000 }),
     ]);
     const generatedAt = new Date().toISOString();
     await this.audit(user, 'WORKSPACE_DATA_EXPORTED', 'Workspace', user.workspaceId, { generatedAt, format: 'JSON' });
@@ -176,9 +196,11 @@ export class ExportsService {
       // de seguridad por si en el futuro se añade alguno.
       members: this.decryptForExport(workspace.members, 'WORKSPACE_ADMIN_EXPORT'),
       patients: this.decryptForExport(workspace.patients, 'WORKSPACE_ADMIN_EXPORT'),
-      inventory: { sessions, invoices, resources, conversations, archivedPrivateNotes },
-      recentAuditLogs: this.decryptForExport(auditLogs.map(withoutSessionNoteMetadata), 'WORKSPACE_ADMIN_EXPORT'),
-      notice: 'Esta exportación administrativa no sustituye a una copia de seguridad de PostgreSQL. El registro de actividad no incluye las anotaciones en las citas.',
+      // Sin las notas internas archivadas de profesionales anteriores, ni su recuento: su devolución
+      // depende de la futura exportación clínica completa H1.
+      inventory: { sessions, invoices, resources, conversations },
+      recentAuditLogs: this.decryptForExport(auditLogs.map((log) => withoutNoteMetadata(log, user.sub)), 'WORKSPACE_ADMIN_EXPORT'),
+      notice: 'Esta exportación administrativa no sustituye a una copia de seguridad de PostgreSQL. El registro de actividad no incluye las anotaciones en las citas ni las notas internas de otros profesionales.',
     };
   }
 
