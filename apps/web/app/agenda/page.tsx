@@ -10,7 +10,7 @@ import {
 import Link from 'next/link';
 import type { CreateSessionSeriesRequest } from '@asepsico/contracts';
 import Sidebar from '../../components/Sidebar';
-import { DateField, TimeField } from '@/components/DateTimeFields';
+import { DateField, HeldTimeNotice, TimeField } from '@/components/DateTimeFields';
 import Icon, { IconName } from '../../components/Icon';
 import { api } from '@/lib/api';
 import { isStaffWithProcessAccess, processLabel, useViewer } from '@/lib/clinical';
@@ -316,6 +316,8 @@ export default function AgendaPage() {
   const startDateRef = useRef<HTMLButtonElement>(null);
   /** Inicio elegido; null = formulario cerrado, y se propondrá el de la semana que se vea al abrir. */
   const [start, setStart] = useState<{ date: string; time: string } | null>(null);
+  /** Hora completada por nosotros al parar un envío: se avisa junto al botón. */
+  const [heldTime, setHeldTime] = useState('');
   const countRef = useRef<HTMLInputElement>(null);
   const untilRef = useRef<HTMLButtonElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
@@ -1329,6 +1331,7 @@ export default function AgendaPage() {
                 label="Hora"
                 value={startTime}
                 onChange={(time) => changeStart({ date: startDate, time })}
+                onHeld={setHeldTime}
                 invalid={repeat && seriesErrorAt === 'startsAt'}
                 describedBy={repeat && seriesErrorAt === 'startsAt' ? 'cp-error' : undefined}
               />
@@ -1468,6 +1471,7 @@ export default function AgendaPage() {
               )}
 
               <div className="agenda-form-actions">
+                <HeldTimeNotice time={heldTime} />
                 <button
                   type="button"
                   className="small-secondary"

@@ -136,63 +136,88 @@ describe('componentes', () => {
     expect(onChange).toHaveBeenCalledWith('11:30');
   });
 
-  describe('hora completada por nosotros y botón de enviar', () => {
+  describe('hora completada por nosotros y envío del formulario', () => {
     const form = {};
-    const button = { type: 'submit', form, closest: () => button };
+    const onHeld = jest.fn();
     let listeners: Record<string, ((event: any) => void)[]>;
     let view: ReturnType<typeof mount>;
     beforeEach(() => {
+      onHeld.mockClear();
       listeners = {};
       globals.window.addEventListener = (type: string, run: (event: any) => void) => { (listeners[type] ??= []).push(run); };
       globals.window.removeEventListener = (type: string, run: (event: any) => void) => { listeners[type] = (listeners[type] ?? []).filter((item) => item !== run); };
     });
     const fire = (type: string, event: any = {}) => [...(listeners[type] ?? [])].forEach((run) => run(event));
-    const click = async (detail = 1, target: any = button) => {
-      const event = { target, detail, preventDefault: jest.fn(), stopPropagation: jest.fn() };
-      fire('click', event);
+    /** Activa el botón de enviar; devuelve true si el envío se para. `clicks: null` = envío sin clic. */
+    const send = async (clicks: number | null = 1, target: unknown = form) => {
+      if (clicks !== null) fire('click', { detail: clicks });
+      const event = { target, preventDefault: jest.fn(), stopPropagation: jest.fn() };
+      fire('submit', event);
       await view.settle();
       return event.preventDefault.mock.calls.length > 0;
     };
-    const writeAndLeave = async (text: string) => {
-      view = mount(<TimeField label="Hora" value="10:00" onChange={() => undefined} />, (type) => (type === 'input' ? { form, setCustomValidity: () => undefined } : undefined));
+    const write = async (text: string) => {
+      view = mount(<TimeField label="Hora" value="10:00" onChange={() => undefined} onHeld={onHeld} />, (type) => (type === 'input' ? { form, setCustomValidity: () => undefined } : undefined));
       view.change('input', () => true, text);
-      fire('pointerdown');
+      await view.settle();
+    };
+    const leave = async () => {
       view.find('div', (p) => p.className === 'df-time').props.onBlur({ currentTarget: { contains: () => false }, relatedTarget: null });
       await view.settle();
     };
+    const press = async () => { fire('pointerdown'); await leave(); };
 
-    it.each([['11', '11:00'], ['9', '09:00'], ['9h', '09:00']])('«%s»: el clic que la completa no envía y lo dice; el siguiente sí', async (text, full) => {
-      await writeAndLeave(text);
+    it.each([['11', '11:00'], ['9', '09:00'], ['9h', '09:00']])('«%s»: la pulsación que la completa no envía y lo dice; la siguiente sí', async (text, full) => {
+      await write(text);
+      await press();
       expect(view.find('input').props.value).toBe(full);
-      expect(await click()).toBe(true);
-      expect(view.text()).toContain(`Hora completada: ${full}. Si es correcta, vuelve a pulsar el botón.`);
+      expect(await send()).toBe(true);
+      expect(onHeld).toHaveBeenLastCalledWith(full);
+      expect(view.text()).toContain('Completada');
       fire('pointerdown');
-      expect(await click()).toBe(false);
+      expect(await send()).toBe(false);
+      expect(onHeld).toHaveBeenLastCalledWith('');
+    });
+    it.each([[1], [0], [null]])('sin que el campo pierda el foco también se para una vez (clic %s)', async (clicks) => {
+      await write('11');
+      expect(await send(clicks)).toBe(true);
+      expect(view.find('input').props.value).toBe('11:00');
+      expect(await send(clicks)).toBe(false);
     });
     it('con lector de pantalla o control por voz (sin puntero ni tecla) la segunda activación envía', async () => {
-      await writeAndLeave('11');
-      expect(await click(0)).toBe(true);
-      expect(await click(0)).toBe(false);
+      await write('11');
+      await leave();
+      expect(await send(0)).toBe(true);
+      expect(await send(0)).toBe(false);
     });
-    it('el segundo clic de un doble clic tampoco envía', async () => {
-      await writeAndLeave('11');
-      expect(await click(1)).toBe(true);
+    it('el segundo clic de un doble clic no envía; el siguiente sí', async () => {
+      await write('11');
+      await press();
+      expect(await send(1)).toBe(true);
       fire('pointerdown');
-      expect(await click(2)).toBe(true);
+      expect(await send(2)).toBe(true);
       fire('pointerdown');
-      expect(await click(1)).toBe(false);
+      expect(await send(1)).toBe(false);
     });
-    it.each([['11:25'], ['1125'], ['925']])('«%s» ya lleva minutos: basta un clic', async (text) => {
-      await writeAndLeave(text);
-      expect(await click()).toBe(false);
+    it('volver al campo sin cambiar nada no quita el aviso ni vuelve a parar el envío', async () => {
+      await write('11');
+      await press();
+      await send();
+      await press();
+      expect(view.text()).toContain('Completada');
+      expect(await send()).toBe(false);
     });
-    it('no detiene otros botones ni el teclado', async () => {
-      await writeAndLeave('11');
-      const cancel: any = { type: 'button', form, closest: () => cancel };
-      expect(await click(1, cancel)).toBe(false);
-      await writeAndLeave('11');
+    it.each([['11:25'], ['1125'], ['925']])('«%s» ya lleva minutos: se envía a la primera', async (text) => {
+      await write(text);
+      await press();
+      expect(await send()).toBe(false);
+    });
+    it('no para otros formularios, ni el envío tras salir con el teclado', async () => {
+      await write('11');
+      expect(await send(1, {})).toBe(false);
+      await leave();
       fire('keydown');
-      expect(await click(0)).toBe(false);
+      expect(await send(0)).toBe(false);
     });
   });
 
@@ -204,6 +229,7 @@ describe('componentes', () => {
     await view.settle();
     expect(onChange).toHaveBeenLastCalledWith('');
     expect(view.text()).toContain('Escribe la hora en formato de 24 horas');
+    expect(view.text()).toContain('No es válida. Ej.: 11:25');
     expect(view.find('input').props['aria-invalid']).toBe(true);
   });
 });

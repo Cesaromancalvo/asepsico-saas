@@ -29,7 +29,7 @@ import {
   SeriesResult,
 } from '@/lib/session-series';
 import { CANCEL_PATIENT_NOTICE } from '@/lib/session-outcome';
-import { DateField, TimeField } from './DateTimeFields';
+import { DateField, HeldTimeNotice, TimeField } from './DateTimeFields';
 import { SeriesRows, SeriesScopeFields, useSeriesScope } from './SessionSeries';
 
 type Field = 'date' | 'time' | 'duration';
@@ -85,6 +85,7 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(initial.time);
   const [duration, setDuration] = useState(initial.duration);
+  const [heldTime, setHeldTime] = useState('');
   const [error, setError] = useState('');
   const [errorField, setErrorField] = useState<Field | null>(null);
   const [saving, setSaving] = useState(false);
@@ -210,6 +211,7 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
           inputRef={refs.time}
           value={time}
           onChange={(value) => { setTime(value); changed(); }}
+          onHeld={setHeldTime}
           invalid={errorField === 'time'}
           describedBy={describedBy('time')}
         />
@@ -258,6 +260,7 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
         </div>
 
         <div className="agenda-form-actions">
+          <HeldTimeNotice time={heldTime} />
           <button type="button" className="small-secondary" onClick={onCancel} disabled={saving}>Cancelar</button>
           {conflicts && (
             <button type="button" className="small-secondary" disabled={saving} onClick={() => { changed(); refs.time.current?.focus(); }}>Elegir otra hora</button>

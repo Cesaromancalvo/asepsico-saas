@@ -38,36 +38,6 @@ type DateFieldProps = CommonProps & {
   buttonRef?: RefObject<HTMLButtonElement | null>;
 };
 
-/**
- * Tras completar una hora al salir del campo («11» → 11:00), la pulsación que hizo salir no envía el
- * formulario: antes hay que ver cómo ha quedado. Una pulsación nueva o una tecla ya cuentan; el segundo
- * clic de un doble clic, no. Se mira la pulsación y no el foco porque Safari no enfoca los botones.
- */
-function holdSubmitClick(form: HTMLFormElement | null, onHeld: () => void): () => void {
-  if (!form) return () => undefined;
-  let pressedAgain = false;
-  const release = () => {
-    window.removeEventListener('pointerdown', onPress, true);
-    window.removeEventListener('keydown', release, true);
-    window.removeEventListener('click', onClick, true);
-  };
-  const onPress = () => { pressedAgain = true; };
-  const onClick = (event: globalThis.MouseEvent) => {
-    const target = event.target as Element | null;
-    const button = target?.closest?.('button, input') as HTMLButtonElement | HTMLInputElement | null;
-    const submits = button?.type === 'submit' && button.form === form;
-    if (!submits || (pressedAgain && event.detail < 2)) { release(); return; }
-    event.preventDefault();
-    event.stopPropagation();
-    pressedAgain = true; // ya se ha avisado: la siguiente activación cuenta, venga de donde venga
-    onHeld();
-  };
-  window.addEventListener('pointerdown', onPress, true);
-  window.addEventListener('keydown', release, true);
-  window.addEventListener('click', onClick, true);
-  return release;
-}
-
 export function DateField({ label, value, onChange, name, invalid, describedBy, hint, today: todayProp, openAt, min, max, buttonRef }: DateFieldProps) {
   const id = useId();
   const ownRef = useRef<HTMLButtonElement>(null);
@@ -202,15 +172,71 @@ export function DateField({ label, value, onChange, name, invalid, describedBy, 
   );
 }
 
-type TimeFieldProps = CommonProps & { inputRef?: RefObject<HTMLInputElement | null> };
+type TimeFieldProps = CommonProps & {
+  inputRef?: RefObject<HTMLInputElement | null>;
+  /** Hora que hemos completado al parar un envío; '' cuando deja de hacer falta el aviso. */
+  onHeld?: (time: string) => void;
+};
 
 const BAD_TIME = 'Escribe la hora en formato de 24 horas, por ejemplo 11:25.';
+
+/**
+ * Aviso junto al botón cuando un envío se ha parado para enseñar la hora completada. Va dentro de
+ * `.agenda-form-actions` y no ocupa sitio: el botón no se mueve bajo el dedo.
+ */
+export function HeldTimeNotice({ time }: { time: string }) {
+  return <p role="status" className="df-notice">{time && <span>{`Hora completada: ${time}. Si es correcta, vuelve a pulsar el botón.`}</span>}</p>;
+}
+
+/**
+ * Decide, en el momento de enviar, si hay que parar para enseñar una hora que hemos completado nosotros
+ * («11» → 11:00). Se para si el campo sigue a medias o si se completó con la misma pulsación que envía.
+ * La siguiente activación siempre cuenta, venga de donde venga; el segundo clic de un doble clic, no.
+ */
+function useSubmitHold(input: RefObject<HTMLInputElement | null>, pending: () => boolean, onHold: () => void, onPass: () => void) {
+  const unseen = useRef(false);
+  const latest = useRef({ pending, onHold, onPass });
+  latest.current = { pending, onHold, onPass };
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let held = false;
+    let clicks = 0;
+    const onPress = () => { unseen.current = false; };
+    const onKeyDown = () => { unseen.current = false; held = false; clicks = 0; };
+    const onClick = (event: globalThis.MouseEvent) => { clicks = event.detail; if (clicks < 2) held = false; };
+    const onSubmit = (event: Event) => {
+      const form = input.current?.form;
+      if (!form || event.target !== form) return;
+      const again = held && clicks >= 2;
+      const stop = again || unseen.current || latest.current.pending();
+      unseen.current = false;
+      clicks = 0;
+      if (!stop) { latest.current.onPass(); return; }
+      event.preventDefault();
+      event.stopPropagation();
+      held = true;
+      if (!again) latest.current.onHold();
+    };
+    window.addEventListener('pointerdown', onPress, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('click', onClick, true);
+    window.addEventListener('submit', onSubmit, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPress, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('click', onClick, true);
+      window.removeEventListener('submit', onSubmit, true);
+    };
+  }, [input]);
+  /** El campo se ha completado al salir: aún no se ha visto. */
+  return () => { unseen.current = true; };
+}
 
 /**
  * Hora en 24 h: se escribe cualquier minuto o se elige de la lista, cada 15. Con el dedo, tocar el campo
  * abre el teclado y el reloj abre la lista, para que uno no tape a la otra.
  */
-export function TimeField({ label, value, onChange, name, invalid, describedBy, hint, inputRef }: TimeFieldProps) {
+export function TimeField({ label, value, onChange, name, invalid, describedBy, hint, inputRef, onHeld }: TimeFieldProps) {
   const id = useId();
   const ownRef = useRef<HTMLInputElement>(null);
   const input = inputRef ?? ownRef;
@@ -222,12 +248,18 @@ export function TimeField({ label, value, onChange, name, invalid, describedBy, 
   const [bad, setBad] = useState(false);
   /** El envío se ha parado porque los minutos los hemos puesto nosotros. */
   const [completed, setCompleted] = useState(false);
-  const release = useRef<(() => void) | null>(null);
-  useEffect(() => () => release.current?.(), []);
   /** Cerrada, abierta desde el campo (el foco sigue en él) o desde el reloj (el foco pasa a la lista). */
   const [open, setOpen] = useState<false | 'input' | 'list'>(false);
   /** Opción marcada con las flechas. Sin marcar, Intro respeta lo escrito. */
   const [active, setActive] = useState<number | null>(null);
+
+  const markUnseen = useSubmitHold(
+    input,
+    () => parseTime(text) !== null && lacksMinutes(text),
+    () => { const time = parseTime(text); if (!time) return; commit(time); hide(); setCompleted(true); onHeld?.(time); },
+    clearCompleted,
+  );
+  useEffect(() => () => onHeld?.(''), []);
 
   // El valor puede cambiar desde fuera; lo que se está escribiendo no se toca.
   useEffect(() => { if (value) setText((current) => (parseTime(current) === value ? current : value)); }, [value]);
@@ -285,17 +317,22 @@ export function TimeField({ label, value, onChange, name, invalid, describedBy, 
     setOpen(false);
     setActive(null);
   }
+  function clearCompleted() {
+    if (!completed) return;
+    setCompleted(false);
+    onHeld?.('');
+  }
   function commit(time: string) {
+    if (time !== text) clearCompleted();
     setText(time);
     setBad(false);
-    setCompleted(false);
     if (time !== value) onChange(time);
   }
   function type(next: string) {
     setText(next);
     setActive(null);
     setBad(false);
-    setCompleted(false);
+    clearCompleted();
     onChange(parseTime(next) ?? '');
   }
   function leave() {
@@ -307,10 +344,7 @@ export function TimeField({ label, value, onChange, name, invalid, describedBy, 
   function blurred() {
     setOpen(false);
     setActive(null);
-    if (parseTime(text) && lacksMinutes(text)) {
-      release.current?.();
-      release.current = holdSubmitClick(input.current?.form ?? null, () => setCompleted(true));
-    }
+    if (parseTime(text) && lacksMinutes(text)) markUnseen();
     leave();
   }
 
@@ -347,7 +381,12 @@ export function TimeField({ label, value, onChange, name, invalid, describedBy, 
 
   return (
     <div className="df-field">
-      <label className="df-label" htmlFor={`${id}-input`} id={`${id}-label`}>{label}</label>
+      {/* El aviso comparte línea con la etiqueta: aparecer al salir del campo no mueve los botones. */}
+      <div className="df-head-line">
+        <label className="df-label" htmlFor={`${id}-input`} id={`${id}-label`}>{label}</label>
+        {bad && <span className="df-tag is-bad" aria-hidden="true">No es válida. Ej.: 11:25</span>}
+        {completed && <span className="df-tag" aria-hidden="true">Completada</span>}
+      </div>
       <div
         ref={box}
         className="df-time"
@@ -408,8 +447,7 @@ export function TimeField({ label, value, onChange, name, invalid, describedBy, 
         )}
       </div>
       <span id={`${id}-help`} className="sr-only">Formato de 24 horas. Escribe la hora o pulsa la flecha abajo para elegirla de una lista.</span>
-      <small role="status" className="df-status">{completed ? `Hora completada: ${text}. Si es correcta, vuelve a pulsar el botón.` : ''}</small>
-      {bad && <small id={`${id}-bad`} className="df-bad" role="alert">{BAD_TIME}</small>}
+      {bad && <span id={`${id}-bad`} className="sr-only" role="alert">{BAD_TIME}</span>}
       {hint && <small id={`${id}-hint`}>{hint}</small>}
     </div>
   );
