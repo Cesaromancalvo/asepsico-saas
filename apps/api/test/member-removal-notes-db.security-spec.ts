@@ -135,6 +135,36 @@ describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)'
     expect(await prisma.sessionPrivateNote.count({ where: { workspaceId: other.ws } })).toBe(0);
   });
 
+  it('citas de una misma serie, con y sin resumen: tras «Pasar a otra persona», recepción y titular reciben filas iguales', async () => {
+    const s = await space();
+    const seriesId = `serie-${run}`;
+    for (let i = 0; i < 4; i += 1) await s.session(inDays(3 + 7 * i), { seriesId, internalSummary: i % 2 ? encryptField(SUMMARY) : null });
+    await removal().remove(s.ws, s.owner, s.leaving.sub, {});
+    const result = await removal().reassignWork(s.ws, s.owner, s.leaving.sub, { toUserId: s.target.sub });
+    expect(result.reassignment).toEqual({ toUserId: s.target.sub, processes: 1, futureSessions: 4 });
+    for (const actor of [s.reception, s.owner]) {
+      const list: any = await sessions().list(s.ws, actor, {} as any);
+      const rows = (list.data ?? list).map(({ id, startsAt, endsAt, createdAt, ...row }: any) => JSON.stringify(row));
+      expect(rows).toHaveLength(4);
+      expect(new Set(rows).size).toBe(1);
+      expect(JSON.parse(rows[0])).toMatchObject({ seriesId, therapistId: s.target.sub });
+    }
+  });
+
+  it('bajas anteriores: elegir a alguien que no lleva el proceso no mueve esas citas ni archiva nada, y siguen contando como pendientes', async () => {
+    const s = await space();
+    const kept = await s.session(inDays(3), { internalSummary: encryptField(SUMMARY) });
+    await prisma.workspaceMember.updateMany({ where: { workspaceId: s.ws, userId: s.leaving.sub }, data: { status: 'REMOVED', removedAt: new Date() } });
+    await prisma.clinicalProcess.update({ where: { id: s.processId }, data: { therapistId: s.target.sub } });
+    const third = await prisma.user.create({ data: { email: `tercera-${++n}-${run}@example.test`, passwordHash: 'hash-ficticio', firstName: 'Tercera', lastName: 'Ficticia' } });
+    await prisma.workspaceMember.create({ data: { workspaceId: s.ws, userId: third.id, role: 'THERAPIST', isClinician: true } });
+    const result = await removal().reassignWork(s.ws, s.owner, s.leaving.sub, { toUserId: third.id });
+    expect(result.reassignment).toEqual({ toUserId: third.id, processes: 0, futureSessions: 0 });
+    expect(result.pending.futureSessions).toBe(1);
+    expect(await prisma.session.findUnique({ where: { id: kept.id } })).toEqual(kept);
+    expect(await prisma.sessionPrivateNote.count({ where: { workspaceId: s.ws } })).toBe(0);
+  });
+
   it('una nota guardada a la vez que la reasignación nunca queda a la vista del destino', async () => {
     for (let i = 0; i < 8; i += 1) {
       const s = await space();
