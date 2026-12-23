@@ -2,10 +2,13 @@
    Siguen siendo <select> nativos. Safari ignora el alto y el relleno mientras usa su aspecto propio.
    !important: cada formulario pone su fondo con el atajo `background`, que borraría la flecha. */
 select:not([multiple]):not([size]){
-  -webkit-appearance:none!important;appearance:none!important;padding-right:40px!important;text-overflow:ellipsis;
-  background-image:url('/img/chevron-down.svg')!important;background-repeat:no-repeat!important;background-position:right 12px center!important;background-size:20px!important}
+  -webkit-appearance:none!important;appearance:none!important;padding-right:34px!important;text-overflow:ellipsis;
+  background-image:url('/img/chevron-down.svg')!important;background-repeat:no-repeat!important;background-position:right 10px center!important;background-size:20px!important}
 /* Horario semanal: desplegables estrechos («09:00»), con la flecha más cerca del borde. */
 .bk-window select:not([multiple]):not([size]){padding-right:28px!important;background-position:right 7px center!important;background-size:18px!important}
+/* Donde la opción más larga no cabía, la rejilla pasa a menos columnas en vez de cortar el texto. */
+.resource-form-row{grid-template-columns:repeat(auto-fit,minmax(min(100%,232px),1fr))}
+.bk-settings-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,268px),1fr))}
 @media(forced-colors:active){select:not([multiple]):not([size]){-webkit-appearance:auto!important;appearance:auto!important;background-image:none!important}}
 
 /* ---------- Selectores de fecha y de hora (components/DateTimeFields.tsx) ---------- */
