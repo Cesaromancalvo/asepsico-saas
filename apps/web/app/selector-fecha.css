@@ -1,0 +1,9 @@
+/* ---------- Desplegables: misma altura, borde y aire que las cajas de texto ----------
+   Siguen siendo <select> nativos. Safari ignora el alto y el relleno mientras usa su aspecto propio.
+   !important: cada formulario pone su fondo con el atajo `background`, que borraría la flecha. */
+select:not([multiple]):not([size]){
+  -webkit-appearance:none!important;appearance:none!important;padding-right:40px!important;text-overflow:ellipsis;
+  background-image:url('/img/chevron-down.svg')!important;background-repeat:no-repeat!important;background-position:right 12px center!important;background-size:20px!important}
+/* Horario semanal: desplegables estrechos («09:00»), con la flecha más cerca del borde. */
+.bk-window select:not([multiple]):not([size]){padding-right:28px!important;background-position:right 7px center!important;background-size:18px!important}
+@media(forced-colors:active){select:not([multiple]):not([size]){-webkit-appearance:auto!important;appearance:auto!important;background-image:none!important}}
