@@ -90,6 +90,13 @@ export function removalErrorMessage(err: unknown, names: { member: string; targe
   }
 }
 
+/** Frase fija sobre las notas internas: la API no dice si las hay. Sin destino elegido, en genérico. */
+export const privateNotesLine = (memberName: string, targetName?: string | null) =>
+  `Las notas internas de ${memberName}, si las hay, se conservan con su autoría y no las verá ${targetName || 'el nuevo profesional'}.`;
+
+/** La reasignación ha ido bien pero no ha pasado ningún proceso ni ninguna cita. */
+export const nothingMoved = (r: MemberWorkReassignmentContract | null) => Boolean(r) && r!.processes + r!.futureSessions === 0;
+
 /** Líneas del resumen tras la baja o la reasignación (recuentos, sin pacientes ni contenido). */
 export function removalSummaryLines(
   memberName: string,
@@ -98,19 +105,29 @@ export function removalSummaryLines(
 ): string[] {
   const lines: string[] = [];
   if (result.revokedSessions !== undefined) {
-    lines.push(`${memberName} ya no tiene acceso a la consulta${result.revokedSessions ? ` (se han cerrado ${plural(result.revokedSessions, 'sesión abierta', 'sesiones abiertas')})` : ''}.`);
+    lines.push(`${memberName} ya no tiene acceso a la consulta${result.revokedSessions ? ` (${result.revokedSessions === 1 ? 'se ha cerrado' : 'se han cerrado'} ${plural(result.revokedSessions, 'sesión abierta', 'sesiones abiertas')})` : ''}.`);
   }
   if (result.rejectedAppointmentRequests) {
-    lines.push(`Se han rechazado ${plural(result.rejectedAppointmentRequests, 'solicitud de cita pendiente', 'solicitudes de cita pendientes')}; el paciente verá «contacta con la consulta».`);
+    lines.push(`${result.rejectedAppointmentRequests === 1 ? 'Se ha rechazado' : 'Se han rechazado'} ${plural(result.rejectedAppointmentRequests, 'solicitud de cita pendiente', 'solicitudes de cita pendientes')}; el paciente verá «contacta con la consulta».`);
   }
   const r = result.reassignment;
-  if (r) {
-    lines.push(`Han pasado a ${targetName ?? 'el profesional elegido'} ${plural(r.processes, 'proceso', 'procesos')} y ${plural(r.futureSessions, 'cita futura', 'citas futuras')}.`);
-    // Frase fija: la API no dice si había notas internas.
-    lines.push(`Las notas internas de ${memberName}, si las hay, se conservan con su autoría y no las verá ${targetName ?? 'el nuevo profesional'}.`);
+  const nothing = nothingMoved(r);
+  if (nothing) {
+    lines.push(`No se ha pasado nada a ${targetName ?? 'el profesional elegido'}.`);
+  } else if (r) {
+    const parts = [
+      r.processes ? plural(r.processes, 'proceso', 'procesos') : '',
+      r.futureSessions ? plural(r.futureSessions, 'cita futura', 'citas futuras') : '',
+    ].filter(Boolean);
+    lines.push(`${r.processes + r.futureSessions === 1 ? 'Ha pasado' : 'Han pasado'} a ${targetName ?? 'el profesional elegido'} ${parts.join(' y ')}.`);
+    lines.push(privateNotesLine(memberName, targetName));
   }
   if (hasPendingWork(result.pending)) {
-    lines.push(`Siguen a nombre de ${memberName}: ${pendingSummary(result.pending)}. Puedes pasarlo a otra persona desde Equipo cuando lo decidas.`);
+    const { activeProcesses, pausedProcesses, futureSessions } = result.pending;
+    const verb = activeProcesses + pausedProcesses + futureSessions === 1 ? 'Sigue' : 'Siguen';
+    lines.push(`${verb} a nombre de ${memberName}: ${pendingSummary(result.pending)}. ${nothing
+      ? 'Prueba con el profesional que lleva ya a esos pacientes.'
+      : 'Puedes pasarlo a otra persona desde Equipo cuando lo decidas.'}`);
   }
   return lines;
 }

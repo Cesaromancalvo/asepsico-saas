@@ -44,6 +44,35 @@ describe('Baja de miembros', () => {
     expect(lines).toContain('Las notas internas de Ana, si las hay, se conservan con su autoría y no las verá Luis.');
   });
 
+  it('singular y plural correctos, sin contar lo que es cero', () => {
+    const none = { activeProcesses: 0, pausedProcesses: 0, futureSessions: 0, pendingAppointmentRequests: 0 };
+    const lines = (revokedSessions: number, processes: number, futureSessions: number) => removalSummaryLines('Ana', {
+      revokedSessions, rejectedAppointmentRequests: revokedSessions,
+      reassignment: { toUserId: 'l1', processes, futureSessions }, pending: { ...none, futureSessions: 1 },
+    }, 'Luis');
+    expect(lines(1, 1, 0)).toEqual(expect.arrayContaining([
+      'Ana ya no tiene acceso a la consulta (se ha cerrado 1 sesión abierta).',
+      'Se ha rechazado 1 solicitud de cita pendiente; el paciente verá «contacta con la consulta».',
+      'Ha pasado a Luis 1 proceso.',
+      'Sigue a nombre de Ana: 1 cita futura. Puedes pasarlo a otra persona desde Equipo cuando lo decidas.',
+    ]));
+    expect(lines(2, 0, 2)).toEqual(expect.arrayContaining([
+      'Ana ya no tiene acceso a la consulta (se han cerrado 2 sesiones abiertas).',
+      'Han pasado a Luis 2 citas futuras.',
+    ]));
+    expect(lines(0, 1, 1)).toContain('Han pasado a Luis 1 proceso y 1 cita futura.');
+  });
+
+  it('si no pasa nada, lo dice y orienta, sin mencionar notas', () => {
+    expect(removalSummaryLines('Ana', {
+      reassignment: { toUserId: 'l1', processes: 0, futureSessions: 0 },
+      pending: { activeProcesses: 0, pausedProcesses: 0, futureSessions: 3, pendingAppointmentRequests: 0 },
+    }, 'Luis')).toEqual([
+      'No se ha pasado nada a Luis.',
+      'Siguen a nombre de Ana: 3 citas futuras. Prueba con el profesional que lleva ya a esos pacientes.',
+    ]);
+  });
+
   it('resume lo pendiente en español natural', () => {
     expect(pendingSummary({ activeProcesses: 1, pausedProcesses: 2, futureSessions: 3, pendingAppointmentRequests: 0 }))
       .toBe('1 proceso activo, 2 procesos en pausa y 3 citas futuras');
