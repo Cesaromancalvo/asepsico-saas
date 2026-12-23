@@ -10,6 +10,7 @@ import {
 import Link from 'next/link';
 import type { CreateSessionSeriesRequest } from '@asepsico/contracts';
 import Sidebar from '../../components/Sidebar';
+import { DateField, TimeField } from '@/components/DateTimeFields';
 import Icon, { IconName } from '../../components/Icon';
 import { api } from '@/lib/api';
 import { isStaffWithProcessAccess, processLabel, useViewer } from '@/lib/clinical';
@@ -312,9 +313,11 @@ export default function AgendaPage() {
   const [seriesErrorAt, setSeriesErrorAt] = useState<RepeatField | null>(null);
   const [seriesResult, setSeriesResult] = useState<SeriesResult | null>(null);
   const [cancelling, setCancelling] = useState<Session | null>(null);
-  const formRef = useRef<HTMLFormElement>(null);
+  const startDateRef = useRef<HTMLButtonElement>(null);
+  /** Inicio elegido; null = el que se propone para la semana que se está viendo. */
+  const [start, setStart] = useState<{ date: string; time: string } | null>(null);
   const countRef = useRef<HTMLInputElement>(null);
-  const untilRef = useRef<HTMLInputElement>(null);
+  const untilRef = useRef<HTMLButtonElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const seriesBusy = useRef(false);
@@ -516,6 +519,7 @@ export default function AgendaPage() {
   function resetRepeat() {
     dropPreview(false);
     setRepeat(false);
+    setStart(null);
     setRepeatForm(DEFAULT_REPEAT);
     setNote('');
   }
@@ -525,7 +529,7 @@ export default function AgendaPage() {
     setSeriesErrorAt(field);
     if (field === 'count') countRef.current?.focus();
     else if (field === 'until') untilRef.current?.focus();
-    else if (field === 'startsAt') formRef.current?.querySelector<HTMLInputElement>('[name="startsAt"]')?.focus();
+    else if (field === 'startsAt') startDateRef.current?.focus();
   }
 
   /** Mismos datos que una cita suelta, sin nota (las citas que se repiten no la admiten). */
@@ -1014,6 +1018,13 @@ export default function AgendaPage() {
 
     return formatDateForInput(date);
   }, [weekStart, weekEnd]);
+  const startDate = start?.date ?? defaultSessionDate.slice(0, 10);
+  const startTime = start?.time ?? defaultSessionDate.slice(11, 16);
+
+  function changeStart(next: { date: string; time: string }) {
+    setStart(next);
+    if (repeat) dropPreview(true);
+  }
 
   return (
     <div className="app-layout">
@@ -1179,13 +1190,12 @@ export default function AgendaPage() {
             </div>
 
             <form
-              ref={formRef}
               className="agenda-form"
               onSubmit={createSession}
               onChange={(event) => {
                 // Solo lo que cambia las fechas o sus choques: la ubicación o el enlace no.
                 const { name } = event.target as unknown as { name?: string };
-                if (repeat && ['patientId', 'startsAt', 'duration'].includes(name ?? '')) dropPreview(true);
+                if (repeat && ['patientId', 'duration'].includes(name ?? '')) dropPreview(true);
               }}
             >
               <label>
@@ -1300,51 +1310,24 @@ export default function AgendaPage() {
                 </div>
               )}
 
-              <label>
-                <span>Tipo de sesión</span>
+              <DateField
+                label="Fecha"
+                buttonRef={startDateRef}
+                value={startDate}
+                onChange={(date) => changeStart({ date, time: startTime })}
+                invalid={repeat && seriesErrorAt === 'startsAt'}
+                describedBy={repeat && seriesErrorAt === 'startsAt' ? 'cp-error' : undefined}
+              />
 
-                <select
-                  name="type"
-                  defaultValue="INDIVIDUAL"
-                >
-                  <option value="INDIVIDUAL">
-                    Individual
-                  </option>
-
-                  <option value="ASSESSMENT">
-                    Evaluación
-                  </option>
-
-                  <option value="FOLLOW_UP">
-                    Seguimiento
-                  </option>
-
-                  <option value="COUPLE">
-                    Pareja
-                  </option>
-
-                  <option value="FAMILY">
-                    Familiar
-                  </option>
-
-                  <option value="GROUP">
-                    Grupal
-                  </option>
-                </select>
-              </label>
-
-              <label>
-                <span>Inicio</span>
-
-                <input
-                  name="startsAt"
-                  type="datetime-local"
-                  required
-                  aria-invalid={repeat && seriesErrorAt === 'startsAt' ? true : undefined}
-                  aria-describedby={repeat && seriesErrorAt === 'startsAt' ? 'cp-error' : undefined}
-                  defaultValue={defaultSessionDate}
-                />
-              </label>
+              <TimeField
+                label="Hora"
+                value={startTime}
+                onChange={(time) => changeStart({ date: startDate, time })}
+                invalid={repeat && seriesErrorAt === 'startsAt'}
+                describedBy={repeat && seriesErrorAt === 'startsAt' ? 'cp-error' : undefined}
+              />
+              {/* Mismo valor que daba el campo único de antes: «AAAA-MM-DDTHH:MM». */}
+              <input type="hidden" name="startsAt" value={startDate && startTime ? `${startDate}T${startTime}` : ''} />
 
               <label>
                 <span>Duración</span>
@@ -1384,7 +1367,41 @@ export default function AgendaPage() {
                 errorId="cp-error"
                 countRef={countRef}
                 untilRef={untilRef}
+                startDay={startDate}
               />
+
+              <label>
+                <span>Tipo de sesión</span>
+
+                <select
+                  name="type"
+                  defaultValue="INDIVIDUAL"
+                >
+                  <option value="INDIVIDUAL">
+                    Individual
+                  </option>
+
+                  <option value="ASSESSMENT">
+                    Evaluación
+                  </option>
+
+                  <option value="FOLLOW_UP">
+                    Seguimiento
+                  </option>
+
+                  <option value="COUPLE">
+                    Pareja
+                  </option>
+
+                  <option value="FAMILY">
+                    Familiar
+                  </option>
+
+                  <option value="GROUP">
+                    Grupal
+                  </option>
+                </select>
+              </label>
 
               <label>
                 <span>Ubicación</span>

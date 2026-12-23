@@ -2,6 +2,7 @@
 
 import { RefObject, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { SessionSeriesFrequency } from '@asepsico/contracts';
+import { DateField } from './DateTimeFields';
 import Icon from './Icon';
 import {
   fetchSeriesScope,
@@ -54,10 +55,12 @@ type RepeatFieldsProps = {
   errorField: RepeatField | null;
   errorId: string;
   countRef: RefObject<HTMLInputElement | null>;
-  untilRef: RefObject<HTMLInputElement | null>;
+  untilRef: RefObject<HTMLButtonElement | null>;
+  /** Día de la primera cita: el calendario de «Último día» se abre en ese mes. */
+  startDay?: string;
 };
 
-export function RepeatFields({ enabled, form, onToggle, onChange, errorField, errorId, countRef, untilRef }: RepeatFieldsProps) {
+export function RepeatFields({ enabled, form, onToggle, onChange, errorField, errorId, countRef, untilRef, startDay }: RepeatFieldsProps) {
   const id = useId();
   const invalid = (field: RepeatField) => (errorField === field ? { 'aria-invalid': true, 'aria-describedby': errorId } : {});
   return (
@@ -92,11 +95,16 @@ export function RepeatFields({ enabled, form, onToggle, onChange, errorField, er
               <small>De 2 a {SESSION_SERIES_MAX}, contando la primera.</small>
             </label>
           ) : (
-            <label>
-              <span>Último día</span>
-              <input ref={untilRef} type="date" required value={form.until} onChange={(event) => onChange({ ...form, until: event.target.value })} {...invalid('until')} />
-              <small>Ese día incluido. Máximo {SESSION_SERIES_MAX} citas.</small>
-            </label>
+            <DateField
+              label="Último día"
+              buttonRef={untilRef}
+              value={form.until}
+              onChange={(until) => onChange({ ...form, until })}
+              openAt={startDay}
+              invalid={errorField === 'until'}
+              describedBy={errorField === 'until' ? errorId : undefined}
+              hint={`Ese día incluido. Máximo ${SESSION_SERIES_MAX} citas.`}
+            />
           )}
         </div>
       )}

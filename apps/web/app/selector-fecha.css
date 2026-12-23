@@ -7,3 +7,60 @@ select:not([multiple]):not([size]){
 /* Horario semanal: desplegables estrechos («09:00»), con la flecha más cerca del borde. */
 .bk-window select:not([multiple]):not([size]){padding-right:28px!important;background-position:right 7px center!important;background-size:18px!important}
 @media(forced-colors:active){select:not([multiple]):not([size]){-webkit-appearance:auto!important;appearance:auto!important;background-image:none!important}}
+
+/* ---------- Selectores de fecha y de hora (components/DateTimeFields.tsx) ---------- */
+.df-field{display:grid;align-content:start;gap:8px;min-width:0;color:var(--ink);font-size:var(--fs-md);font-weight:500}
+.agenda-form>.df-field{margin-bottom:14px}
+.df-field small{color:var(--text-soft);font-size:var(--fs-sm)}
+.df-field small.df-bad{color:var(--danger)}
+.df-control{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-width:0;min-height:50px;padding:12px 14px;border:1px solid var(--color-border-input);
+  border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font-family:inherit;font-size:var(--fs-base);font-weight:500;line-height:1.5;text-align:left;cursor:pointer;transition:border-color .15s ease}
+.df-control:hover{border-color:var(--color-text-tertiary)}
+.df-control[aria-expanded=true]{border-color:var(--violet)}
+.df-control.is-invalid{border-color:var(--danger)}
+.df-control .ui-icon{color:var(--violet-ink)}
+.df-value{min-width:0}
+.df-value.is-empty{color:var(--color-text-placeholder)}
+
+.df-panel{position:fixed;inset:auto;width:348px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);margin:0;padding:15px;overflow:auto;border:1px solid var(--border-strong);
+  border-radius:var(--radius-md);background:var(--surface);color:var(--text);box-shadow:var(--shadow-menu)}
+.df-panel::backdrop{background:transparent}
+.df-head,.df-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.df-month{margin:0;color:var(--ink);font-size:var(--fs-lg);font-weight:600}
+.df-month::first-letter{text-transform:uppercase}
+.df-icon{display:grid;flex:none;width:44px;height:44px;padding:0;place-items:center;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--violet-ink);cursor:pointer}
+.df-icon:hover,.df-text:hover{background:var(--tint)}
+.df-grid{width:308px;margin:8px auto;border-collapse:collapse;border-spacing:0;table-layout:fixed}
+.df-grid th{height:32px;padding:0;color:var(--text-soft);font-size:var(--fs-sm);font-weight:500;text-align:center}
+.df-grid td{width:44px;height:44px;padding:0;text-align:center}
+.df-day{position:relative;display:grid;width:44px;height:44px;padding:0;place-items:center;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--ink);font-family:inherit;font-size:var(--fs-base);font-weight:400;cursor:pointer}
+.df-day:hover{background:var(--tint)}
+.df-day.is-today{box-shadow:inset 0 0 0 1.5px var(--violet);color:var(--violet-ink);font-weight:600}
+.df-day.is-selected{background:var(--violet);color:#fff;font-weight:600}
+.df-day.is-selected.is-today{box-shadow:inset 0 0 0 1.5px var(--violet),inset 0 0 0 3.5px #fff}
+.df-day[aria-disabled=true]{background:transparent;color:var(--color-text-tertiary);text-decoration:line-through;cursor:not-allowed}
+/* Foco hacia dentro: los días van pegados y el anillo no debe pisar al vecino. */
+.df-day:focus-visible{outline-offset:-4px!important}
+.df-day.is-selected:focus-visible{outline-color:#fff!important}
+.df-text{min-height:44px;padding:0 16px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--violet-ink);font-family:inherit;font-size:var(--fs-md);font-weight:600;cursor:pointer}
+
+.df-time{position:relative}
+.agenda-form .df-time input{padding-right:52px}
+.agenda-form .df-time input[aria-invalid=true]{border-color:var(--danger)}
+.df-clock{position:absolute;top:2px;right:2px}
+.df-times{position:fixed;z-index:var(--z-modal);margin:0;padding:6px;overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--border-strong);border-radius:var(--radius-md);background:var(--surface);box-shadow:var(--shadow-menu);list-style:none}
+.df-times:focus{outline:none}
+.df-times li{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:var(--radius-xs);color:var(--ink);font-size:var(--fs-base);font-weight:400;font-variant-numeric:tabular-nums;cursor:pointer}
+.df-times li:hover{background:var(--tint)}
+.df-times li.is-selected{background:var(--violet);color:#fff;font-weight:600}
+.df-times li.is-active{box-shadow:inset 0 0 0 2px var(--violet-ink)}
+.df-times li.is-selected.is-active{box-shadow:inset 0 0 0 2px var(--violet-ink),inset 0 0 0 4px #fff}
+
+/* Móvil: el calendario sale desde abajo, por encima del menú fijo. */
+@media(max-width:640px){
+  .df-panel{inset:auto 0 0 0;width:100%;max-width:none;padding:12px 6px calc(12px + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:var(--radius-lg) var(--radius-lg) 0 0}
+  .df-panel::backdrop{background:rgba(25,23,34,.4)}
+  .df-date{gap:6px;padding-inline:12px;font-size:var(--fs-md)}
+  .df-head,.df-foot{max-width:340px;margin-inline:auto}
+}
+@media(forced-colors:active){.df-day.is-selected,.df-times li.is-selected{outline:2px solid Highlight}}
