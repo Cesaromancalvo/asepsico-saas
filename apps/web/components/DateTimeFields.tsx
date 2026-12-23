@@ -59,6 +59,7 @@ function holdSubmitClick(form: HTMLFormElement | null, onHeld: () => void): () =
     if (!submits || (pressedAgain && event.detail < 2)) { release(); return; }
     event.preventDefault();
     event.stopPropagation();
+    pressedAgain = true; // ya se ha avisado: la siguiente activación cuenta, venga de donde venga
     onHeld();
   };
   window.addEventListener('pointerdown', onPress, true);

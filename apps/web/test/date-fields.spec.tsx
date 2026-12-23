@@ -169,6 +169,11 @@ describe('componentes', () => {
       fire('pointerdown');
       expect(await click()).toBe(false);
     });
+    it('con lector de pantalla o control por voz (sin puntero ni tecla) la segunda activación envía', async () => {
+      await writeAndLeave('11');
+      expect(await click(0)).toBe(true);
+      expect(await click(0)).toBe(false);
+    });
     it('el segundo clic de un doble clic tampoco envía', async () => {
       await writeAndLeave('11');
       expect(await click(1)).toBe(true);
