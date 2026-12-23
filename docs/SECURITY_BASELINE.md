@@ -77,6 +77,15 @@ datos clínicos reales en producción.
   recordatorios dirigidos al miembro dado de baja se reenvían a los OWNER/ADMIN activos del
   espacio; los selectores de profesional, la reserva y los destinatarios de avisos solo usan
   membresías `ACTIVE`.
+- **`updatedFields` en la auditoría:** guarda solo los campos enviados en la petición (`sentFields`).
+  Los registros anteriores a este cambio **no son fiables** en historia clínica, objetivos, informes,
+  tareas, plantillas y consentimientos: podían incluir campos que no se habían enviado. No se
+  reescriben, porque la auditoría no se modifica; no deben usarse para afirmar que alguien editó un
+  campo concreto. En la exportación administrativa, los eventos clínicos de otras personas salen sin
+  `updatedFields` y solo con las claves de una lista permitida (`exports.service.ts`); una
+  clave nueva en esos eventos no sale hasta añadirla a la lista, y `updatedFields` no sale en
+  ningún evento ajeno salvo el de plantillas. Un tipo de entidad clínica nuevo hay que añadirlo a
+  `CLINICAL_ENTITY_TYPES`.
 - Protección CSRF con patrón *double-submit cookie* en los endpoints que modifican estado.
 - Rate limiting: 5 intentos/minuto en login y registro; 10/minuto en refresh; 100/minuto global.
 - Aislamiento por `workspaceId` aplicado tanto en lectura como en las propias operaciones de
