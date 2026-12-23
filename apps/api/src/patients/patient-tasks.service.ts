@@ -9,6 +9,7 @@ import { assertScopedWrite, patientChildScope } from './patient-write.util';
 import { CreateTherapeuticTaskDto } from './dto/create-therapeutic-task.dto';
 import { UpdateTherapeuticTaskDto, TherapeuticTaskStatusValue } from './dto/update-therapeutic-task.dto';
 import { CreateTaskTemplateDto, UpdateTaskTemplateDto } from './dto/task-template.dto';
+import { sentFields } from '../common/sent-fields.util';
 
 // Cifrados en reposo (lista única en common/crypto/clinical-crypto.ts):
 //  - TherapeuticTask.instructions, clinicianNotes, reviewComment y patientFeedback (este
@@ -78,7 +79,7 @@ export class PatientTasksService {
       const { count } = await tx.therapeuticTaskTemplate.updateMany({ where: scope, data });
       await assertScopedWrite(count, 'Plantilla no encontrada');
       // Solo nombres de campo: ni el título ni las instrucciones de la plantilla van al log.
-      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'TASK_TEMPLATE_UPDATED', entityType: 'TherapeuticTaskTemplate', entityId: templateId, metadata: { updatedFields: Object.keys(dto) } } });
+      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'TASK_TEMPLATE_UPDATED', entityType: 'TherapeuticTaskTemplate', entityId: templateId, metadata: { updatedFields: sentFields(dto) } } });
       const template = await tx.therapeuticTaskTemplate.findFirst({ where: scope });
       return template && decryptTaskTemplate(template);
     });
@@ -126,7 +127,7 @@ export class PatientTasksService {
       // La transición se validó sobre existing.status: se exige que siga siendo ese estado al escribir.
       const { count } = await tx.therapeuticTask.updateMany({ where: { ...scope, status: existing.status }, data });
       await assertScopedWrite(count, 'Tarea terapéutica no encontrada', () => tx.therapeuticTask.findFirst({ where: scope, select: { id: true } }));
-      await tx.auditLog.create({data:{workspaceId,actorId:actor.sub,action:'THERAPEUTIC_TASK_UPDATED',entityType:'TherapeuticTask',entityId:taskId,metadata:{patientId,from:existing.status,to:dto.status||existing.status,updatedFields:Object.keys(dto)}}});
+      await tx.auditLog.create({data:{workspaceId,actorId:actor.sub,action:'THERAPEUTIC_TASK_UPDATED',entityType:'TherapeuticTask',entityId:taskId,metadata:{patientId,from:existing.status,to:dto.status||existing.status,updatedFields:sentFields(dto)}}});
       const task = await tx.therapeuticTask.findFirst({ where: scope });
       return decryptTask(task!);
     });

@@ -61,11 +61,12 @@ datos clínicos reales en producción.
   `MEMBER_WORK_REASSIGNED` guarda ids de procesos y citas, sin nombres.
   Las notas internas de un proceso tienen autor: al reasignarlo, sus `internalNotes` pasan
   cifradas tal cual a `ClinicalProcessPrivateNote` (con `authorId`) y el campo vivo queda vacío
-  para el nuevo profesional, que solo ve el indicador `hasPreviousAuthorNotes`; nunca las lee ni
-  las pisa (auditado como `CLINICAL_PROCESS_PRIVATE_NOTES_ARCHIVED`, solo ids). Las notas
+  para el nuevo profesional, que ni las lee, ni las pisa, ni ve que existen (auditado como
+  `CLINICAL_PROCESS_PRIVATE_NOTES_ARCHIVED`, solo ids; ese evento no sale en la exportación
+  administrativa). El `updatedAt` de un proceso o de una cita solo lo recibe su autor, y los
+  procesos se ordenan siempre con `CLINICAL_PROCESS_ORDER`, nunca por `updatedAt`. Las notas
   archivadas **no tienen hoy ninguna vía de lectura**: ningún endpoint ni exportación devuelve su
-  contenido (la exportación administrativa del workspace solo da el recuento agregado
-  `archivedPrivateNotes`), y nadie las lee consultando la BD directamente. Su devolución a la
+  contenido ni su recuento, y nadie las lee consultando la BD directamente. Su devolución a la
   consulta depende de la futura exportación clínica completa **H1**, que deberá incluir en el
   mismo apartado las `internalNotes` vivas y `ClinicalProcessPrivateNote` con su autor, solo para
   el OWNER con reautenticación, con auditoría por proceso (ids) y excluidas siempre de la
@@ -76,6 +77,15 @@ datos clínicos reales en producción.
   recordatorios dirigidos al miembro dado de baja se reenvían a los OWNER/ADMIN activos del
   espacio; los selectores de profesional, la reserva y los destinatarios de avisos solo usan
   membresías `ACTIVE`.
+- **`updatedFields` en la auditoría:** guarda solo los campos enviados en la petición (`sentFields`).
+  Los registros anteriores a este cambio **no son fiables** en historia clínica, objetivos, informes,
+  tareas, plantillas y consentimientos: podían incluir campos que no se habían enviado. No se
+  reescriben, porque la auditoría no se modifica; no deben usarse para afirmar que alguien editó un
+  campo concreto. En la exportación administrativa, los eventos clínicos de otras personas salen sin
+  `updatedFields` y solo con las claves de una lista permitida (`exports.service.ts`); una
+  clave nueva en esos eventos no sale hasta añadirla a la lista, y `updatedFields` no sale en
+  ningún evento ajeno salvo el de plantillas. Un tipo de entidad clínica nuevo hay que añadirlo a
+  `CLINICAL_ENTITY_TYPES`.
 - Protección CSRF con patrón *double-submit cookie* en los endpoints que modifican estado.
 - Rate limiting: 5 intentos/minuto en login y registro; 10/minuto en refresh; 100/minuto global.
 - Aislamiento por `workspaceId` aplicado tanto en lectura como en las propias operaciones de

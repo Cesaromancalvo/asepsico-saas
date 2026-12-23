@@ -587,11 +587,11 @@ describe('Notas internas del proceso: tienen autor y la reasignación no lo camb
     expect(JSON.stringify(prisma.__store.auditLog)).not.toContain(cipher);
   });
 
-  it('el THERAPIST destino no ve las notas del anterior en GET: solo el indicador, y su lectura queda auditada como autor', async () => {
+  it('el THERAPIST destino no ve las notas del anterior en GET, ni que existen, y su lectura queda auditada como autor', async () => {
     const prisma = setup();
     await svc(prisma).remove(WS, actor('owner-1', 'OWNER'), 'ther-1', { reassignToUserId: 'ther-2' });
     const seen: any = await new ClinicalProcessesService(prisma).get(WS, dest, 'p-active');
-    expect(seen.hasPreviousAuthorNotes).toBe(true);
+    expect(seen).not.toHaveProperty('hasPreviousAuthorNotes');
     expect(seen.internalNotes ?? null).toBeNull();
     expect(JSON.stringify(seen)).not.toContain('Nota interna ficticia');
   });

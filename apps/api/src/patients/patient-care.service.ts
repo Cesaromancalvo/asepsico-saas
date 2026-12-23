@@ -13,6 +13,7 @@ import {
   decryptTherapyGoal,
   encryptModelData,
 } from '../common/crypto/clinical-crypto';
+import { sentFields } from '../common/sent-fields.util';
 
 // Los 10 campos narrativos de ClinicalHistory y TherapyGoal.title/description se cifran en
 // reposo (lista única en common/crypto/clinical-crypto.ts). Todo lo que sale de este servicio
@@ -60,7 +61,7 @@ export class PatientCareService {
       const saved = await tx.clinicalHistory.findFirst({ where: scope });
       if (!saved) throw new NotFoundException('Paciente no encontrado');
       // Solo nombres de campo en la auditoría, nunca contenido.
-      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CLINICAL_HISTORY_UPDATED', entityType: 'ClinicalHistory', entityId: saved.id, metadata: { patientId, updatedFields: Object.keys(dto) } } });
+      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CLINICAL_HISTORY_UPDATED', entityType: 'ClinicalHistory', entityId: saved.id, metadata: { patientId, updatedFields: sentFields(dto) } } });
       return decryptClinicalHistory(saved);
     });
   }
@@ -96,7 +97,7 @@ export class PatientCareService {
     return this.prisma.$transaction(async tx => {
       const { count } = await tx.therapyGoal.updateMany({ where: scope, data });
       await assertScopedWrite(count, 'Objetivo terapéutico no encontrado');
-      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'THERAPY_GOAL_UPDATED', entityType: 'TherapyGoal', entityId: goalId, metadata: { patientId, updatedFields: Object.keys(dto) } } });
+      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'THERAPY_GOAL_UPDATED', entityType: 'TherapyGoal', entityId: goalId, metadata: { patientId, updatedFields: sentFields(dto) } } });
       const goal = await tx.therapyGoal.findFirst({ where: scope });
       return goal && decryptTherapyGoal(goal);
     });

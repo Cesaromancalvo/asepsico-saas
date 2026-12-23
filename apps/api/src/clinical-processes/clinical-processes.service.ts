@@ -15,6 +15,8 @@ import { ListClinicalProcessesQueryDto } from './dto/list-clinical-processes-que
 import { PATIENT_VIEW_SELECT, projectSelect, toPatientView } from '../patients/patient-view.util';
 import { SESSION_BUSY_SELECT, SESSION_SUMMARY_SELECT } from '../sessions/session-view.util';
 import { OpeningDecision, OpeningDeniedSignal, decideOpening, hasForeignHistory, lockPatientForOpening, recordOpeningOverHistory } from './process-opening';
+import { CLINICAL_PROCESS_ORDER } from './clinical-process-order.util';
+import { sentFields } from '../common/sent-fields.util';
 
 /** Código del 403 al abrir o reactivar un proceso sobre historia ajena sin ser OWNER/ADMIN (H6). */
 export const PATIENT_HAS_FOREIGN_HISTORY = 'PATIENT_HAS_FOREIGN_HISTORY';
@@ -31,10 +33,10 @@ const ADMIN_ROLES = ['OWNER', 'ADMIN'];
 // Campos de contenido clínico del proceso (el título también: puede revelar el motivo).
 const CLINICAL_FIELDS = ['title', 'consultationReason', 'goals', 'internalNotes'] as const;
 
-/** Vista administrativa de un proceso: sin título ni narrativa clínica. */
+/** Vista administrativa de un proceso: sin título, narrativa clínica ni updatedAt. */
 const CLINICAL_PROCESS_ADMIN_SELECT = {
   id: true, workspaceId: true, patientId: true, therapistId: true, modality: true, frequency: true,
-  status: true, startedAt: true, endedAt: true, createdAt: true, updatedAt: true,
+  status: true, startedAt: true, endedAt: true, createdAt: true,
 } as const;
 
 // CLOSED es terminal a propósito: si un proceso se cierra por error no se "deshace" reabriéndolo,
@@ -66,7 +68,6 @@ const CLINICAL_PROCESS_LIST_SELECT = {
   startedAt: true,
   endedAt: true,
   createdAt: true,
-  updatedAt: true,
   patient: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } },
   therapist: { select: { id: true, firstName: true, lastName: true } },
   _count: { select: { sessions: true } },
@@ -128,7 +129,7 @@ export class ClinicalProcessesService {
     const [data, total] = await Promise.all([
       this.prisma.clinicalProcess.findMany({
         where,
-        orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }],
+        orderBy: CLINICAL_PROCESS_ORDER,
         skip: (page - 1) * pageSize,
         take: pageSize,
         select: {
@@ -185,24 +186,19 @@ export class ClinicalProcessesService {
       });
     }
 
-    // Notas internas de un profesional anterior (archivadas al reasignar): solo un indicador, nunca
-    // el contenido. Ni el destino ni OWNER/ADMIN las leen por esta vía.
-    const previousAuthorNotes = await this.prisma.clinicalProcessPrivateNote.count({
-      where: { workspaceId, processId: process.id, authorId: { not: actor.sub } },
-    });
-
-    const { internalNotes, ...rest } = decryptProcess({ ...process, patient: toPatientView(process.patient) });
+    // updatedAt, como las notas internas: solo para su autor, en el proceso y en cada cita. De las
+    // notas archivadas de un profesional anterior no se dice nada, tampoco que existan.
+    const { internalNotes, updatedAt, ...rest } = decryptProcess({ ...process, patient: toPatientView(process.patient) });
     const sessions = (process.sessions ?? []).map((session) => {
       const decrypted = decryptSession(session);
       if (session.therapistId === actor.sub) return decrypted;
       // Resumen interno de otro profesional: nota interna, solo su autor.
-      const { internalSummary: _hidden, ...visible } = decrypted;
+      const { internalSummary: _hidden, updatedAt: _updatedAt, ...visible } = decrypted;
       return visible;
     });
     return {
       ...rest,
-      ...(isAuthor ? { internalNotes } : {}),
-      hasPreviousAuthorNotes: previousAuthorNotes > 0,
+      ...(isAuthor ? { internalNotes, updatedAt } : {}),
       sessions,
       readOnly: !(isAuthor && process.status === 'ACTIVE' && scope.level === 'TREATING'),
     };
@@ -314,7 +310,7 @@ export class ClinicalProcessesService {
     });
     if (count === 0) throw new ConflictException('El proceso ha cambiado mientras se actualizaba; recarga e inténtalo de nuevo');
 
-    await this.prisma.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CLINICAL_PROCESS_UPDATED', entityType: 'ClinicalProcess', entityId: id, metadata: { updatedFields: Object.keys(dto) } } });
+    await this.prisma.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CLINICAL_PROCESS_UPDATED', entityType: 'ClinicalProcess', entityId: id, metadata: { updatedFields: sentFields(dto) } } });
     const saved = await this.getRaw(workspaceId, id);
     return isAuthor && saved.therapistId === actor.sub ? decryptProcess(saved) : toAdminView(saved);
   }

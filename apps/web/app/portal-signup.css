@@ -84,10 +84,6 @@
 .ps-qr-empty{display:grid;justify-items:start;gap:12px}
 .ps-qr-empty p{margin:0;color:var(--text);font-size:var(--fs-md)}
 
-/* ---------- Notas internas del profesional anterior ---------- */
-.ps-prev-notes{display:flex;gap:8px;align-items:center;margin:14px 0 0;padding:10px 12px;border:1px dashed var(--border-strong);border-radius:var(--r-sm);background:var(--surface-soft);color:var(--text-soft);font-size:var(--fs-sm)}
-.ps-prev-notes svg{flex:none;color:var(--text-light)}
-
 /* ---------- Portal (páginas públicas) ---------- */
 .ps-public section{width:min(520px,100%)}
 .ps-public h1:focus{outline:none}

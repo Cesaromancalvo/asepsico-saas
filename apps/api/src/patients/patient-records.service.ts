@@ -9,6 +9,7 @@ import { assertScopedWrite } from './patient-write.util';
 import { CreatePatientDocumentDto } from './dto/create-patient-document.dto';
 import { CreateConsentRecordDto, UpdateConsentRecordDto } from './dto/create-consent-record.dto';
 import { CreateClinicalReportDto, UpdateClinicalReportDto } from './dto/create-clinical-report.dto';
+import { sentFields } from '../common/sent-fields.util';
 
 // Cifrados en reposo (lista única en common/crypto/clinical-crypto.ts): ClinicalReport.content,
 // PatientDocument.description/fileName y ConsentRecord.notes. storageKey y mimeType se quedan
@@ -99,7 +100,7 @@ export class PatientRecordsService {
       const { count } = await tx.consentRecord.updateMany({ where: { ...scope, status: existing.status, signedAt: existing.signedAt }, data });
       await assertScopedWrite(count, 'Consentimiento no encontrado', () => tx.consentRecord.findFirst({ where: scope, select: { id: true } }));
       const consent = (await tx.consentRecord.findFirst({ where: scope }))!;
-      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CONSENT_RECORD_UPDATED', entityType: 'ConsentRecord', entityId: consentId, metadata: { patientId, updatedFields: Object.keys(dto), previousStatus: existing.status, newStatus: consent.status } } });
+      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CONSENT_RECORD_UPDATED', entityType: 'ConsentRecord', entityId: consentId, metadata: { patientId, updatedFields: sentFields(dto), previousStatus: existing.status, newStatus: consent.status } } });
       return consentView(consent, full);
     });
   }
@@ -158,7 +159,7 @@ export class PatientRecordsService {
       const { count } = await tx.clinicalReport.updateMany({ where: { ...scope, status: existing.status }, data });
       await assertScopedWrite(count, 'Informe no encontrado', () => tx.clinicalReport.findFirst({ where: scope, select: { id: true } }));
       const report = (await tx.clinicalReport.findFirst({ where: scope }))!;
-      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CLINICAL_REPORT_UPDATED', entityType: 'ClinicalReport', entityId: reportId, metadata: { patientId, updatedFields: Object.keys(dto), previousStatus: existing.status, newStatus: report.status } } });
+      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CLINICAL_REPORT_UPDATED', entityType: 'ClinicalReport', entityId: reportId, metadata: { patientId, updatedFields: sentFields(dto), previousStatus: existing.status, newStatus: report.status } } });
       return decryptReport(report);
     });
   }

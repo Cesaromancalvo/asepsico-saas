@@ -14,6 +14,7 @@ import { ClinicalAccessService } from '../clinical-access/clinical-access.servic
 import { assertNoActiveDemoMembers } from './demo-workspace.util';
 import { isReceptionRole } from '../sessions/session-view.util';
 import { firstReceptionProcess, receptionProcessesSelect, receptionSessionSelect } from './patient-reception-view.util';
+import { CLINICAL_PROCESS_ORDER } from '../clinical-processes/clinical-process-order.util';
 
 // El ciclo de vida (changeStatus, archive, restore, block) vive en PatientLifecycleService.
 @Injectable()
@@ -122,12 +123,10 @@ export class PatientCoreService {
 
       clinicalProcesses: {
         ...(actor.role === 'THERAPIST' ? { where: { workspaceId, therapistId: actor.sub } } : {}),
-        // El más reciente, sea cual sea su estado (no solo ACTIVE): así un proceso
-        // pausado o dado de alta sigue siendo visible y se puede reactivar desde aquí,
-        // en vez de desaparecer de la vista.
-        orderBy: {
-          updatedAt: 'desc',
-        },
+        // El activo o, si no lo hay, el siguiente por estado: así un proceso pausado o
+        // dado de alta sigue siendo visible y se puede reactivar desde aquí, en vez de
+        // desaparecer de la vista.
+        orderBy: CLINICAL_PROCESS_ORDER,
         take: 1,
         // Sin title: el título del proceso puede revelar contenido clínico. Solo metadatos
         // operativos (vista clínica; recepción usa receptionSelect).
@@ -310,15 +309,14 @@ export class PatientCoreService {
       _count: { select: { sessions: true, clinicalProcesses: true } },
       clinicalProcesses: {
         ...(actor.role === 'THERAPIST' ? { where: { workspaceId, therapistId: actor.sub } } : {}),
-        orderBy: { updatedAt: 'desc' },
-        // Sin title (igual que list()). Vista clínica; recepción usa receptionSelect.
+        orderBy: CLINICAL_PROCESS_ORDER,
+        // Sin title ni updatedAt (igual que list()). Vista clínica; recepción usa receptionSelect.
         select: {
           id: true,
           status: true,
           modality: true,
           frequency: true,
           startedAt: true,
-          updatedAt: true,
           therapist: { select: { id: true, firstName: true, lastName: true, email: true } },
           _count: { select: { sessions: true } },
         },

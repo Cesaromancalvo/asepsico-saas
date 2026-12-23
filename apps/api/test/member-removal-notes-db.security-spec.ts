@@ -1,10 +1,14 @@
 import { PrismaClient } from '@prisma/client';
+import { hash } from 'bcryptjs';
 import { decryptField, encryptField } from '../src/common/crypto/field-encryption';
 import { DashboardService } from '../src/dashboard/dashboard.service';
 import { PatientCoreService } from '../src/patients/patient-core.service';
+import { PortalBookingService } from '../src/scheduling/portal-booking.service';
 import { ClinicalProcessesService } from '../src/clinical-processes/clinical-processes.service';
 import { PatientAgendaService } from '../src/sessions/patient-agenda.service';
 import { SessionsService } from '../src/sessions/sessions.service';
+import { ExportsService } from '../src/exports/exports.service';
+import { MessagesService } from '../src/messages/messages.service';
 import { MemberRemovalService } from '../src/workspace-members/member-removal.service';
 
 /**
@@ -22,6 +26,7 @@ jest.setTimeout(120_000);
 
 const run = `member-notes-${Date.now()}`;
 const SUMMARY = 'Resumen interno ficticio';
+const PASSWORD = 'contrasena-ficticia-123';
 const HOUR = 3_600_000;
 
 describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)', () => {
@@ -213,5 +218,181 @@ describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)'
     await sessions().updateNotes(s.ws, s.leaving, row.id, { notes: 'Nota ficticia', internalSummary: SUMMARY } as any);
     expect((await prisma.session.findUniqueOrThrow({ where: { id: row.id } })).updatedAt.getTime()).toBeGreaterThan(row.updatedAt.getTime());
     expect(await snapshot()).toBe(before);
+  });
+
+  describe('dos procesos activos del mismo paciente', () => {
+    const processes = () => new ClinicalProcessesService(prisma as any);
+    const patients = () => new PatientCoreService(prisma as any);
+    const setPassword = async (id: string) => prisma.user.update({ where: { id }, data: { passwordHash: await hash(PASSWORD, 4) } });
+    /** El proceso de `leaving` es el más antiguo; el de `target`, el más reciente. */
+    async function twoActive() {
+      const s = await space();
+      await prisma.clinicalProcess.update({ where: { id: s.processId }, data: { createdAt: inDays(-60) } });
+      const recent = await prisma.clinicalProcess.create({ data: { workspaceId: s.ws, patientId: s.patientId, therapistId: s.target.sub, title: 'Reciente ficticio', createdAt: inDays(-30) } });
+      await prisma.conversation.create({ data: { workspaceId: s.ws, patientId: s.patientId } });
+      return { ...s, recentId: recent.id };
+    }
+
+    it('guardar una nota interna no cambia listado de procesos, pacientes, ficha ni bandeja para titular y recepción', async () => {
+      const s = await twoActive();
+      // Las vistas a las que un rol no entra cuentan como su código de error.
+      const status = (p: Promise<unknown>) => p.catch((e) => e.status);
+      const views = async (actor: any) => ({
+        processes: await status(processes().list(s.ws, actor, {} as any)) as any,
+        patients: await patients().list(s.ws, actor, {} as any) as any,
+        patient: await patients().get(s.ws, actor, s.patientId) as any,
+        inbox: await status(new MessagesService(prisma as any).list(s.ws, actor)) as any,
+      });
+      const before = { owner: await views(s.owner), reception: await views(s.reception) };
+      expect(before.owner.processes.data.map((p: any) => p.id)).toEqual([s.recentId, s.processId]);
+      expect(before.owner.patient.summary.allProcesses.map((p: any) => p.id)).toEqual([s.recentId, s.processId]);
+      expect(before.owner.inbox[0].therapist.id).toBe(s.target.sub);
+      expect(before.reception.processes).toBe(403);
+      expect(before.reception.inbox).toBe(403);
+      for (const v of [before.owner, before.reception]) {
+        expect(v.patients.data[0].summary.activeProcess.id).toBe(s.recentId);
+        expect(v.patient.summary.activeProcess.id).toBe(s.recentId);
+      }
+      expect(JSON.stringify([before.owner.processes, before.owner.patient.summary.allProcesses])).not.toContain('updatedAt');
+
+      const row = await prisma.clinicalProcess.findUniqueOrThrow({ where: { id: s.processId } });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await processes().update(s.ws, s.leaving, s.processId, { internalNotes: SUMMARY } as any);
+      const saved = await prisma.clinicalProcess.findUniqueOrThrow({ where: { id: s.processId } });
+      expect(saved.updatedAt.getTime()).toBeGreaterThan(row.updatedAt.getTime());
+      expect({ owner: await views(s.owner), reception: await views(s.reception) }).toEqual(before);
+    });
+
+    it('con la misma fecha de alta, el orden sigue siendo fijo', async () => {
+      const s = await twoActive();
+      await prisma.clinicalProcess.updateMany({ where: { workspaceId: s.ws }, data: { createdAt: inDays(-10) } });
+      const expected = [s.processId, s.recentId].sort().reverse();
+      for (const id of [s.processId, s.recentId]) {
+        await prisma.clinicalProcess.update({ where: { id }, data: { updatedAt: new Date() } });
+        expect((await processes().list(s.ws, s.owner, {} as any)).data.map((p: any) => p.id)).toEqual(expected);
+      }
+    });
+
+    it('un proceso antiguo reactivado sale primero, por delante de otro más reciente que ya no está activo', async () => {
+      const s = await twoActive();
+      await prisma.clinicalProcess.update({ where: { id: s.recentId }, data: { therapistId: s.leaving.sub } });
+      await processes().changeStatus(s.ws, s.leaving, s.processId, 'PAUSED');
+      const first = async () => [
+        (await processes().list(s.ws, s.owner, {} as any)).data[0].id,
+        ((await patients().list(s.ws, s.owner, {} as any)) as any).data[0].summary,
+        ((await patients().get(s.ws, s.owner, s.patientId)) as any).summary.allProcesses[0].id,
+      ];
+      expect((await first())[0]).toBe(s.recentId);
+      await processes().changeStatus(s.ws, s.leaving, s.processId, 'ACTIVE');
+      await processes().changeStatus(s.ws, s.leaving, s.recentId, 'PAUSED');
+      const [listed, summary, detail] = await first();
+      expect([listed, detail]).toEqual([s.processId, s.processId]);
+      expect(JSON.stringify(summary)).toContain(s.processId);
+      expect(JSON.stringify(summary)).not.toContain(s.recentId);
+    });
+
+    it('el detalle del proceso y de la cita solo da updatedAt a su autor', async () => {
+      const s = await twoActive();
+      const own = await s.session(inDays(2));
+      const other = await s.session(inDays(3), { therapistId: s.target.sub });
+      const asAuthor: any = await processes().get(s.ws, s.leaving, s.processId);
+      const asColleague: any = await processes().get(s.ws, s.target, s.processId);
+      expect(asAuthor).toHaveProperty('updatedAt');
+      expect(asColleague).not.toHaveProperty('updatedAt');
+      expect(asColleague).not.toHaveProperty('internalNotes');
+      for (const view of [asAuthor, asColleague]) expect(view).not.toHaveProperty('hasPreviousAuthorNotes');
+      const dated = (view: any) => view.sessions.filter((row: any) => 'updatedAt' in row).map((row: any) => row.id);
+      expect(dated(asAuthor)).toEqual([own.id]);
+      expect(dated(asColleague)).toEqual([other.id]);
+      expect(await sessions().get(s.ws, s.leaving, own.id)).toHaveProperty('updatedAt');
+      expect(await sessions().get(s.ws, s.target, own.id)).not.toHaveProperty('updatedAt');
+      // Tampoco la respuesta administrativa al editar o cambiar de estado un proceso ajeno.
+      expect(await processes().update(s.ws, s.owner, s.processId, { frequency: 'Quincenal' } as any)).not.toHaveProperty('updatedAt');
+      expect(await processes().changeStatus(s.ws, s.owner, s.processId, 'PAUSED')).not.toHaveProperty('updatedAt');
+    });
+
+    it('la exportación administrativa es la misma antes y después de guardar una nota interna ajena', async () => {
+      const s = await twoActive();
+      await setPassword(s.owner.sub);
+      const exported = async (): Promise<any> => {
+        const out: any = await new ExportsService(prisma as any).exportWorkspace(s.owner, PASSWORD);
+        return { ...out, generatedAt: null, recentAuditLogs: out.recentAuditLogs.filter((a: any) => a.action !== 'WORKSPACE_DATA_EXPORTED') };
+      };
+      await processes().update(s.ws, s.owner, s.processId, { frequency: 'Semanal' } as any);
+      const before = await exported();
+      await processes().update(s.ws, s.leaving, s.processId, { internalNotes: SUMMARY } as any);
+      expect(await exported()).toEqual(before);
+
+      // Edición mixta: sale sin decir qué campos. Lo editado por quien exporta sale completo.
+      await processes().update(s.ws, s.leaving, s.processId, { title: 'Otro título ficticio', internalNotes: SUMMARY } as any);
+      const log = (actorId: string, updatedFields: string[]) => prisma.auditLog.create({ data: { workspaceId: s.ws, actorId, action: 'CLINICAL_PROCESS_UPDATED', entityType: 'ClinicalProcess', entityId: s.processId, metadata: { updatedFields } } });
+      await log(s.owner.sub, ['internalNotes']);
+      const fields = (await exported()).recentAuditLogs.filter((a: any) => a.action === 'CLINICAL_PROCESS_UPDATED').map((a: any) => [a.actorId, a.metadata.updatedFields]);
+      // Sin depender del orden: dos eventos pueden caer en el mismo milisegundo.
+      expect(fields).toHaveLength(3);
+      expect(fields).toEqual(expect.arrayContaining([[s.owner.sub, ['internalNotes']], [s.leaving.sub, undefined], [s.owner.sub, ['frequency']]]));
+
+      // La auditoría guardada sigue completa.
+      expect(await prisma.auditLog.count({ where: { workspaceId: s.ws, actorId: s.leaving.sub, metadata: { path: ['updatedFields'], array_contains: ['internalNotes'] } } })).toBe(2);
+    });
+
+    it('la exportación administrativa no detalla las ediciones clínicas ajenas, tampoco en un evento nuevo', async () => {
+      const s = await twoActive();
+      await setPassword(s.owner.sub);
+      const events: [string, string, object, object][] = [
+        ['CLINICAL_HISTORY_UPDATED', 'ClinicalHistory', { patientId: 'p' }, { patientId: 'p' }],
+        ['THERAPY_GOAL_UPDATED', 'TherapyGoal', { patientId: 'p' }, { patientId: 'p' }],
+        ['CLINICAL_REPORT_UPDATED', 'ClinicalReport', { patientId: 'p', previousStatus: 'DRAFT', newStatus: 'FINAL' }, { patientId: 'p', previousStatus: 'DRAFT', newStatus: 'FINAL' }],
+        ['CONSENT_RECORD_UPDATED', 'ConsentRecord', { patientId: 'p', previousStatus: 'PENDING', newStatus: 'PENDING' }, { patientId: 'p', previousStatus: 'PENDING', newStatus: 'PENDING' }],
+        ['THERAPEUTIC_TASK_UPDATED', 'TherapeuticTask', { patientId: 'p', from: 'PENDING', to: 'PENDING' }, { patientId: 'p' }],
+        ['THERAPEUTIC_TASK_UPDATED', 'TherapeuticTask', { patientId: 'p', from: 'PENDING', to: 'COMPLETED' }, { patientId: 'p' }],
+        ['CLINICAL_PROCESS_STATUS_CHANGED', 'ClinicalProcess', { from: 'ACTIVE', to: 'PAUSED' }, { from: 'ACTIVE', to: 'PAUSED' }],
+        ['CLINICAL_ASSESSMENT_CREATED', 'ClinicalAssessment', { patientId: 'p', scaleCode: 'PHQ9' }, { patientId: 'p' }],
+        ['CLINICAL_ASSESSMENT_DELETED', 'ClinicalAssessment', { patientId: 'p', scaleCode: 'PHQ9' }, { patientId: 'p' }],
+        ['RESOURCE_SHARED', 'ResourceShare', { patientId: 'p', resourceId: 'r' }, { patientId: 'p' }],
+        ['RESOURCE_REVOKED', 'ResourceShare', { patientId: 'p', resourceId: 'r' }, { patientId: 'p' }],
+        ['CLINICAL_PROCESS_UPDATED', 'ClinicalProcess', {}, {}],
+        ['EVENTO_NUEVO_CLINICO', 'ClinicalProcess', { claveNueva: 'x' }, {}],
+        ['EVENTO_NUEVO', 'EntidadNueva', { otra: 1 }, { otra: 1 }],
+        ['TASK_TEMPLATE_UPDATED', 'TherapeuticTaskTemplate', {}, { updatedFields: ['title'] }],
+      ];
+      // Un entityId por caso: hay acciones repetidas.
+      const { count } = await prisma.auditLog.createMany({ data: events.flatMap(([action, entityType, metadata], i) => [s.leaving.sub, s.owner.sub].map((actorId) => ({
+        workspaceId: s.ws, actorId, action, entityType, entityId: `caso-${i}`, metadata: { updatedFields: ['title'], ...metadata },
+      }))) });
+      expect(count).toBe(events.length * 2);
+      const { recentAuditLogs } = await new ExportsService(prisma as any).exportWorkspace(s.owner, PASSWORD);
+      const metadataOf = (actorId: string, i: number) => recentAuditLogs.filter((a: any) => a.actorId === actorId && a.entityId === `caso-${i}`).map((a: any) => a.metadata);
+      events.forEach(([action, , stored, exported], i) => {
+        expect([action, metadataOf(s.leaving.sub, i)]).toEqual([action, [exported]]);
+        expect([action, metadataOf(s.owner.sub, i)]).toEqual([action, [{ updatedFields: ['title'], ...stored }]]);
+      });
+    });
+
+    it('la exportación del paciente solo lleva updatedAt en los procesos y citas de quien exporta', async () => {
+      const s = await twoActive();
+      const own = await s.session(inDays(2));
+      const other = await s.session(inDays(3), { therapistId: s.target.sub, clinicalProcessId: s.recentId });
+      for (const [actor, processId, sessionId] of [[s.leaving, s.processId, own.id], [s.target, s.recentId, other.id]] as const) {
+        await setPassword(actor.sub);
+        const { patient } = (await new ExportsService(prisma as any).exportPatient(actor, s.patientId, PASSWORD)) as any;
+        expect(patient.clinicalProcesses).toHaveLength(2);
+        expect(patient.sessions).toHaveLength(2);
+        const dated = (rows: any[]) => rows.filter((row) => 'updatedAt' in row).map((row) => row.id);
+        expect(dated(patient.clinicalProcesses)).toEqual([processId]);
+        expect(dated(patient.sessions)).toEqual([sessionId]);
+      }
+    });
+
+    it('portal: los profesionales reservables salen en el mismo orden tras guardar una nota interna', async () => {
+      const s = await twoActive();
+      await prisma.therapistAvailability.createMany({ data: [s.leaving, s.target].map((t) => ({ workspaceId: s.ws, therapistId: t.sub, portalBookingEnabled: true })) });
+      const portal = { portalAccountId: 'cuenta-ficticia', patientId: s.patientId, workspaceId: s.ws, accessorType: 'PATIENT' } as any;
+      const options = () => new PortalBookingService(prisma as any).options(portal);
+      const before = await options();
+      expect(before.therapists.map((t) => t.id)).toEqual([s.target.sub, s.leaving.sub]);
+      await processes().update(s.ws, s.leaving, s.processId, { internalNotes: SUMMARY } as any);
+      expect(await options()).toEqual(before);
+    });
   });
 });

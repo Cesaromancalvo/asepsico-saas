@@ -5,6 +5,7 @@ import { KIND_FIELD, kindAllowedForRole, STAFF_EMAIL_KINDS, staffEmailPreference
 import { sendDeferredNoticeReminders } from '../exceptional-access/exceptional-access-register.service';
 import { routeToActiveMembers } from '../workspace-members/notification-recipients.util';
 import { enrichAppointmentChanges } from './appointment-change-notice.util';
+import { sentFields } from '../common/sent-fields.util';
 
 @Injectable()
 export class NotificationsService {
@@ -46,7 +47,7 @@ export class NotificationsService {
     return this.prisma.$transaction(async(tx:any)=>{
       const before=await tx.notificationPreference.findUnique({where:key});
       const saved=await tx.notificationPreference.upsert({ where:key, create:{workspaceId:actor.workspaceId,userId:actor.sub,...dto}, update:dto });
-      await tx.auditLog.create({data:{workspaceId:actor.workspaceId,actorId:actor.sub,action:'NOTIFICATION_PREFERENCES_UPDATED',entityType:'NotificationPreference',entityId:saved.id,metadata:{source:'STAFF',...diff(before,saved,Object.keys(dto))}}});
+      await tx.auditLog.create({data:{workspaceId:actor.workspaceId,actorId:actor.sub,action:'NOTIFICATION_PREFERENCES_UPDATED',entityType:'NotificationPreference',entityId:saved.id,metadata:{source:'STAFF',...diff(before,saved,sentFields(dto))}}});
       return saved;
     });
   }
@@ -84,7 +85,7 @@ export class NotificationsService {
     return this.prisma.$transaction(async(tx:any)=>{
       const before=await tx.notificationPreference.findUnique({where:key});
       const saved=await tx.notificationPreference.upsert({where:key,create:{workspaceId:portal.workspaceId,patientId:portal.patientId,...safe},update:safe});
-      await tx.auditLog.create({data:{workspaceId:portal.workspaceId,actorId:null,action:'NOTIFICATION_PREFERENCES_UPDATED',entityType:'NotificationPreference',entityId:saved.id,metadata:{source:'PORTAL',patientId:portal.patientId,accessorType:portal.accessorType??null,portalAccountId:portal.portalAccountId??null,...diff(before,saved,Object.keys(safe))}}});
+      await tx.auditLog.create({data:{workspaceId:portal.workspaceId,actorId:null,action:'NOTIFICATION_PREFERENCES_UPDATED',entityType:'NotificationPreference',entityId:saved.id,metadata:{source:'PORTAL',patientId:portal.patientId,accessorType:portal.accessorType??null,portalAccountId:portal.portalAccountId??null,...diff(before,saved,sentFields(safe))}}});
       return saved;
     });
   }
