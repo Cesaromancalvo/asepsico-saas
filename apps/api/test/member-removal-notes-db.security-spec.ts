@@ -333,7 +333,9 @@ describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)'
       const log = (actorId: string, updatedFields: string[]) => prisma.auditLog.create({ data: { workspaceId: s.ws, actorId, action: 'CLINICAL_PROCESS_UPDATED', entityType: 'ClinicalProcess', entityId: s.processId, metadata: { updatedFields } } });
       await log(s.owner.sub, ['internalNotes']);
       const fields = (await exported()).recentAuditLogs.filter((a: any) => a.action === 'CLINICAL_PROCESS_UPDATED').map((a: any) => [a.actorId, a.metadata.updatedFields]);
-      expect(fields).toEqual([[s.owner.sub, ['internalNotes']], [s.leaving.sub, ['title']], [s.owner.sub, ['frequency']]]);
+      // Sin depender del orden: dos eventos pueden caer en el mismo milisegundo.
+      expect(fields).toHaveLength(3);
+      expect(fields).toEqual(expect.arrayContaining([[s.owner.sub, ['internalNotes']], [s.leaving.sub, ['title']], [s.owner.sub, ['frequency']]]));
 
       // La auditoría guardada sigue completa.
       expect(await prisma.auditLog.count({ where: { workspaceId: s.ws, actorId: s.leaving.sub, metadata: { path: ['updatedFields'], array_contains: ['internalNotes'] } } })).toBe(2);
@@ -361,10 +363,13 @@ describeDb('Notas de las citas: baja y vistas administrativas (PostgreSQL real)'
       await service().updateTherapeuticTask(s.ws, s.leaving, s.patientId, taskId, { title: 'Otra tarea ficticia' } as any);
       await records().updateConsentRecord(s.ws, s.leaving, s.patientId, consent.id, { title: 'Otro ficticio', notes: 'Nota ficticia' } as any);
       const seen = await logs();
-      expect(seen.map((a) => a.action)).toEqual(['CONSENT_RECORD_UPDATED', 'THERAPEUTIC_TASK_UPDATED', 'THERAPEUTIC_TASK_UPDATED']);
-      expect(seen[0].metadata.updatedFields).toEqual(['title']);
-      expect(seen[1].metadata.updatedFields).toEqual(['title']);
-      expect(seen[2].metadata).toMatchObject({ from: 'PENDING', to: 'IN_PROGRESS' });
+      expect(seen).toHaveLength(3);
+      const event = (action: string, metadata: object) => expect.objectContaining({ action, metadata: expect.objectContaining(metadata) });
+      expect(seen).toEqual(expect.arrayContaining([
+        event('CONSENT_RECORD_UPDATED', { updatedFields: ['title'] }),
+        event('THERAPEUTIC_TASK_UPDATED', { from: 'IN_PROGRESS', to: 'IN_PROGRESS', updatedFields: ['title'] }),
+        event('THERAPEUTIC_TASK_UPDATED', { from: 'PENDING', to: 'IN_PROGRESS' }),
+      ]));
       expect(JSON.stringify(seen)).not.toMatch(/clinicianNotes|"notes"/);
     });
 
