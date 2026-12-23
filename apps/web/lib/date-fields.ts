@@ -66,12 +66,17 @@ export const TIME_OPTIONS = Array.from({ length: (24 * 60) / TIME_STEP }, (_, i)
 /** Hora escrita a mano → «HH:MM», o null. Vale 11:25, 11.25, 11h25, 1125, 925 y 9 (en punto). */
 export function parseTime(text: string): string | null {
   const value = text.trim().toLowerCase();
+  // «1», «112»: puede ser 11:2x a medio escribir; no se adivina.
+  if (/^[0-2](?:\d{2})?$/.test(value)) return null;
   const match = /^(\d{1,2})\s*(?:h|[:.,h\s]\s*(\d{2}))?$/.exec(value) ?? /^(\d{1,2})(\d{2})$/.exec(value);
   if (!match) return null;
   const hours = Number(match[1]);
   const minutes = Number(match[2] ?? 0);
   return hours > 23 || minutes > 59 ? null : `${pad(hours)}:${pad(minutes)}`;
 }
+
+/** «11», «9h»: la hora vale, pero los minutos los ponemos nosotros. */
+export const lacksMinutes = (text: string) => /^\d{1,2}\s*h?$/i.test(text.trim());
 
 /** Posición en la lista de la hora elegida, o de la anterior más cercana. */
 export function nearestTimeIndex(value: string): number {

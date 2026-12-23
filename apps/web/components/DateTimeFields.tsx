@@ -3,7 +3,7 @@
 import { KeyboardEvent, MouseEvent, ReactNode, RefObject, useEffect, useId, useRef, useState } from 'react';
 import Icon from './Icon';
 import {
-  dayForKey, addMonths, longDateLabel, localToday, monthLabel, monthWeeks, nearestTimeIndex, parseTime, TIME_OPTIONS,
+  dayForKey, addMonths, lacksMinutes, longDateLabel, localToday, monthLabel, monthWeeks, nearestTimeIndex, parseTime, TIME_OPTIONS,
 } from '@/lib/date-fields';
 
 /*
@@ -37,6 +37,35 @@ type DateFieldProps = CommonProps & {
   max?: string;
   buttonRef?: RefObject<HTMLButtonElement | null>;
 };
+
+/**
+ * Tras completar una hora al salir del campo («11» → 11:00), la pulsación que hizo salir no envía el
+ * formulario: antes hay que ver cómo ha quedado. Una pulsación nueva o una tecla ya cuentan; el segundo
+ * clic de un doble clic, no. Se mira la pulsación y no el foco porque Safari no enfoca los botones.
+ */
+function holdSubmitClick(form: HTMLFormElement | null, onHeld: () => void): () => void {
+  if (!form) return () => undefined;
+  let pressedAgain = false;
+  const release = () => {
+    window.removeEventListener('pointerdown', onPress, true);
+    window.removeEventListener('keydown', release, true);
+    window.removeEventListener('click', onClick, true);
+  };
+  const onPress = () => { pressedAgain = true; };
+  const onClick = (event: globalThis.MouseEvent) => {
+    const target = event.target as Element | null;
+    const button = target?.closest?.('button, input') as HTMLButtonElement | HTMLInputElement | null;
+    const submits = button?.type === 'submit' && button.form === form;
+    if (!submits || (pressedAgain && event.detail < 2)) { release(); return; }
+    event.preventDefault();
+    event.stopPropagation();
+    onHeld();
+  };
+  window.addEventListener('pointerdown', onPress, true);
+  window.addEventListener('keydown', release, true);
+  window.addEventListener('click', onClick, true);
+  return release;
+}
 
 export function DateField({ label, value, onChange, name, invalid, describedBy, hint, today: todayProp, openAt, min, max, buttonRef }: DateFieldProps) {
   const id = useId();
@@ -190,6 +219,10 @@ export function TimeField({ label, value, onChange, name, invalid, describedBy, 
   const pointer = useRef('');
   const [text, setText] = useState(value);
   const [bad, setBad] = useState(false);
+  /** El envío se ha parado porque los minutos los hemos puesto nosotros. */
+  const [completed, setCompleted] = useState(false);
+  const release = useRef<(() => void) | null>(null);
+  useEffect(() => () => release.current?.(), []);
   /** Cerrada, abierta desde el campo (el foco sigue en él) o desde el reloj (el foco pasa a la lista). */
   const [open, setOpen] = useState<false | 'input' | 'list'>(false);
   /** Opción marcada con las flechas. Sin marcar, Intro respeta lo escrito. */
@@ -254,18 +287,30 @@ export function TimeField({ label, value, onChange, name, invalid, describedBy, 
   function commit(time: string) {
     setText(time);
     setBad(false);
+    setCompleted(false);
     if (time !== value) onChange(time);
   }
   function type(next: string) {
     setText(next);
     setActive(null);
     setBad(false);
+    setCompleted(false);
     onChange(parseTime(next) ?? '');
   }
   function leave() {
     const time = parseTime(text);
     if (time) commit(time);
     else setBad(text.trim() !== '');
+  }
+
+  function blurred() {
+    setOpen(false);
+    setActive(null);
+    if (parseTime(text) && lacksMinutes(text)) {
+      release.current?.();
+      release.current = holdSubmitClick(input.current?.form ?? null, () => setCompleted(true));
+    }
+    leave();
   }
 
   function onKey(event: KeyboardEvent) {
@@ -305,7 +350,7 @@ export function TimeField({ label, value, onChange, name, invalid, describedBy, 
       <div
         ref={box}
         className="df-time"
-        onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); setActive(null); leave(); } }}
+        onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) blurred(); }}
       >
         <input
           ref={input}
@@ -315,7 +360,7 @@ export function TimeField({ label, value, onChange, name, invalid, describedBy, 
           role="combobox"
           inputMode="numeric"
           autoComplete="off"
-          maxLength={5}
+          maxLength={8}
           required
           placeholder="hh:mm"
           value={text}
@@ -362,6 +407,7 @@ export function TimeField({ label, value, onChange, name, invalid, describedBy, 
         )}
       </div>
       <span id={`${id}-help`} className="sr-only">Formato de 24 horas. Escribe la hora o pulsa la flecha abajo para elegirla de una lista.</span>
+      <small role="status" className="df-status">{completed ? `Hora completada: ${text}. Si es correcta, vuelve a pulsar el botón.` : ''}</small>
       {bad && <small id={`${id}-bad`} className="df-bad" role="alert">{BAD_TIME}</small>}
       {hint && <small id={`${id}-hint`}>{hint}</small>}
     </div>

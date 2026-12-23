@@ -13,6 +13,7 @@ select:not([multiple]):not([size]){
 .agenda-form>.df-field{margin-bottom:14px}
 .df-field small{color:var(--text-soft);font-size:var(--fs-sm)}
 .df-field small.df-bad{color:var(--danger)}
+.df-status:empty{display:none}
 .df-control{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-width:0;min-height:50px;padding:12px 14px;border:1px solid var(--color-border-input);
   border-radius:var(--radius-sm);background:var(--surface);color:var(--text);font-family:inherit;font-size:var(--fs-base);font-weight:500;line-height:1.5;text-align:left;cursor:pointer;transition:border-color .15s ease}
 .df-control:hover{border-color:var(--color-text-tertiary)}

@@ -45,6 +45,13 @@ describe('hora escrita a mano', () => {
     expect([parseTime('9'), parseTime('925'), parseTime('0:05'), parseTime('23:59'), parseTime('9h')]).toEqual(['09:00', '09:25', '00:05', '23:59', '09:00']);
     for (const text of ['', '24:00', '11:60', '11:', '11:2', 'once', '99']) expect(parseTime(text)).toBeNull();
   });
+  it('lo que puede ser otra hora a medio escribir no se adivina', () => {
+    for (const text of ['0', '1', '2', '100', '112', '123', '200']) expect(parseTime(text)).toBeNull();
+    expect(['9', '925', '1125', '11:25', '1:12', '1h', '0:05'].map(parseTime)).toEqual(['09:00', '09:25', '11:25', '11:25', '01:12', '01:00', '00:05']);
+  });
+  it('un texto pegado que no es una hora de 24 h se rechaza entero', () => {
+    for (const text of ['9:30 PM', '9:30PM', '09:30:00']) expect(parseTime(text)).toBeNull();
+  });
   it('la lista va cada 15 minutos', () => {
     expect(TIME_OPTIONS).toHaveLength(96);
     expect(TIME_OPTIONS.slice(0, 5)).toEqual(['00:00', '00:15', '00:30', '00:45', '01:00']);
@@ -127,6 +134,61 @@ describe('componentes', () => {
     await press('ArrowDown');
     await press('Enter');
     expect(onChange).toHaveBeenCalledWith('11:30');
+  });
+
+  describe('hora completada por nosotros y botón de enviar', () => {
+    const form = {};
+    const button = { type: 'submit', form, closest: () => button };
+    let listeners: Record<string, ((event: any) => void)[]>;
+    let view: ReturnType<typeof mount>;
+    beforeEach(() => {
+      listeners = {};
+      globals.window.addEventListener = (type: string, run: (event: any) => void) => { (listeners[type] ??= []).push(run); };
+      globals.window.removeEventListener = (type: string, run: (event: any) => void) => { listeners[type] = (listeners[type] ?? []).filter((item) => item !== run); };
+    });
+    const fire = (type: string, event: any = {}) => [...(listeners[type] ?? [])].forEach((run) => run(event));
+    const click = async (detail = 1, target: any = button) => {
+      const event = { target, detail, preventDefault: jest.fn(), stopPropagation: jest.fn() };
+      fire('click', event);
+      await view.settle();
+      return event.preventDefault.mock.calls.length > 0;
+    };
+    const writeAndLeave = async (text: string) => {
+      view = mount(<TimeField label="Hora" value="10:00" onChange={() => undefined} />, (type) => (type === 'input' ? { form, setCustomValidity: () => undefined } : undefined));
+      view.change('input', () => true, text);
+      fire('pointerdown');
+      view.find('div', (p) => p.className === 'df-time').props.onBlur({ currentTarget: { contains: () => false }, relatedTarget: null });
+      await view.settle();
+    };
+
+    it.each([['11', '11:00'], ['9', '09:00'], ['9h', '09:00']])('«%s»: el clic que la completa no envía y lo dice; el siguiente sí', async (text, full) => {
+      await writeAndLeave(text);
+      expect(view.find('input').props.value).toBe(full);
+      expect(await click()).toBe(true);
+      expect(view.text()).toContain(`Hora completada: ${full}. Si es correcta, vuelve a pulsar el botón.`);
+      fire('pointerdown');
+      expect(await click()).toBe(false);
+    });
+    it('el segundo clic de un doble clic tampoco envía', async () => {
+      await writeAndLeave('11');
+      expect(await click(1)).toBe(true);
+      fire('pointerdown');
+      expect(await click(2)).toBe(true);
+      fire('pointerdown');
+      expect(await click(1)).toBe(false);
+    });
+    it.each([['11:25'], ['1125'], ['925']])('«%s» ya lleva minutos: basta un clic', async (text) => {
+      await writeAndLeave(text);
+      expect(await click()).toBe(false);
+    });
+    it('no detiene otros botones ni el teclado', async () => {
+      await writeAndLeave('11');
+      const cancel: any = { type: 'button', form, closest: () => cancel };
+      expect(await click(1, cancel)).toBe(false);
+      await writeAndLeave('11');
+      fire('keydown');
+      expect(await click(0)).toBe(false);
+    });
   });
 
   it('hora: si lo escrito no es una hora, lo dice y no manda ninguna', async () => {
