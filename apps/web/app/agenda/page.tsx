@@ -314,7 +314,7 @@ export default function AgendaPage() {
   const [seriesResult, setSeriesResult] = useState<SeriesResult | null>(null);
   const [cancelling, setCancelling] = useState<Session | null>(null);
   const startDateRef = useRef<HTMLButtonElement>(null);
-  /** Inicio elegido; null = el que se propone para la semana que se está viendo. */
+  /** Inicio elegido; null = formulario cerrado, y se propondrá el de la semana que se vea al abrir. */
   const [start, setStart] = useState<{ date: string; time: string } | null>(null);
   const countRef = useRef<HTMLInputElement>(null);
   const untilRef = useRef<HTMLButtonElement>(null);
@@ -1020,6 +1020,12 @@ export default function AgendaPage() {
   }, [weekStart, weekEnd]);
   const startDate = start?.date ?? defaultSessionDate.slice(0, 10);
   const startTime = start?.time ?? defaultSessionDate.slice(11, 16);
+
+  // Al abrir el formulario se fija el inicio propuesto: cambiar de semana para mirar la agenda no
+  // puede mover la cita ni separarla de una vista previa ya calculada.
+  useEffect(() => {
+    if (newSessionOpen) setStart((current) => current ?? { date: startDate, time: startTime });
+  }, [newSessionOpen]);
 
   function changeStart(next: { date: string; time: string }) {
     setStart(next);
