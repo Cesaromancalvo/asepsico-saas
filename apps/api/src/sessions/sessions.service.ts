@@ -251,13 +251,13 @@ export class SessionsService {
     }
 
     // Contenido clínico de la sesión: su autor (clínico, lo suyo aunque el proceso se cerrara) o
-    // un clínico que trata al paciente (sin el resumen interno, que es nota interna del autor).
+    // un clínico que trata al paciente (sin el resumen interno, que es nota interna del autor, ni updatedAt).
     const isAuthor = session.therapistId === actor.sub;
     const scope = await this.access.resolveScope(workspaceId, actor, session.patientId, 'session');
     if (scope && (isAuthor || readsWholeRecord(scope))) {
       const decrypted = decryptSession(session);
       if (isAuthor) return decrypted;
-      const { internalSummary: _hidden, ...visible } = decrypted;
+      const { internalSummary: _hidden, updatedAt: _updatedAt, ...visible } = decrypted;
       return visible;
     }
 

@@ -6,6 +6,7 @@ import { decryptMessage } from '../common/crypto/clinical-crypto';
 import { SendMessageDto, UpdateConversationDto } from './dto/message.dto';
 import { routeToActiveMembers } from '../workspace-members/notification-recipients.util';
 import { ClinicalAccessService, ClinicalScope, messageWindowFilter } from '../clinical-access/clinical-access.service';
+import { CLINICAL_PROCESS_ORDER } from '../clinical-processes/clinical-process-order.util';
 
 /**
  * Los mensajes con el paciente son CONTENIDO CLÍNICO: solo los lee quien le trata, y solo los de
@@ -100,7 +101,7 @@ export class MessagesService {
 
   /**
    * Profesional del proceso ACTIVO de cada paciente de la bandeja (solo id y nombre). Si hay
-   * varios activos, se prefiere el del propio actor y, si no, el más reciente. OWNER/ADMIN lo ven
+   * varios activos, se prefiere el del propio actor y, si no, el abierto más recientemente. OWNER/ADMIN lo ven
    * siempre (quién atiende a quién es dato administrativo); un THERAPIST solo en los pacientes que
    * trata ahora (un autor de un proceso cerrado no averigua quién le sustituye).
    */
@@ -110,7 +111,7 @@ export class MessagesService {
     if (!visible.length) return out;
     const processes = await this.prisma.clinicalProcess.findMany({
       where: { workspaceId, patientId: { in: visible }, status: 'ACTIVE' },
-      orderBy: { updatedAt: 'desc' },
+      orderBy: CLINICAL_PROCESS_ORDER,
       select: { patientId: true, therapistId: true, therapist: { select: { id: true, firstName: true, lastName: true } } },
     });
     for (const process of processes) {

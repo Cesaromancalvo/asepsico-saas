@@ -143,7 +143,6 @@ export type ClinicalProcessRow = {
   frequency?: string | null;
   startedAt?: string | null;
   endedAt?: string | null;
-  updatedAt?: string | null;
   therapist?: { id: string; firstName: string; lastName: string } | null;
   _count?: { sessions: number };
   canReadClinical?: boolean;

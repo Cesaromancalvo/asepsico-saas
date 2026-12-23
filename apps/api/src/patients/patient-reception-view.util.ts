@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { projectSelect } from './patient-view.util';
+import { CLINICAL_PROCESS_ORDER } from '../clinical-processes/clinical-process-order.util';
 
 /**
  * Vista de recepción (ASSISTANT, o cualquier rol que no sea OWNER/ADMIN/THERAPIST) de los procesos
@@ -27,7 +28,7 @@ export type ReceptionProcess = ReceptionProcessRow & { hasActiveProcess: true };
 export function receptionProcessesSelect(workspaceId: string, take?: number) {
   return {
     where: { workspaceId, status: 'ACTIVE' },
-    orderBy: { updatedAt: 'desc' },
+    orderBy: CLINICAL_PROCESS_ORDER,
     ...(take ? { take } : {}),
     select: RECEPTION_PROCESS_SELECT,
   } as const satisfies Prisma.Patient$clinicalProcessesArgs;
