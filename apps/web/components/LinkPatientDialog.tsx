@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import type { PortalSignupAcceptedContract, PortalSignupLinkWarning } from '@asepsico/contracts';
 import { api, ApiError } from '@/lib/api';
+import { useLatestRequest } from '@/lib/latest-request';
 import { acceptLinkingPatient, formatDay, isLinkWarning, LINK_WARNING_LABEL, SignupRequest } from '@/lib/portal-signup';
 
 type PatientOption = { id: string; firstName: string; lastName: string; birthDate?: string | null; status?: string };
@@ -82,18 +83,21 @@ export default function LinkPatientDialog({ request, onClose, onLinked }: Props)
     if (target && document.contains(target)) target.focus();
   }
 
+  const begin = useLatestRequest();
   async function search(text: string) {
+    const isLatest = begin();
     const q = text.trim();
-    if (q.length < 2) { setResults([]); return; }
+    if (q.length < 2) { setResults([]); setSearching(false); return; }
     setSearching(true); setError('');
     try {
       const page = await api<{ data: PatientOption[] }>(`/patients?q=${encodeURIComponent(q)}&pageSize=10`);
-      setResults(page.data);
+      if (isLatest()) setResults(page.data);
     } catch (err) {
+      if (!isLatest()) return;
       setResults([]);
       setError(err instanceof Error && err.message ? err.message : 'No se ha podido buscar.');
     } finally {
-      setSearching(false);
+      if (isLatest()) setSearching(false);
     }
   }
 
