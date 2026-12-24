@@ -6,7 +6,7 @@ import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from 'react
 import { api, ApiError } from '../../lib/api';
 import { fetchPatientClinicalAccess, isForbidden, isStaffWithProcessAccess, processLabel, therapistName, useViewer } from '../../lib/clinical';
 import Sidebar from '../../components/Sidebar';
-import { patientHref } from '@/lib/routes';
+import { patientHref, queryId } from '@/lib/routes';
 import { formatShortDateTime } from '@/lib/date-format';
 import { useLatestRequest } from '@/lib/latest-request';
 
@@ -57,7 +57,7 @@ export default function MessagesPage() {
 
 function Messages() {
   // «?patientId=» de la ficha o de un aviso. Se sigue también si cambia con la pantalla ya abierta.
-  const requestedPatientId = useSearchParams().get('patientId');
+  const requestedPatientId = queryId(useSearchParams().get('patientId'));
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedId, setSelectedId] = useState<string>('');
   // Último hilo recibido. Solo se enseña si es el de la conversación elegida (ver `thread`).
@@ -69,6 +69,8 @@ function Messages() {
   const [professional, setProfessional] = useState<{ patientId: string; name: string } | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
+  /** Fallo de la conversación que se está viendo: se enseña junto a los botones que se han pulsado. */
+  const [threadError, setThreadError] = useState<{ id: string; at: 'send' | 'actions'; text: string } | null>(null);
   /** Conversación con un envío o un cambio en curso. */
   const [busyId, setBusyId] = useState('');
   const [loadingList, setLoadingList] = useState(true);
@@ -150,7 +152,7 @@ function Messages() {
   }, [viewer, canUseMessages, requestedPatientId]);
 
   function choose(id: string) {
-    if (id !== selectedId) setError('');
+    if (id !== selectedId) { setError(''); setThreadError(null); }
     setSelectedId(id);
     // La dirección deja de pedir a otro paciente: así un aviso suyo posterior vuelve a abrirlo.
     if (requestedPatientId) window.history.replaceState(null, '', window.location.pathname);
@@ -184,10 +186,10 @@ function Messages() {
   const writing = useRef(false);
 
   /** Escribe en `target`, la conversación que se veía al pulsar, aunque después se elija otra. */
-  async function write(target: Thread, init: RequestInit, texts: { failed: string; unconfirmed: string; link: 'a' | 'con'; check: string }): Promise<boolean> {
+  async function write(target: Thread, init: RequestInit, texts: { failed: string; unconfirmed: string; link: 'a' | 'con'; check: string; at: 'send' | 'actions' }): Promise<boolean> {
     if (writing.current) return false;
     writing.current = true;
-    setBusyId(target.id); setError('');
+    setBusyId(target.id); setError(''); setThreadError(null);
     try {
       await api(`/messages/${target.id}`, init);
       return true;
@@ -196,8 +198,11 @@ function Messages() {
       const who = elsewhere ? ` ${texts.link} ${target.patient.firstName} ${target.patient.lastName}` : '';
       // Solo un rechazo de la API (4xx) asegura que no se guardó. Sin respuesta, o con un fallo del
       // servidor, puede haber llegado: se pide comprobarlo para no duplicarlo.
-      if (!(e instanceof ApiError) || e.status >= 500) setError(`${texts.unconfirmed}${who}. ${texts.check}`);
-      else setError(elsewhere ? `${texts.failed}${who}. ${e.message}` : e.message || `${texts.failed}.`);
+      const text = !(e instanceof ApiError) || e.status >= 500
+        ? `${texts.unconfirmed}${who}. ${texts.check}`
+        : elsewhere ? `${texts.failed}${who}. ${e.message}` : e.message || `${texts.failed}.`;
+      if (elsewhere) setError(text);
+      else setThreadError({ id: target.id, at: texts.at, text });
       return false;
     } finally { writing.current = false; setBusyId(''); }
   }
@@ -213,7 +218,7 @@ function Messages() {
     const text = drafts[target.id] ?? '';
     const body = text.trim();
     if (!body) return;
-    if (!await write(target, { method: 'POST', body: JSON.stringify({ body }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: 'Comprueba la conversación antes de repetirlo.' })) return;
+    if (!await write(target, { method: 'POST', body: JSON.stringify({ body }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: 'Comprueba la conversación antes de repetirlo.', at: 'send' })) return;
     setDrafts((current) => (current[target.id] === text ? { ...current, [target.id]: '' } : current));
     await refresh(target.id);
   }
@@ -221,7 +226,7 @@ function Messages() {
   async function updateConversation(patch: Record<string, unknown>) {
     if (!thread) return;
     const target = thread;
-    if (!await write(target, { method: 'PATCH', body: JSON.stringify(patch) }, { failed: 'No se ha guardado el cambio en la conversación', unconfirmed: 'No hemos podido confirmar el cambio en la conversación', link: 'con', check: 'Compruébala antes de repetirlo.' })) return;
+    if (!await write(target, { method: 'PATCH', body: JSON.stringify(patch) }, { failed: 'No se ha guardado el cambio en la conversación', unconfirmed: 'No hemos podido confirmar el cambio en la conversación', link: 'con', check: 'Compruébala antes de repetirlo.', at: 'actions' })) return;
     if (patch.status === 'ARCHIVED') {
       // Sale de la bandeja: si seguía abierta se cierra; si ya se ve otra, no se toca.
       setSelectedId((current) => (current === target.id ? '' : current));
@@ -271,10 +276,11 @@ function Messages() {
                 <button className="button secondary" disabled={Boolean(busyId)} onClick={() => updateConversation({ status: thread.status === 'OPEN' ? 'CLOSED' : 'OPEN' })}>{thread.status === 'OPEN' ? 'Cerrar conversación' : 'Reabrir conversación'}</button>
                 <button className="button secondary" disabled={Boolean(busyId)} onClick={() => { if (window.confirm('La conversación dejará de aparecer en la bandeja, pero conservará su historial. ¿Archivar?')) void updateConversation({ status: 'ARCHIVED' }); }}>Archivar</button>
               </div>}</header>
+              {threadError?.id === thread.id && threadError.at === 'actions' && <div className="agenda-error" role="alert">{threadError.text}</div>}
               {readOnly && <div className="e1-notice" role="note"><div><strong>Solo lectura</strong><p>Tu proceso con este paciente ya no está activo: ves los mensajes de cuando le atendías, pero no puedes escribir ni gestionar la conversación.</p></div></div>}
               <div className="urgent-boundary"><strong>Importante:</strong> este canal no sustituye la atención urgente. Ante una emergencia, utiliza los recursos asistenciales correspondientes.</div>
               <div className="message-stream">{thread.messages.map(m => <div key={m.id} className={`message-bubble ${m.senderType === 'PROFESSIONAL' ? 'professional' : 'patient'}`}><span>{m.senderType === 'PROFESSIONAL' ? 'Profesional' : 'Paciente'}</span><p>{m.body}</p><small><time dateTime={m.createdAt}>{formatDateTime(m.createdAt)}</time></small></div>)}{!thread.messages.length && <p className="muted">Todavía no hay mensajes.</p>}</div>
-              {!readOnly && <form key={thread.id} className="message-composer" onSubmit={send}><label className="field">Nuevo mensaje<textarea name="body" value={drafts[thread.id] ?? ''} onChange={(event) => { const text = event.target.value; setDrafts((current) => ({ ...current, [thread.id]: text })); }} maxLength={4000} rows={4} placeholder="Escribe una indicación breve y clara…" disabled={thread.status !== 'OPEN'} required /></label><div><small>No incluyas información innecesaria en notificaciones externas.</small><button className="button primary" disabled={Boolean(busyId) || thread.status !== 'OPEN'}>{busyId === thread.id ? 'Enviando…' : 'Enviar mensaje'}</button></div></form>}
+              {!readOnly && <form key={thread.id} className="message-composer" onSubmit={send}><label className="field">Nuevo mensaje<textarea name="body" value={drafts[thread.id] ?? ''} onChange={(event) => { const text = event.target.value; setDrafts((current) => ({ ...current, [thread.id]: text })); }} maxLength={4000} rows={4} placeholder="Escribe una indicación breve y clara…" disabled={thread.status !== 'OPEN'} required /></label>{threadError?.id === thread.id && threadError.at === 'send' && <p className="agenda-error" role="alert">{threadError.text}</p>}<div><small>No incluyas información innecesaria en notificaciones externas.</small><button className="button primary" disabled={Boolean(busyId) || thread.status !== 'OPEN'}>{busyId === thread.id ? 'Enviando…' : 'Enviar mensaje'}</button></div></form>}
             </>}
           </article>
         </section>

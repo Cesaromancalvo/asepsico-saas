@@ -156,6 +156,10 @@ export default function ProcessPage() {
     }
   }
 
+  // false al salir de la pantalla (también al pasar a otro paciente o proceso).
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+
   useEffect(() => {
     if (!patientId || !processId || !viewer) return;
     // Nunca mostrar datos del proceso anterior mientras carga el nuevo.
@@ -389,7 +393,8 @@ export default function ProcessPage() {
                     throw new Error(`el proceso anterior sigue abierto (${err instanceof Error ? err.message : 'error'}); ciérralo desde su ficha`);
                   }
                 }}
-                onCreated={(created) => router.push(processHref(patientId, created.id))}
+                // Si mientras se creaba se ha ido a otra pantalla, no se la quita de delante.
+                onCreated={(created) => { if (here.current) router.push(processHref(patientId, created.id)); }}
                 onCancel={() => setSwitching(false)}
               />
             )}

@@ -21,9 +21,11 @@ import { mount } from './mini-render';
 const globals = globalThis as any;
 const saved = { window: globals.window, document: globals.document, FormData: globals.FormData, fetch: globals.fetch };
 const PEOPLE = { a: 'Ana', b: 'Berta', c: 'Carla' } as Record<string, string>;
+/** Id de paciente con la forma de los de verdad. */
+const P = (id: string) => `c${id.repeat(24)}`;
 const row = (id: string, extra = {}) => ({
   id, status: 'OPEN', patientCanReply: true, updatedAt: '2027-01-05T09:00:00.000Z', canReadMessages: true, unreadCount: 0, messages: [],
-  patient: { id: `p-${id}`, firstName: PEOPLE[id], lastName: 'Ficticia' }, ...extra,
+  patient: { id: P(id), firstName: PEOPLE[id], lastName: 'Ficticia' }, ...extra,
 });
 const thread = (id: string, text = `HILO-DE-${PEOPLE[id]}`) => ({ ...row(id), messages: [{ id: `m-${id}`, body: text, senderType: 'PATIENT', createdAt: '2027-01-05T09:00:00.000Z' }] });
 
@@ -174,7 +176,7 @@ describe('Mensajes con respuestas desordenadas', () => {
       calls = [];
       rows = [row('a', { canReadMessages: false }), row('b')];
       await open();
-      await pending('/patients/p-a').answer({ summary: {} });
+      await pending(`/patients/${P('a')}`).answer({ summary: {} });
       view.find('button', (_p, text) => text === 'Ver mis mensajes anteriores').props.onClick();
       await view.settle();
       await choose('b');
@@ -229,9 +231,9 @@ describe('Mensajes con respuestas desordenadas', () => {
   });
 
   it('al llegar desde una ficha solo se abre (y se marca como leído) ese paciente', async () => {
-    globals.window.location.search = '?patientId=p-b';
+    globals.window.location.search = `?patientId=${P('b')}`;
     mockTreating = false;
-    await open('?patientId=p-b');
+    await open(`?patientId=${P('b')}`);
     expect(calls.map((c) => c.path)).toEqual(['/messages/b']);
   });
 
@@ -287,9 +289,9 @@ describe('Mensajes con respuestas desordenadas', () => {
 
   it('ya en Mensajes, pulsar el aviso de otra paciente abre la suya; elegir a mano después también manda', async () => {
     mockTreating = false;
-    await open('?patientId=p-a');
+    await open(`?patientId=${P('a')}`);
     await pending('/messages/a').answer(thread('a'));
-    mockSearch = '?patientId=p-b';
+    mockSearch = `?patientId=${P('b')}`;
     view.update(<MessagesPage />);
     await view.settle();
     await pending('/messages/b').answer(thread('b'));
@@ -297,5 +299,27 @@ describe('Mensajes con respuestas desordenadas', () => {
     await choose('c');
     await pending('/messages/c').answer(thread('c'));
     expect(shown()).toContain('HILO-DE-Carla');
+  });
+
+  it.each([
+    ['un envío', async () => { await write('Texto'); await submit(); }, 'POST', 'send'],
+    ['un cambio', async () => { view.find('button', (_p, text) => text === 'Cerrar conversación').props.onClick(); await view.settle(); }, 'PATCH', 'actions'],
+  ])('si falla %s, el aviso sale una sola vez y dentro de la conversación', async (_name, act, method, at) => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await act();
+    await pending('/messages/a', method).answer({ message: 'MOTIVO' }, 400);
+    expect(shown().split('MOTIVO')).toHaveLength(2);
+    const composer = view.find('form');
+    const inside = JSON.stringify(composer.children, (key, value) => (key === 'props' ? { role: value.role } : value));
+    expect(inside.includes('MOTIVO')).toBe(at === 'send');
+    expect(inside.includes('alert')).toBe(at === 'send');
+    await choose('b');
+    expect(shown()).not.toContain('MOTIVO');
+  });
+
+  it('un «patientId» manipulado en la dirección no llega a la API', async () => {
+    await open('?patientId=../sessions');
+    expect(calls.map((c) => c.path)).toEqual(['/messages/a']);
   });
 });

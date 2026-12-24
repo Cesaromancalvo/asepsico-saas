@@ -165,7 +165,7 @@ export default function LinkPatientDialog({ request, onClose, onLinked }: Props)
                   <p className="ps-empty">No hay pacientes con esa búsqueda. Si es nuevo, cierra y usa «Crear paciente».</p>
                 )}
                 {results && results.length > 0 && (
-                  <fieldset className="xa-fieldset">
+                  <fieldset className="xa-fieldset" disabled={busy}>
                     <legend>Elige el paciente</legend>
                     <div className="xa-options">
                       {results.map((patient) => {
