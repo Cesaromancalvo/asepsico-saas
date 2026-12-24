@@ -85,7 +85,7 @@ export class DashboardService {
 
     const checklist = [
       { key: 'profile', label: 'Perfil profesional configurado', done: Boolean(member.user.firstName && member.user.lastName), href: '/settings/security' },
-      { key: 'patient', label: 'Primer paciente creado', done: patientCount > 0, href: '/patients?new=true' },
+      { key: 'patient', label: 'Primer paciente creado', done: patientCount > 0, href: '/patients' },
       { key: 'session', label: 'Primera cita programada', done: sessions.length > 0 || await this.prisma.session.count({ where: { workspaceId: user.workspaceId, ...therapistFilter } }) > 0, href: '/agenda?new=true' },
     ];
     const inferredStep = checklist.filter((item) => item.done).length;
