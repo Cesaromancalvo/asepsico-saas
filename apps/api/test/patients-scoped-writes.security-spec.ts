@@ -81,6 +81,10 @@ function prismaMock(seed: Partial<Stores> = {}) {
       stores[name].push(row);
       return { ...row };
     }),
+    createMany: jest.fn(async ({ data }: any) => {
+      for (const item of data) stores[name].push({ id: `${name}-new-${++seq}`, createdAt: new Date(), updatedAt: new Date(), ...item });
+      return { count: data.length };
+    }),
     updateMany: jest.fn(async ({ where, data }: any) => {
       let count = 0;
       stores[name] = stores[name].map((r) => {

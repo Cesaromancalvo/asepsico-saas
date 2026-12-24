@@ -17,7 +17,7 @@ function setup(existingCount: number) {
   const tx: any = {
     clinicalHistory: {
       updateMany: jest.fn(async ({ data }: any) => { if (existingCount) stored = { id: 'hist-1', patientId: 'patient-1', ...data }; return { count: existingCount }; }),
-      create: jest.fn(async ({ data }: any) => { stored = { id: 'hist-1', ...data }; return stored; }),
+      createMany: jest.fn(async ({ data }: any) => { stored = { id: 'hist-1', ...data[0] }; return { count: 1 }; }),
       findFirst: jest.fn(async () => stored),
       findUnique: jest.fn(async () => stored),
     },
@@ -42,13 +42,13 @@ describe('ClinicalHistory: los 10 campos narrativos se cifran en reposo', () => 
       expect(data[f]).toMatch(ENC);
       expect(decryptField(data[f])).toBe(dto[f]);
     }
-    expect(tx.clinicalHistory.create).not.toHaveBeenCalled();
+    expect(tx.clinicalHistory.createMany).not.toHaveBeenCalled();
   });
 
-  it('create recibe los 10 campos cifrados (historia nueva)', async () => {
+  it('createMany recibe los 10 campos cifrados (historia nueva)', async () => {
     const { tx, service } = setup(0);
     await service.updateClinicalHistory('ws-1', owner, 'patient-1', dto as any);
-    const data = tx.clinicalHistory.create.mock.calls[0][0].data;
+    const data = tx.clinicalHistory.createMany.mock.calls[0][0].data[0];
     for (const f of FIELDS) expect(data[f]).toMatch(ENC);
   });
 
