@@ -2,19 +2,19 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { logout, SESSION_EXPIRED_EVENT } from '../lib/api';
-import { announceLogout, hidePage } from '../lib/session-owner';
+import { SESSION_EXPIRED_EVENT } from '../lib/api';
 import { currentPath, loginHref } from '../lib/login-redirect';
 import { pendingLabel, PENDING_REQUESTS_EVENT } from '../lib/booking';
 import { fetchPendingCount } from '../lib/booking-client';
-import { invalidateViewer, isAdminRole, isStaffWithProcessAccess, ROLE_LABEL, useViewer } from '../lib/clinical';
-import { invalidateTermsStatus, useTermsStatus } from '../lib/legal';
-import { invalidatePlatformAdmin, PANEL_PATH, usePlatformAdmin } from '../lib/platform-waitlist';
+import { isAdminRole, isStaffWithProcessAccess, ROLE_LABEL, useViewer } from '../lib/clinical';
+import { useTermsStatus } from '../lib/legal';
+import { PANEL_PATH, usePlatformAdmin } from '../lib/platform-waitlist';
 import { useTrialSpace } from '../lib/environment';
 import { PATIENT_REMINDERS_PATH } from '../lib/patient-reminders';
 import Icon, { IconName } from './Icon';
 import { BellButton, NotificationPanel, useNotificationBell } from './NotificationBell';
 import BrandMark from './BrandMark';
+import { useStaffLogout } from './useLogout';
 /** Tramo en que la barra lateral se pliega a iconos (design-system.css, 701–900 px). */
 export const SIDEBAR_COLLAPSED_QUERY = '(min-width: 701px) and (max-width: 900px)';
 /**
@@ -85,6 +85,7 @@ const navigationGroups: { id: string; label: string; items: NavItem[] }[] = [
 export default function Sidebar() {
   const pathname = usePathname();
   const viewer = useViewer();
+  const staffLogout = useStaffLogout();
   const trial = useTrialSpace();
   const collapsed = useSidebarCollapsed();
   const tip = (label: string) => (collapsed ? label : undefined);
@@ -152,20 +153,6 @@ export default function Sidebar() {
     }
     return pathname.startsWith(href);
   }
-  async function handleLogout() {
-    try {
-      await logout();
-      announceLogout();
-      invalidateViewer();
-      invalidateTermsStatus();
-      invalidatePlatformAdmin();
-    } finally {
-      // El navegador guarda la página como está: que no guarde datos a la vista. Al irse, no antes: si se
-      // cancela la salida («¿Salir sin guardar?»), la pantalla no debe quedarse en blanco.
-      window.addEventListener('pagehide', hidePage, { once: true });
-      window.location.href = '/login';
-    }
-  }
   return (
     <>
     <aside className="sidebar">
@@ -232,7 +219,7 @@ export default function Sidebar() {
         <button
           type="button"
           className="sidebar-link sidebar-logout"
-          onClick={handleLogout}
+          onClick={staffLogout.start}
           title={tip('Cerrar sesión')}
         >
           <span className="sidebar-icon"><Icon name="logout" /></span>
@@ -248,6 +235,7 @@ export default function Sidebar() {
       </Link>
       {viewer?.role && <BellButton bell={bell} placement="topbar" controlsId={bellPanelId} />}
     </div>
+    {staffLogout.notice}
     <NotificationPanel bell={bell} id={bellPanelId} />
     {sessionExpired && (
       <div className="session-expired-banner" role="alert">

@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { chargeStatusLabel } from '@/lib/billing';
 import Icon, { EmptyState, IconName } from '@/components/Icon';
 import UpcomingAppointments,{mentionsUpcoming,UPCOMING_APPOINTMENTS_ID} from '@/components/PortalAppointments';
+import { useLogout } from '@/components/useLogout';
 import PortalBooking from '@/components/PortalBooking';
 import { formatShortDateTime } from '@/lib/date-format';
 import { announceLogout, csrfCookie, forgetOwner, noteOwner, portalOwner, sameOwner } from '@/lib/session-owner';
@@ -31,6 +32,14 @@ async function send(path:string,method:'POST'|'PATCH',body?:unknown):Promise<Res
  if(!same)return new Promise<never>(()=>undefined);
  try{return await fetch(`${API}${path}`,{method,credentials:'include',headers:{...(body?{'content-type':'application/json'}:{}),'x-csrf-token':csrf()},...(body?{body:JSON.stringify(body)}:{})})}
  catch{return failed('No hemos podido confirmar que se haya guardado. Lo que has escrito sigue en pantalla: comprueba tu conexión.')}
+}
+
+/** Lanza si la sesión no ha quedado cerrada. Un rechazo con la sesión ya caducada no es un fallo: no queda nada que cerrar. */
+async function closePortal(){
+ const r=await fetch(`${API}/portal/auth/logout`,{method:'POST',credentials:'include',headers:{'x-csrf-token':csrf()}});
+ if(r.ok)return;
+ const check=await fetch(`${API}/portal/dashboard`,{credentials:'include',cache:'no-store'});
+ if(check.status!==401)throw new Error('No se ha podido cerrar la sesión.');
 }
 
 const PORTAL_SESSION_TYPE:Record<string,string>={INDIVIDUAL:'Individual',COUPLE:'Pareja',FAMILY:'Familiar',GROUP:'Grupal',FOLLOW_UP:'Seguimiento',ASSESSMENT:'Evaluación'};
@@ -62,7 +71,7 @@ export default function PortalPage(){
  }
  useEffect(()=>{load().catch(e=>setError(e.message))},[]);
 
- async function logout(){await fetch(`${API}/portal/auth/logout`,{method:'POST',credentials:'include',headers:{'x-csrf-token':csrf()}});announceLogout('portal');forgetOwner();router.replace('/portal/login')}
+ const portalLogout=useLogout(closePortal,()=>{announceLogout('portal');forgetOwner();router.replace('/portal/login')});
  async function changePassword(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError('');
   const form=e.currentTarget;const fd=new FormData(form);const next=String(fd.get('newPassword')||'');
@@ -103,10 +112,10 @@ export default function PortalPage(){
 
  if(error&&!data)return <main className="portal-shell"><div className="agenda-error">{error}</div></main>;
  if(!data)return <main className="portal-shell"><p className="portal-loading" role="status">Cargando tu espacio…</p></main>;
- if(data.mustChangePassword)return <main className="portal-login"><section><span className="eyebrow">Seguridad de la cuenta</span><h1>Cambia tu contraseña temporal</h1><p>Para continuar, crea una contraseña personal que solo tú conozcas.</p>{error&&<div className="agenda-error">{error}</div>}<form onSubmit={changePassword}><label>Contraseña temporal<input name="currentPassword" type="password" autoComplete="current-password" required/></label><label>Nueva contraseña<input name="newPassword" type="password" minLength={12} autoComplete="new-password" required/></label><label>Repite la nueva contraseña<input name="confirmPassword" type="password" minLength={12} autoComplete="new-password" required/></label><button className="button primary" disabled={busy}>{busy?'Guardando…':'Cambiar contraseña y continuar'}</button></form><button className="button secondary" onClick={logout}>Cerrar sesión</button></section></main>;
+ if(data.mustChangePassword)return <main className="portal-login"><section><span className="eyebrow">Seguridad de la cuenta</span><h1>Cambia tu contraseña temporal</h1><p>Para continuar, crea una contraseña personal que solo tú conozcas.</p>{error&&<div className="agenda-error">{error}</div>}<form onSubmit={changePassword}><label>Contraseña temporal<input name="currentPassword" type="password" autoComplete="current-password" required/></label><label>Nueva contraseña<input name="newPassword" type="password" minLength={12} autoComplete="new-password" required/></label><label>Repite la nueva contraseña<input name="confirmPassword" type="password" minLength={12} autoComplete="new-password" required/></label><button className="button primary" disabled={busy}>{busy?'Guardando…':'Cambiar contraseña y continuar'}</button></form><button className="button secondary" onClick={portalLogout.start}>Cerrar sesión</button></section></main>;
 
  const unreadPortal=items.filter(n=>n.status!=='READ');
- return <main className="portal-shell"><header className="portal-header"><div><span className="eyebrow">Portal del paciente</span><h1>Hola, {data.patient.firstName}</h1><p>Información práctica de tu proceso, sin notas clínicas internas.</p></div><button onClick={logout} className="portal-logout"><Icon name="logout" size={18}/>Cerrar sesión</button></header>
+ return <main className="portal-shell">{portalLogout.notice}<header className="portal-header"><div><span className="eyebrow">Portal del paciente</span><h1>Hola, {data.patient.firstName}</h1><p>Información práctica de tu proceso, sin notas clínicas internas.</p></div><button onClick={portalLogout.start} className="portal-logout"><Icon name="logout" size={18}/>Cerrar sesión</button></header>
  {error&&<div className="agenda-error">{error}</div>}{message&&<div className="patient-save-state">{message}</div>}
  {/* Avisos sin leer (p. ej. «Tu cita ha cambiado») arriba: en el móvil la tarjeta de notificaciones queda al final. */}
  {unreadPortal.length>0&&<a href="#notificaciones" className="portal-unread-notice" aria-label={`${unreadPortal.length===1?'Tienes 1 aviso nuevo':`Tienes ${unreadPortal.length} avisos nuevos`}: ${unreadPortal[0].title}. Ver notificaciones`}><span className="portal-unread-icon" aria-hidden="true"><Icon name="bell" size={18}/></span><span><strong>{unreadPortal[0].title}</strong><small>{unreadPortal[0].body}</small>{unreadPortal.length>1&&<small>y {unreadPortal.length-1} {unreadPortal.length===2?'aviso más':'avisos más'}</small>}</span><Icon name="chevronRight" size={18}/></a>}
