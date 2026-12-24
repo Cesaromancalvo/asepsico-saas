@@ -12,7 +12,8 @@ import { PANEL_PATH, usePlatformAdmin } from '../lib/platform-waitlist';
 import { useTrialSpace } from '../lib/environment';
 import { PATIENT_REMINDERS_PATH } from '../lib/patient-reminders';
 import Icon, { IconName } from './Icon';
-import MobileAccount from './MobileAccount';
+import MobileAccount, { ACCOUNT_PATH } from './MobileAccount';
+import MobileNav from './MobileNav';
 import { BellButton, NotificationPanel, useNotificationBell } from './NotificationBell';
 import BrandMark from './BrandMark';
 import { useStaffLogout } from './useLogout';
@@ -37,10 +38,11 @@ function useSidebarCollapsed(): boolean {
 // adminOnly: solo OWNER/ADMIN. processAccess: roles que entran en procesos y mensajes (no ASSISTANT).
 // trialOnly: solo en el espacio de prueba (fuera, la función sigue apagada y no se ofrece).
 // noAssistant: recepción no lo gestiona (el QR de alta es de cada profesional).
-type NavItem = { href: string; label: string; icon: IconName; adminOnly?: boolean; processAccess?: boolean; noAssistant?: boolean; trialOnly?: boolean; pendingBadge?: boolean };
+export type NavItem = { href: string; label: string; icon: IconName; adminOnly?: boolean; processAccess?: boolean; noAssistant?: boolean; trialOnly?: boolean; pendingBadge?: boolean };
 // Grupos (spec fase 2, D1): lo diario arriba y lo administrativo abajo. Mismos apartados, rutas y
 // visibilidad por rol que la lista plana anterior; solo cambia el orden.
-const navigationGroups: { id: string; label: string; items: NavItem[] }[] = [
+export type NavGroup = { id: string; label: string; items: NavItem[] };
+const navigationGroups: NavGroup[] = [
   {
     id: 'dia',
     label: 'Día a día',
@@ -229,7 +231,7 @@ export default function Sidebar() {
         </button>
       </div>
     </aside>
-    {/* Móvil: la barra lateral es la barra inferior; marca, campana y tu cuenta van en esta barra superior. */}
+    {/* Móvil (700 px o menos): en vez de la barra lateral, una barra inferior y «Más»; marca, campana y tu cuenta van en esta barra superior. */}
     <div className="mobile-topbar">
       <Link href="/" className="mobile-topbar-brand">
         <BrandMark />
@@ -237,9 +239,10 @@ export default function Sidebar() {
       </Link>
       <div className="mobile-topbar-actions">
         {viewer?.role && <BellButton bell={bell} placement="topbar" controlsId={bellPanelId} />}
-        <MobileAccount name={displayName} role={roleName} initials={initials} pathname={pathname} termsPending={Boolean(terms?.acceptanceRequired)} onLogout={staffLogout.start} />
+        <MobileAccount name={displayName} role={roleName} initials={initials} accountActive={isActive(ACCOUNT_PATH)} pathname={pathname} termsPending={Boolean(terms?.acceptanceRequired)} onLogout={staffLogout.start} />
       </div>
     </div>
+    <MobileNav groups={groups} known={Boolean(viewer?.role)} isActive={isActive} pending={pending} onOpen={() => bell.close(false)} />
     {staffLogout.notice}
     <NotificationPanel bell={bell} id={bellPanelId} />
     {sessionExpired && (

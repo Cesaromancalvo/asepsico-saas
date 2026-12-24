@@ -3,13 +3,16 @@ import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
 
-type Props = { name: string; role: string; initials: string; pathname: string; termsPending: boolean; onLogout: () => void };
+/** «Mi cuenta»: en el móvil va aquí y no se repite en «Más». */
+export const ACCOUNT_PATH = '/settings/security';
+
+type Props = { name: string; role: string; initials: string; pathname: string; accountActive?: boolean; termsPending: boolean; onLogout: () => void };
 
 /**
  * Tu cuenta en el móvil (700 px o menos): lo que en escritorio está al pie de la barra lateral, que ahí no
- * se ve. El botón va en la barra superior, junto a la campana, y despliega quién eres y «Cerrar sesión».
+ * se ve. El botón va en la barra superior, junto a la campana, y despliega quién eres, «Mi cuenta» y «Cerrar sesión».
  */
-export default function MobileAccount({ name, role, initials, pathname, termsPending, onLogout }: Props) {
+export default function MobileAccount({ name, role, initials, pathname, accountActive, termsPending, onLogout }: Props) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -52,6 +55,7 @@ export default function MobileAccount({ name, role, initials, pathname, termsPen
               Tienes condiciones nuevas pendientes de aceptar. <Link href="/terms">Revisar y aceptar</Link>
             </p>
           )}
+          <Link href={ACCOUNT_PATH} className="mobile-account-link" aria-current={accountActive ? 'page' : undefined} onClick={() => setOpen(false)}><Icon name="shield" size={20} />Mi cuenta</Link>
           <button type="button" className="mobile-account-logout" onClick={onLogout}><Icon name="logout" size={20} />Cerrar sesión</button>
         </div>
       )}

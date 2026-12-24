@@ -5,6 +5,7 @@ import './exceptional-access.css';
 import './portal-signup.css';
 import './platform-waitlist.css';
 import './staff-notifications.css';
+import './mobile-nav.css';
 import './pmf-m1-m2.css';
 import './citas-periodicas.css';
 import DemoBanner from '@/components/DemoBanner';
