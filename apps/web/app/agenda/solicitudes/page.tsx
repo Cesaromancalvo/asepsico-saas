@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RejectionReason, StaffAppointmentRequestContract } from '@asepsico/contracts';
 import Sidebar from '@/components/Sidebar';
 import RequestCard from '@/components/RequestCard';
@@ -10,6 +10,7 @@ import Icon, { EmptyState } from '@/components/Icon';
 import { ApiError } from '@/lib/api';
 import { approveRequest, listRequests, notifyPendingChanged, rejectRequest } from '@/lib/booking-client';
 import { isForbidden, useViewer } from '@/lib/clinical';
+import { useLatestRequest } from '@/lib/latest-request';
 
 type Tab = 'PENDING' | 'HISTORY';
 type State = 'loading' | 'ready' | 'error' | 'forbidden';
@@ -35,19 +36,26 @@ export default function RequestsPage() {
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState<StaffAppointmentRequestContract | null>(null);
 
+  const begin = useLatestRequest();
+  // Al terminar una acción se recarga la pestaña que se está viendo, no la que había al empezarla.
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
   const load = useCallback(async (which: Tab) => {
+    const isLatest = begin();
     setState('loading');
     setError('');
     try {
       const rows = await listRequests(which === 'PENDING' ? 'PENDING' : undefined);
+      if (!isLatest()) return;
       setItems(which === 'PENDING' ? rows.filter((r) => r.status === 'PENDING') : rows.filter((r) => r.status !== 'PENDING'));
       setState('ready');
     } catch (err) {
+      if (!isLatest()) return;
       if (isForbidden(err)) { setState('forbidden'); return; }
       setError(err instanceof Error && err.message ? err.message : 'No se pudieron cargar las solicitudes.');
       setState('error');
     }
-  }, []);
+  }, [begin]);
 
   useEffect(() => { void load(tab); }, [tab, load]);
 
@@ -62,7 +70,7 @@ export default function RequestsPage() {
     } finally {
       setBusy(false);
       notifyPendingChanged();
-      await load(tab);
+      await load(tabRef.current);
     }
   }
 
@@ -73,7 +81,7 @@ export default function RequestsPage() {
       setStatus('Solicitud rechazada. El paciente verá el motivo en su portal.');
       setError('');
       notifyPendingChanged();
-      await load(tab);
+      await load(tabRef.current);
       return null;
     } catch (err) {
       return err instanceof Error && err.message ? err.message : 'No se pudo rechazar la solicitud.';
