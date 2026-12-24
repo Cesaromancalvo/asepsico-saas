@@ -1,5 +1,6 @@
 import { currentPath, loginHref, skipsLoginRedirect, sessionEndedLoginHref, termsHref } from './login-redirect';
 import { sameOwner } from './session-owner';
+import { oneTabAtATime } from './tab-lock';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
@@ -206,13 +207,19 @@ export type ApiOptions = {
 };
 
 /**
- * Una sola renovación a la vez. Cada una gasta el refresh token: si dos peticiones con el acceso caducado
- * renuevan en paralelo, la API ve el mismo token dos veces, lo da por robado y cierra la sesión entera.
+ * Una sola renovación a la vez, también entre pestañas. Cada una gasta el refresh token: si dos renuevan a la
+ * vez, la API ve el mismo token dos veces, lo da por robado y cierra la sesión entera.
  */
 let renewing: Promise<Response> | null = null;
 
 function renew(): Promise<Response> {
-  renewing ??= request('/auth/refresh', { method: 'POST' }).finally(() => { renewing = null; });
+  if (renewing) return renewing;
+  const before = readCookie('csrf_token');
+  renewing = oneTabAtATime('asepsico:renovar-sesion', async () => {
+    // Cada renovación cambia `csrf_token`: si mientras se esperaba el turno ha cambiado, ya lo ha hecho otra pestaña.
+    const now = readCookie('csrf_token');
+    return now && now !== before ? new Response(null, { status: 204 }) : request('/auth/refresh', { method: 'POST' });
+  }).finally(() => { renewing = null; });
   return renewing;
 }
 
