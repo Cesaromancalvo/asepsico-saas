@@ -205,12 +205,23 @@ export type ApiOptions = {
   background?: boolean;
 };
 
+/**
+ * Una sola renovación a la vez. Cada una gasta el refresh token: si dos peticiones con el acceso caducado
+ * renuevan en paralelo, la API ve el mismo token dos veces, lo da por robado y cierra la sesión entera.
+ */
+let renewing: Promise<Response> | null = null;
+
+function renew(): Promise<Response> {
+  renewing ??= request('/auth/refresh', { method: 'POST' }).finally(() => { renewing = null; });
+  return renewing;
+}
+
 export async function api<T>(path: string, init: RequestInit = {}, options: ApiOptions = {}): Promise<T> {
   await stopIfAnotherOwner(path);
   let response = await request<T>(path, init);
   let refreshFailed = false;
   if (await shouldRefresh(path, response)) {
-    const refreshed = await request('/auth/refresh', { method: 'POST' });
+    const refreshed = await renew();
     if (refreshed.ok) {
       await stopIfAnotherOwner(path); // la renovación usa la cookie del navegador: puede ser la de otra persona
       response = await request<T>(path, init);
@@ -250,12 +261,21 @@ export async function api<T>(path: string, init: RequestInit = {}, options: ApiO
  */
 export async function refreshSession(): Promise<boolean> {
   try {
-    return (await request('/auth/refresh', { method: 'POST' })).ok;
+    return (await renew()).ok;
   } catch {
     return false;
   }
 }
 
+/**
+ * Cierra la sesión en la API. Con el acceso caducado (15 min) contesta 401 sin cerrar nada y la sesión se
+ * podía seguir renovando desde ese navegador: se renueva y se repite. Lanza si no ha quedado cerrada.
+ */
 export async function logout() {
-  await request('/auth/logout', { method: 'POST' });
+  let response = await request('/auth/logout', { method: 'POST' });
+  if (response.status === 401) {
+    if ((await renew()).status === 401) return; // no queda sesión que cerrar
+    response = await request('/auth/logout', { method: 'POST' });
+  }
+  if (!response.ok) throw new ApiError('No se ha podido cerrar la sesión.', response.status);
 }
