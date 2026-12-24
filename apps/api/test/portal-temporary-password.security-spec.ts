@@ -10,6 +10,7 @@ import request = require('supertest');
 import { encryptField } from '../src/common/crypto/field-encryption';
 import { PrismaService } from '../src/database/prisma.service';
 import { PortalGuard } from '../src/portal/portal.guard';
+import { portalPasswordFingerprint } from '../src/portal/portal-password-fingerprint.util';
 import { PortalService } from '../src/portal/portal.service';
 import { fakeClinicalDb } from './support/fake-clinical-db';
 
@@ -50,11 +51,12 @@ describe('Portal con contraseña temporal', () => {
   let cookie: string;
 
   beforeEach(async () => {
+    const temporaryHash = await hash(TEMPORARY, 4);
     const child = { workspaceId: WS, patientId: 'pat-1', createdAt: at, updatedAt: at };
     db = fakeClinicalDb({
       workspace: [{ id: WS, name: 'Consulta ficticia' }],
       patient: [{ id: 'pat-1', workspaceId: WS, firstName: 'Paciente', lastName: 'Ficticio', email: 'p@example.test', phone: null, status: 'ACTIVE', deletedAt: null, portalAccessMode: 'SHARED' }],
-      patientPortalAccount: [{ id: 'cuenta-1', workspaceId: WS, patientId: 'pat-1', isActive: true, accessorType: 'PATIENT', mustChangePassword: true, passwordHash: await hash(TEMPORARY, 4) }],
+      patientPortalAccount: [{ id: 'cuenta-1', workspaceId: WS, patientId: 'pat-1', email: 'p@example.test', isActive: true, accessorType: 'PATIENT', mustChangePassword: true, passwordHash: temporaryHash }],
       therapeuticTask: [{ ...child, id: 't1', title: encryptField('Tarea ficticia'), instructions: null, clinicianNotes: null, patientFeedback: null, reviewComment: null, status: 'PENDING', assignedAt: at }],
       session: [{ ...child, id: 's1', status: 'SCHEDULED', startsAt: new Date(Date.now() + 3_600_000), endsAt: new Date(Date.now() + 7_200_000), type: 'INDIVIDUAL' }],
       consentRecord: [{ ...child, id: 'c1', title: 'Consentimiento ficticio', status: 'SIGNED' }],
@@ -70,7 +72,7 @@ describe('Portal con contraseña temporal', () => {
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
     await app.listen(0, '127.0.0.1');
-    const token = await jwt.signAsync({ kind: 'patient_portal', portalAccountId: 'cuenta-1', patientId: 'pat-1', workspaceId: WS, accessorType: 'PATIENT' });
+    const token = await jwt.signAsync({ kind: 'patient_portal', portalAccountId: 'cuenta-1', patientId: 'pat-1', workspaceId: WS, accessorType: 'PATIENT', pwf: portalPasswordFingerprint('cuenta-1', temporaryHash) });
     cookie = `portal_access_token=${token}; csrf_token=${CSRF}`;
   });
   afterEach(() => app.close());
@@ -108,8 +110,44 @@ describe('Portal con contraseña temporal', () => {
     expect((await call('GET /portal/export-data')).status).toBe(403);
   });
 
-  it('al cambiarla, la misma sesión pasa a ver su portal completo', async () => {
-    expect((await call('PATCH /portal/password', { currentPassword: TEMPORARY, newPassword: OWN })).status).toBe(200);
+  const changeIt = () => call('PATCH /portal/password', { currentPassword: TEMPORARY, newPassword: OWN });
+  /** Cookies que deja una respuesta, como las guardaría el navegador. */
+  const jar = (res: any) => (res.headers['set-cookie'] as unknown as string[]).filter((c) => !/Expires=Thu, 01 Jan 1970/.test(c));
+  const useCookies = (res: any) => { cookie = jar(res).map((c) => c.split(';')[0]).join('; ').replace(/csrf_token=[^;]*/, `csrf_token=${CSRF}`); };
+  const login = (password: string) => request(app.getHttpServer()).post('/api/v1/portal/auth/login').send({ email: 'p@example.test', password });
+
+  it('al cambiarla, el token anterior deja de valer en todas las rutas y no se devuelve en el cuerpo', async () => {
+    const res = await changeIt();
+    expect(res.body).toEqual({ ok: true });
+    expect(jar(res).map((c) => c.split('=')[0]).sort()).toEqual(['csrf_token', 'portal_access_token']);
+    for (const { route } of portalRoutes) expect({ route, status: (await call(route)).status }).toEqual({ route, status: 401 });
+  });
+
+  it('un cambio posterior también cierra las demás sesiones', async () => {
+    useCookies(await changeIt());
+    const other = await login(OWN);
+    expect(other.status).toBeLessThan(300);
+    expect((await call('PATCH /portal/password', { currentPassword: OWN, newPassword: 'TerceraFicticia1' })).status).toBe(200);
+    useCookies(other);
+    expect((await call('GET /portal/dashboard')).status).toBe(401);
+  });
+
+  it('un cambio rechazado no emite cookies ni cierra la sesión', async () => {
+    const res = await call('PATCH /portal/password', { currentPassword: 'Otra-Ficticia-1', newPassword: OWN });
+    expect(res.headers['set-cookie']).toBeUndefined();
+    expect((await call('GET /portal/dashboard')).status).toBe(200);
+  });
+
+  it('el login con la temporal solo dice que hay que cambiarla; después, sin el estado del paciente', async () => {
+    expect((await login(TEMPORARY)).body).toEqual({ mustChangePassword: true });
+    await changeIt();
+    expect((await login(OWN)).body).toEqual({ mustChangePassword: false, patient: { id: 'pat-1', firstName: 'Paciente', lastName: 'Ficticio' } });
+  });
+
+  it('al cambiarla, el navegador que lo hace pasa a ver su portal completo', async () => {
+    const changed = await changeIt();
+    expect(changed.status).toBe(200);
+    useCookies(changed);
     const res = await call('GET /portal/dashboard');
     expect(res.body).toMatchObject({ mustChangePassword: false, accessorType: 'PATIENT', patient: { firstName: 'Paciente' } });
     expect([res.body.sessions, res.body.tasks, res.body.consents, res.body.invoices].map((rows) => rows.length)).toEqual([1, 1, 1, 1]);

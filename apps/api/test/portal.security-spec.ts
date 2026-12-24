@@ -5,6 +5,7 @@ import * as cookieParser from 'cookie-parser';
 import request = require('supertest');
 import * as bcrypt from 'bcryptjs';
 import { PortalService } from '../src/portal/portal.service';
+import { portalPasswordFingerprint } from '../src/portal/portal-password-fingerprint.util';
 import { PortalController } from '../src/portal/portal.controller';
 import { PortalGuard } from '../src/portal/portal.guard';
 import { CsrfGuard } from '../src/common/guards/csrf.guard';
@@ -67,7 +68,7 @@ describe('Patient portal usability persistence',()=>{
     const prisma=prismaMock(); const currentHash=await bcrypt.hash('Temporary1234',4);
     prisma.patientPortalAccount.findFirst.mockResolvedValue({id:'a1',isActive:true,passwordHash:currentHash});
     const result=await new PortalService(prisma,jwt).changePassword({portalAccountId:'a1',patientId:'p1',workspaceId:'ws-1'},{currentPassword:'Temporary1234',newPassword:'Permanent1234'} as any);
-    expect(result).toEqual({ok:true});
+    expect(result).toEqual({accessToken:'portal-token'});
     const update=prisma.patientPortalAccount.updateMany.mock.calls[0][0];
     expect(update.where).toEqual(expect.objectContaining({id:'a1',patientId:'p1',workspaceId:'ws-1'}));
     expect(update.data.mustChangePassword).toBe(false);
@@ -320,15 +321,16 @@ describe('PortalGuard rejects revoked or no-longer-allowed accounts with a still
   const jwtService=new JwtService({secret:'portal-guard-test-secret-with-enough-length'});
   // Estado de BD simulado que consulta el guard.
   let dbAccount:any=null;
+  const HASH='hash-ficticio';
   const prisma:any={patientPortalAccount:{findFirst:jest.fn(async({where}:any)=>{
     if(!dbAccount) return null;
     const matches=dbAccount.id===where.id&&dbAccount.patientId===where.patientId&&dbAccount.workspaceId===where.workspaceId&&(where.isActive===undefined||dbAccount.isActive===where.isActive);
-    return matches?{accessorType:dbAccount.accessorType,patient:dbAccount.patient}:null;
+    return matches?{accessorType:dbAccount.accessorType,passwordHash:dbAccount.passwordHash,patient:dbAccount.patient}:null;
   })}};
   const service:any={
     dashboard:jest.fn().mockResolvedValue({ok:true}), exportData:jest.fn().mockResolvedValue({ok:true}),
     requestDeletion:jest.fn().mockResolvedValue({ok:true}), saveTaskProgress:jest.fn().mockResolvedValue({ok:true}),
-    submitTask:jest.fn().mockResolvedValue({ok:true}), changePassword:jest.fn().mockResolvedValue({ok:true}),
+    submitTask:jest.fn().mockResolvedValue({ok:true}), changePassword:jest.fn().mockResolvedValue({accessToken:'token-nuevo'}),
   };
   const routes:[string,string,any?][]=[
     ['get','/api/v1/portal/dashboard'],
@@ -353,13 +355,13 @@ describe('PortalGuard rejects revoked or no-longer-allowed accounts with a still
   afterAll(()=>app.close());
   beforeEach(()=>{ Object.values(service).forEach((fn:any)=>fn.mockClear()); });
 
-  async function call(method:string,path:string,body:any,accessorType:'PATIENT'|'GUARDIAN'){
-    const token=await jwtService.signAsync({kind:'patient_portal',portalAccountId:'acc-1',patientId:'p1',workspaceId:'ws-1',accessorType},{expiresIn:'30m'});
+  async function call(method:string,path:string,body:any,accessorType:'PATIENT'|'GUARDIAN',fingerprint:string|null=portalPasswordFingerprint('acc-1',HASH)){
+    const token=await jwtService.signAsync({kind:'patient_portal',portalAccountId:'acc-1',patientId:'p1',workspaceId:'ws-1',accessorType,...(fingerprint===null?{}:{pwf:fingerprint})},{expiresIn:'30m'});
     let r=(request(app.getHttpServer()) as any)[method](path).set('Cookie',[`portal_access_token=${token}`,'csrf_token=csrf-ficticio']).set('x-csrf-token','csrf-ficticio');
     if(body!==undefined) r=r.send(body);
     return r;
   }
-  const account=(over:any={})=>({id:'acc-1',patientId:'p1',workspaceId:'ws-1',accessorType:'PATIENT',isActive:true,patient:{workspaceId:'ws-1',deletedAt:null,portalAccessMode:'PATIENT_ONLY'},...over});
+  const account=(over:any={})=>({id:'acc-1',patientId:'p1',workspaceId:'ws-1',accessorType:'PATIENT',isActive:true,passwordHash:HASH,patient:{workspaceId:'ws-1',deletedAt:null,portalAccessMode:'PATIENT_ONLY'},...over});
   const noServiceCalled=()=>Object.values(service).forEach((fn:any)=>expect(fn).not.toHaveBeenCalled());
 
   it('control: an active account allowed by the access mode passes on every route',async()=>{
@@ -376,6 +378,12 @@ describe('PortalGuard rejects revoked or no-longer-allowed accounts with a still
   it('inherited active GUARDIAN account on a PATIENT_ONLY patient -> 401',async()=>{
     dbAccount=account({accessorType:'GUARDIAN'});
     for(const [method,path,body] of routes){ const res=await call(method,path,body,'GUARDIAN'); expect({path,status:res.status}).toEqual({path,status:401}); }
+    noServiceCalled();
+  });
+
+  it.each([['no fingerprint',null],['the fingerprint of another password',portalPasswordFingerprint('acc-1','otro-hash')],['the fingerprint of another account',portalPasswordFingerprint('acc-2',HASH)],['an empty fingerprint','']])('token with %s -> 401 on every route',async(_name,fingerprint)=>{
+    dbAccount=account();
+    for(const [method,path,body] of routes){ const res=await call(method,path,body,'PATIENT',fingerprint); expect({path,status:res.status}).toEqual({path,status:401}); }
     noServiceCalled();
   });
 

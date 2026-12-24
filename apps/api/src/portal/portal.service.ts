@@ -26,6 +26,7 @@ import { SaveTaskProgressDto } from './dto/task-response.dto';
 import { withdrawPendingRequestsOfPatient } from '../scheduling/appointment-request-lifecycle.util';
 import { PORTAL_UPCOMING_SESSIONS_LIMIT } from '../scheduling/booking-config.util';
 import { accessModesAllowing, isAccessorAllowed, isPatientPortalOpen, PORTAL_CLOSED_PATIENT_STATUSES } from './portal-access-mode.util';
+import { portalPasswordFingerprint } from './portal-password-fingerprint.util';
 
 @Injectable()
 export class PortalService {
@@ -186,14 +187,11 @@ export class PortalService {
       throw new UnauthorizedException('Credenciales incorrectas');
     }
     await (this.prisma as any).patientPortalAccount.updateMany({ where:accountScope, data:{ failedLoginAttempts:0, lockedUntil:null, lastLoginAt:new Date() } });
-    const accessToken = await this.jwt.signAsync({
-      kind:'patient_portal',
-      portalAccountId:account.id,
-      patientId:account.patientId,
-      workspaceId:account.workspaceId,
-      accessorType:account.accessorType,
-    }, { expiresIn:'30m' });
-    return { accessToken, patient:account.patient, mustChangePassword:account.mustChangePassword, accessorType:account.accessorType, guardianName:account.guardianName };
+    const accessToken = await this.signAccessToken(account, account.passwordHash);
+    // Con la contraseña temporal, que también conoce quien la creó, no se devuelve ningún dato del paciente.
+    if (account.mustChangePassword) return { accessToken, mustChangePassword:true };
+    const { id, firstName, lastName } = account.patient;
+    return { accessToken, patient:{ id, firstName, lastName }, mustChangePassword:false };
   }
 
   async dashboard(portal: any) {
@@ -348,6 +346,19 @@ export class PortalService {
       if (!count) throw new BadRequestException('Contraseña actual incorrecta');
       await tx.auditLog.create({ data:{ workspaceId:portal.workspaceId, actorId:null, action:'PORTAL_PASSWORD_CHANGED', entityType:'PatientPortalAccount', entityId:account.id, metadata:{ patientId:portal.patientId } } });
     });
-    return { ok:true };
+    // Los tokens anteriores dejan de valer (llevan la huella de la contraseña antigua): este navegador recibe otro.
+    return { accessToken:await this.signAccessToken(account, passwordHash) };
+  }
+
+  /** Token de sesión del portal, ligado a la contraseña con la que se emite (lo comprueba PortalGuard). */
+  private signAccessToken(account:{ id:string; patientId:string; workspaceId:string; accessorType:string }, passwordHash:string) {
+    return this.jwt.signAsync({
+      kind:'patient_portal',
+      portalAccountId:account.id,
+      patientId:account.patientId,
+      workspaceId:account.workspaceId,
+      accessorType:account.accessorType,
+      pwf:portalPasswordFingerprint(account.id, passwordHash),
+    }, { expiresIn:'30m' });
   }
 }

@@ -2,6 +2,7 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetad
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../database/prisma.service';
 import { isAccessorAllowed, isPatientPortalOpen } from './portal-access-mode.util';
+import { matchesPortalPassword } from './portal-password-fingerprint.util';
 
 const VALID_ACCESSOR_TYPES = new Set(['PATIENT', 'GUARDIAN']);
 
@@ -44,11 +45,13 @@ export class PortalGuard implements CanActivate {
     // cuenta admitido por el modo de acceso actual del paciente.
     const account = await (this.prisma as any).patientPortalAccount.findFirst({
       where: { id: payload.portalAccountId, patientId: payload.patientId, workspaceId: payload.workspaceId, isActive: true },
-      select: { accessorType: true, mustChangePassword: true, patient: { select: { workspaceId: true, deletedAt: true, status: true, portalAccessMode: true } } },
+      select: { accessorType: true, mustChangePassword: true, passwordHash: true, patient: { select: { workspaceId: true, deletedAt: true, status: true, portalAccessMode: true } } },
     });
     if (
       !account ||
       account.accessorType !== payload.accessorType ||
+      // Emitido con otra contraseña, o antes de que los tokens llevaran la huella.
+      !matchesPortalPassword(payload.pwf, payload.portalAccountId, account.passwordHash) ||
       !account.patient ||
       account.patient.workspaceId !== payload.workspaceId ||
       account.patient.deletedAt ||

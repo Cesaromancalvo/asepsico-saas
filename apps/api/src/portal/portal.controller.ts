@@ -13,10 +13,8 @@ import { PortalService } from './portal.service';
 export class PortalController {
   constructor(private readonly service:PortalService) {}
 
-  @Post('portal/auth/login')
-  async login(@Body() dto:PortalLoginDto, @Res({passthrough:true}) res:Response) {
-    const result = await this.service.login(dto);
-    res.cookie('portal_access_token', result.accessToken, { httpOnly:true, secure:process.env.NODE_ENV==='production', sameSite:'lax', path:'/api/v1/portal', maxAge:30*60*1000 });
+  private setSessionCookies(res:Response, accessToken:string) {
+    res.cookie('portal_access_token', accessToken, { httpOnly:true, secure:process.env.NODE_ENV==='production', sameSite:'lax', path:'/api/v1/portal', maxAge:30*60*1000 });
     // csrf_token con COOKIE_DOMAIN (p. ej. .asepsico.es): la web (app.) tiene que poder leerlo
     // con document.cookie para reenviarlo en x-csrf-token. portal_access_token sigue host-only
     // en la API: es httpOnly y solo lo necesita la API. Con COOKIE_DOMAIN se borra antes el
@@ -24,6 +22,12 @@ export class PortalController {
     // nuevo, el navegador enviaría los dos y el double-submit podría comparar con el antiguo.
     if (process.env.COOKIE_DOMAIN) res.clearCookie('csrf_token', { secure:process.env.NODE_ENV==='production', sameSite:'lax', path:'/' });
     res.cookie('csrf_token', randomBytes(32).toString('base64url'), { httpOnly:false, secure:process.env.NODE_ENV==='production', sameSite:'lax', path:'/', domain:process.env.COOKIE_DOMAIN || undefined, maxAge:30*60*1000 });
+  }
+
+  @Post('portal/auth/login')
+  async login(@Body() dto:PortalLoginDto, @Res({passthrough:true}) res:Response) {
+    const result = await this.service.login(dto);
+    this.setSessionCookies(res, result.accessToken);
     return { patient:result.patient, mustChangePassword:result.mustChangePassword };
   }
 
@@ -46,7 +50,11 @@ export class PortalController {
   submitTask(@Req() req:any,@Param('taskId') taskId:string){return this.service.submitTask(req.portalUser,taskId);}
 
   @Patch('portal/password') @AllowTemporaryPassword() @UseGuards(PortalGuard, CsrfGuard)
-  changePassword(@Req() req:any, @Body() dto:ChangePortalPasswordDto) { return this.service.changePassword(req.portalUser,dto); }
+  async changePassword(@Req() req:any, @Body() dto:ChangePortalPasswordDto, @Res({passthrough:true}) res:Response) {
+    const { accessToken } = await this.service.changePassword(req.portalUser,dto);
+    this.setSessionCookies(res, accessToken);
+    return { ok:true };
+  }
 
   @Get('patients/:patientId/portal-accounts') @UseGuards(JwtAuthGuard)
   listAccounts(@Req() req:any, @Param('patientId') patientId:string) { return this.service.listAccounts(req.user.workspaceId, req.user, patientId); }
