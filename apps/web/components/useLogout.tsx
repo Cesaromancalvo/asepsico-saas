@@ -14,7 +14,7 @@ type Step = 'open' | 'closing' | 'offline' | 'failed' | 'closed';
 const FAILED = 'No se ha podido cerrar la sesión. Vuelve a intentarlo.';
 const TEXT: Record<Exclude<Step, 'open'>, { title: string; body: string }> = {
   closing: { title: 'Cerrando sesión…', body: 'Espera un momento antes de dejar el dispositivo.' },
-  offline: { title: FAILED, body: 'No hay conexión con AsePsico y tu sesión sigue abierta en este dispositivo. Comprueba la conexión antes de reintentar.' },
+  offline: { title: FAILED, body: 'No hay conexión con AsePsico y puede que tu sesión siga abierta en este dispositivo. Comprueba la conexión antes de reintentar.' },
   failed: { title: FAILED, body: 'Ha habido un problema en AsePsico y tu sesión sigue abierta en este dispositivo.' },
   closed: { title: 'Sesión cerrada', body: 'Ya puedes dejar este dispositivo.' },
 };
@@ -71,7 +71,13 @@ function LogoutNotice({ step, retry, goLogin }: { step: Exclude<Step, 'open'>; r
   );
 }
 
-/** El cierre del área profesional (barra lateral y condiciones nuevas). */
+/**
+ * El cierre del área profesional (barra lateral y condiciones nuevas).
+ *
+ * OJO: si se cancela «¿Salir sin guardar?», la pantalla vuelve a verse con la sesión ya cerrada. Hoy solo
+ * pregunta Disponibilidad, que no tiene datos de pacientes. Si una pantalla con datos de pacientes añade el
+ * aviso de cambios sin guardar, hay que preguntar ANTES de cerrar y no volver a mostrar nada después.
+ */
 export function useStaffLogout() {
   return useLogout(logout, (stay) => {
     announceLogout();
