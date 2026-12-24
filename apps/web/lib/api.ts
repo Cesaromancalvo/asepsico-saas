@@ -1,5 +1,6 @@
 import { currentPath, loginHref, skipsLoginRedirect, sessionEndedLoginHref, termsHref } from './login-redirect';
 import { sameOwner } from './session-owner';
+import { oneTabAtATime } from './tab-lock';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
@@ -206,13 +207,19 @@ export type ApiOptions = {
 };
 
 /**
- * Una sola renovación a la vez. Cada una gasta el refresh token: si dos peticiones con el acceso caducado
- * renuevan en paralelo, la API ve el mismo token dos veces, lo da por robado y cierra la sesión entera.
+ * Una sola renovación a la vez, también entre pestañas. Cada una gasta el refresh token: si dos renuevan a la
+ * vez, la API ve el mismo token dos veces, lo da por robado y cierra la sesión entera.
  */
 let renewing: Promise<Response> | null = null;
 
 function renew(): Promise<Response> {
-  renewing ??= request('/auth/refresh', { method: 'POST' }).finally(() => { renewing = null; });
+  if (renewing) return renewing;
+  const before = readCookie('csrf_token');
+  renewing = oneTabAtATime('asepsico:renovar-sesion', async () => {
+    // Cada renovación cambia `csrf_token`: si mientras se esperaba el turno ha cambiado, ya lo ha hecho otra pestaña.
+    const now = readCookie('csrf_token');
+    return now && now !== before ? new Response(null, { status: 204 }) : request('/auth/refresh', { method: 'POST' });
+  }).finally(() => { renewing = null; });
   return renewing;
 }
 
@@ -269,11 +276,12 @@ export async function refreshSession(): Promise<boolean> {
 
 /**
  * Cierra la sesión en la API. Con el acceso caducado (15 min) contesta 401 sin cerrar nada y la sesión se
- * podía seguir renovando desde ese navegador: se renueva y se repite. Lanza si no ha quedado cerrada.
+ * podía seguir renovando desde ese navegador: se renueva y se repite, una vez. Lo mismo con el 403, cuando falta
+ * `csrf_token` o ya no es el bueno: al renovar llega uno nuevo. Lanza si no ha quedado cerrada.
  */
 export async function logout() {
   let response = await request('/auth/logout', { method: 'POST' });
-  if (response.status === 401) {
+  if (response.status === 401 || response.status === 403) {
     if ((await renew()).status === 401) return; // no queda sesión que cerrar
     response = await request('/auth/logout', { method: 'POST' });
   }
