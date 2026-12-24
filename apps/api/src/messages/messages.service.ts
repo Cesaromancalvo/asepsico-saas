@@ -1,9 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { encryptField } from '../common/crypto/field-encryption';
 import { decryptMessage } from '../common/crypto/clinical-crypto';
-import { SendMessageDto, UpdateConversationDto } from './dto/message.dto';
+import { SendMessageDto, SendProfessionalMessageDto, UpdateConversationDto } from './dto/message.dto';
 import { routeToActiveMembers } from '../workspace-members/notification-recipients.util';
 import { ClinicalAccessService, ClinicalScope, messageWindowFilter } from '../clinical-access/clinical-access.service';
 import { CLINICAL_PROCESS_ORDER } from '../clinical-processes/clinical-process-order.util';
@@ -19,8 +19,12 @@ const CONVERSATION_METADATA_SELECT = {
   patient: { select: { id: true, firstName: true, lastName: true, status: true } },
 } as const;
 
+/** 409 al enviar: el hilo que se está viendo no es el de la conversación de destino. */
+export const CONVERSATION_PATIENT_MISMATCH = 'CONVERSATION_PATIENT_MISMATCH';
+
 @Injectable()
 export class MessagesService {
+  private readonly logger = new Logger(MessagesService.name);
   private readonly access: ClinicalAccessService;
 
   constructor(private readonly prisma: PrismaService, @Optional() access?: ClinicalAccessService) {
@@ -175,12 +179,19 @@ export class MessagesService {
     });
   }
 
-  async send(workspaceId: string, actor: AuthUser, conversationId: string, dto: SendMessageDto) {
+  async send(workspaceId: string, actor: AuthUser, conversationId: string, dto: SendProfessionalMessageDto) {
     await this.assertClinicalRole(workspaceId, actor);
     this.validateAttachment(dto);
     const conversation = await this.p().conversation.findFirst({ where: { id: conversationId, workspaceId } });
     if (!conversation) throw new NotFoundException('Conversación no encontrada');
     await this.assertTreating(workspaceId, actor, conversation.patientId, 'patient-messages-send');
+    if (dto.patientId !== undefined && dto.patientId !== conversation.patientId) {
+      await this.auditPatientMismatch(workspaceId, actor, conversation, dto.patientId);
+      throw new ConflictException({
+        statusCode: 409, code: CONVERSATION_PATIENT_MISMATCH,
+        message: 'El mensaje no se ha enviado: la conversación abierta ha cambiado. Vuelve a abrirla y revisa a quién escribes.',
+      });
+    }
     if (conversation.status !== 'OPEN') throw new BadRequestException('La conversación está cerrada');
     const body = dto.body.trim();
     if (!body) throw new BadRequestException('El mensaje no puede estar vacío');
@@ -189,6 +200,23 @@ export class MessagesService {
     await this.p().notification.createMany({ data: [{ workspaceId, audience: 'PATIENT', patientId: conversation.patientId, type: 'SYSTEM', title: 'Nuevo mensaje', body: 'Tienes un nuevo mensaje de tu profesional.', actionUrl: '/portal', status: 'SENT', scheduledAt: new Date(), sentAt: new Date(), dedupeKey: `message:${message.id}:patient` }], skipDuplicates: true });
     await this.prisma.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'MESSAGE_SENT', entityType: 'Message', entityId: message.id, metadata: { conversationId, patientId: conversation.patientId, hasAttachment: Boolean(dto.attachmentKey) } } });
     return this.decryptMessage(message);
+  }
+
+  /**
+   * Envío rechazado por no coincidir el paciente. Fuera de cualquier transacción, para que quede
+   * aunque el envío se rechace. Solo ids: nunca el texto del mensaje, y el paciente declarado solo
+   * si es de este espacio. Si la auditoría falla, el envío se rechaza igual.
+   */
+  private async auditPatientMismatch(workspaceId: string, actor: AuthUser, conversation: { id: string; patientId: string }, declaredPatientId: string) {
+    try {
+      const declared = await this.prisma.patient.findFirst({ where: { id: declaredPatientId, workspaceId }, select: { id: true } }).catch(() => null);
+      await this.prisma.auditLog.create({ data: {
+        workspaceId, actorId: actor.sub, action: 'MESSAGE_PATIENT_MISMATCH', entityType: 'Conversation', entityId: conversation.id,
+        metadata: { patientId: conversation.patientId, ...(declared ? { declaredPatientId: declared.id } : {}) },
+      } });
+    } catch {
+      this.logger.warn(`No se pudo auditar un envío rechazado (${CONVERSATION_PATIENT_MISMATCH}, conversación ${conversation.id})`);
+    }
   }
 
   async update(workspaceId: string, actor: AuthUser, conversationId: string, dto: UpdateConversationDto) {

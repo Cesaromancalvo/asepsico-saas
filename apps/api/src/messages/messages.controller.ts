@@ -4,7 +4,7 @@ import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorat
 import { CsrfGuard } from '../common/guards/csrf.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PortalGuard } from '../portal/portal.guard';
-import { SendMessageDto, UpdateConversationDto } from './dto/message.dto';
+import { SendMessageDto, SendProfessionalMessageDto, UpdateConversationDto } from './dto/message.dto';
 import { MessagesService } from './messages.service';
 
 @ApiTags('messages')
@@ -30,7 +30,7 @@ export class MessagesController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, CsrfGuard)
   @Post('messages/:id')
-  send(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: SendMessageDto) { return this.messages.send(user.workspaceId, user, id, dto); }
+  send(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: SendProfessionalMessageDto) { return this.messages.send(user.workspaceId, user, id, dto); }
 
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, CsrfGuard)
