@@ -149,11 +149,30 @@ export class MessagesService {
       orderBy: { createdAt: 'asc' },
       select: { id: true, senderType: true, senderUserId: true, body: true, attachmentName: true, mimeType: true, createdAt: true, readByProfessionalAt: true, readByPatientAt: true },
     });
-    // Solo quien trata marca como leídos, y solo los mensajes de sus ventanas.
+    // Solo quien trata marca como leídos, y solo los mensajes que se devuelven aquí.
     if (scope.level === 'TREATING') {
-      await this.p().message.updateMany({ where: { conversationId, senderType: 'PATIENT', readByProfessionalAt: null, ...windowFilter }, data: { readByProfessionalAt: new Date() } });
+      await this.markReturnedAsRead({ id: conversationId, workspaceId, patientId: conversation.patientId }, 'PATIENT', 'readByProfessionalAt', messages);
     }
     return { ...conversation, readOnly: scope.level !== 'TREATING', messages: messages.map((message: any) => this.decryptMessage(message)) };
+  }
+
+  /**
+   * Marca como leídos los mensajes sin leer de la otra parte que están en `returned`, por id: uno que
+   * llegue después de la lectura sigue sin leer. No pisa la fecha de los ya leídos.
+   */
+  private async markReturnedAsRead(
+    conversation: { id: string; workspaceId: string; patientId: string },
+    senderType: 'PATIENT' | 'PROFESSIONAL',
+    readField: 'readByProfessionalAt' | 'readByPatientAt',
+    returned: any[],
+  ) {
+    const ids = returned.filter((message) => message.senderType === senderType && !message[readField]).map((message) => message.id);
+    if (!ids.length) return;
+    const { id: conversationId, workspaceId, patientId } = conversation;
+    await this.p().message.updateMany({
+      where: { id: { in: ids }, conversationId, conversation: { workspaceId, patientId }, senderType, [readField]: null },
+      data: { [readField]: new Date() },
+    });
   }
 
   async send(workspaceId: string, actor: AuthUser, conversationId: string, dto: SendMessageDto) {
@@ -195,7 +214,7 @@ export class MessagesService {
   async portalThread(portal: any) {
     const conversation = await this.p().conversation.findFirst({ where: { workspaceId: portal.workspaceId, patientId: portal.patientId, status: { not: 'ARCHIVED' } }, include: { messages: { orderBy: { createdAt: 'asc' }, select: { id: true, senderType: true, body: true, attachmentName: true, mimeType: true, createdAt: true, readByPatientAt: true } } } });
     if (!conversation) return null;
-    await this.p().message.updateMany({ where: { conversationId: conversation.id, senderType: 'PROFESSIONAL', readByPatientAt: null }, data: { readByPatientAt: new Date() } });
+    await this.markReturnedAsRead({ id: conversation.id, workspaceId: portal.workspaceId, patientId: portal.patientId }, 'PROFESSIONAL', 'readByPatientAt', conversation.messages);
     return { ...conversation, messages: conversation.messages.map((message: any) => this.decryptMessage(message)) };
   }
 
