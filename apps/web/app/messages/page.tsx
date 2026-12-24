@@ -81,14 +81,17 @@ function Messages() {
   const [historyRequested, setHistoryRequested] = useState('');
   const viewer = useViewer();
 
+  const entered = useRef(false);
+  // Al entrar sin pedir a nadie se abre la primera. Si se pide a un paciente, se busca o se elige, ya no.
+  const pickFirst = useRef(true);
   const beginList = useLatestRequest();
   const beginThread = useLatestRequest();
   // Lo que hay ahora en pantalla, para lo que termina después de un cambio.
   const now = useRef({ selectedId, search });
   now.current = { selectedId, search };
 
-  /** Pide la lista con la búsqueda actual. */
-  async function loadList(q = now.current.search, selectFirst = true) {
+  /** Pide la lista con la búsqueda actual. `selectFirst` solo al entrar: abrir una conversación la marca como leída. */
+  async function loadList(q = now.current.search, selectFirst = false) {
     const isLatest = beginList();
     let rows: Conversation[];
     try {
@@ -99,7 +102,7 @@ function Messages() {
     }
     if (!isLatest()) return rows;
     setConversations(rows);
-    if (selectFirst) setSelectedId((current) => current || rows[0]?.id || '');
+    if (selectFirst && pickFirst.current) setSelectedId((current) => current || rows[0]?.id || '');
     return rows;
   }
 
@@ -130,11 +133,18 @@ function Messages() {
     if (!viewer) return;
     if (!canUseMessages) { setLoadingList(false); return; }
     const patientId = requestedPatientId;
+    // Se ha quitado al paciente de la dirección (al buscar o al elegir): lo que hay en pantalla ya vale.
+    if (!patientId && entered.current) return;
     let cancelled = false;
     (async () => {
       let openedId = '';
       let archivedId = '';
-      setArchived(null); setReopenError('');
+      if (patientId) {
+        pickFirst.current = false;
+        // Se busque lo que se busque, un aviso o la ficha abren a su paciente: la búsqueda lo dejaría fuera.
+        setSearch('');
+        setArchived(null); setReopenError('');
+      }
       // Abrir (o crear) la conversación solo si le trata; si no, se muestra la existente con metadatos.
       if (patientId && (await fetchPatientClinicalAccess(patientId)).treating) {
         try {
@@ -151,25 +161,39 @@ function Messages() {
         // Ni se abre otra en su lugar: quien viene de la ficha de Ana no debe encontrarse con Berta.
         setSelectedId('');
         setArchived({ id: archivedId, patientId });
-        await loadList(undefined, false);
+        await loadList();
+        entered.current = true;
         return;
       }
-      const rows = await loadList();
+      const rows = await loadList(undefined, true);
       if (cancelled) return;
+      entered.current = true;
       const target = openedId || (patientId ? rows.find((row) => row.patient.id === patientId)?.id : '') || '';
-      if (target) setSelectedId(target);
+      if (target || patientId) setSelectedId(target); // sin conversación suya, tampoco se queda a la vista la de otro
     })()
       .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'); })
       .finally(() => { if (!cancelled) setLoadingList(false); });
     return () => { cancelled = true; };
   }, [viewer, canUseMessages, requestedPatientId]);
 
+  /** La dirección deja de pedir a un paciente: así un aviso suyo posterior vuelve a abrirlo. */
+  function forgetRequested() {
+    pickFirst.current = false;
+    if (requestedPatientId) window.history.replaceState(null, '', window.location.pathname);
+  }
+
+  /** Buscar solo cambia la lista: ninguna conversación se abre (ni se marca como leída) sin elegirla. */
+  function searchFor(text: string) {
+    setSearch(text);
+    forgetRequested();
+    loadList(text).catch((err) => setError(err.message));
+  }
+
   function choose(id: string) {
     if (id !== selectedId) { setError(''); setThreadError(null); }
     setArchived(null);
     setSelectedId(id);
-    // La dirección deja de pedir a otro paciente: así un aviso suyo posterior vuelve a abrirlo.
-    if (requestedPatientId) window.history.replaceState(null, '', window.location.pathname);
+    forgetRequested();
   }
 
   const selected = useMemo(() => conversations.find((c) => c.id === selectedId), [conversations, selectedId]);
@@ -262,7 +286,7 @@ function Messages() {
     setBusyId(target.id); setReopenError('');
     try {
       await api(`/messages/${target.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'OPEN' }) });
-      await loadList(undefined, false).catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'));
+      await loadList().catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'));
       // Si mientras tanto se ha elegido otra conversación, se queda esa.
       setSelectedId((current) => current || target.id);
       setArchived((current) => (current?.id === target.id ? null : current));
@@ -286,7 +310,7 @@ function Messages() {
         ) : (
         <section className="messages-layout">
           <aside className="messages-list" aria-label="Conversaciones">
-            <label className="field">Buscar paciente<input value={search} onChange={e => { setSearch(e.target.value); loadList(e.target.value).catch(err => setError(err.message)); }} placeholder="Nombre o apellidos" /></label>
+            <label className="field">Buscar paciente<input value={search} onChange={e => searchFor(e.target.value)} placeholder="Nombre o apellidos" /></label>
             {loadingList && <p className="muted" role="status">Cargando conversaciones…</p>}
             {conversations.map(c => <button key={c.id} type="button" aria-current={selectedId === c.id ? 'true' : undefined} className={`conversation-row ${selectedId === c.id ? 'active' : ''}`} onClick={() => choose(c.id)}>
               <strong>{c.patient.firstName} {c.patient.lastName}</strong>
