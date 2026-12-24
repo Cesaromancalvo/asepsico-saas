@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import type { LegalDocumentType } from '@asepsico/contracts';
 import TermsChecklist, { missingTermsMessage } from '@/components/TermsChecklist';
 import { api, ApiError, logout } from '@/lib/api';
+import { announceLogout } from '@/lib/session-owner';
 import { invalidateViewer } from '@/lib/clinical';
 import { currentPath, loginHref, nextFromLocation } from '@/lib/login-redirect';
 import { fetchLegalTerms, fetchTermsStatus, invalidateTermsStatus, isLegalTermsDraftError, LEGAL_TERMS_DRAFT_MESSAGE, LegalDocument, TermsStatus, toAcceptedTerm } from '@/lib/legal';
@@ -99,6 +100,7 @@ export default function TermsPage() {
   async function handleLogout() {
     try {
       await logout();
+      announceLogout();
       invalidateViewer();
       invalidateTermsStatus();
     } finally {

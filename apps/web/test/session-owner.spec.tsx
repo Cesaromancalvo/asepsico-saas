@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { api } from '../lib/api';
 import { fetchViewer, invalidateViewer } from '../lib/clinical';
-import { noteOwner, onPageShow, onVisible, resetSessionOwnerForTests } from '../lib/session-owner';
+import { announceLogout, listenLogouts, noteOwner, onPageShow, onVisible, resetSessionOwnerForTests } from '../lib/session-owner';
 
 /* Nada de una sesión cerrada, o de otra persona, se queda a la vista ni se guarda a su nombre. Datos ficticios. */
 
 const g = globalThis as any;
-const saved = { window: g.window, document: g.document, fetch: g.fetch };
+const saved = { BroadcastChannel: g.BroadcastChannel, window: g.window, document: g.document, fetch: g.fetch };
 let reload: jest.Mock;
 let calls: string[];
 let session: { userId: string | null; csrf: string; expired?: boolean; mfa?: boolean; terms?: boolean; down?: boolean };
@@ -86,6 +86,31 @@ describe('hay condiciones nuevas sin aceptar (428)', () => {
     const state = save(); await settle();
     expect(calls).not.toContain('PATCH /sessions/1/notes');
     expect([state.value, visibility(), reload.mock.calls.length]).toEqual(['esperando', 'hidden', 1]);
+  });
+});
+
+describe('«Cerrar sesión» en otra pestaña', () => {
+  let tabs: any[];
+  // Como en el navegador: el mensaje llega a los demás canales, nunca al que lo envía.
+  beforeEach(() => { tabs = []; g.BroadcastChannel = class { onmessage: any; constructor() { tabs.push(this); } close() { /* */ } postMessage(data: unknown) { tabs.filter((t) => t !== this).forEach((t) => t.onmessage?.({ data })); } }; });
+  it('esta pestaña se oculta y se recarga, sin preguntar si se sale sin guardar', async () => {
+    await fetchViewer(); listenLogouts();
+    new g.BroadcastChannel().postMessage('logout');
+    expect([visibility(), reload.mock.calls.length]).toEqual(['hidden', 1]);
+    expect(g.window.addEventListener).toHaveBeenCalledWith('beforeunload', expect.any(Function), { capture: true });
+  });
+  it('la que cierra avisa a las demás y no se recarga ella', async () => {
+    await fetchViewer(); listenLogouts();
+    const other = new g.BroadcastChannel(); other.onmessage = jest.fn();
+    announceLogout();
+    expect([other.onmessage.mock.calls.length, reload.mock.calls.length]).toEqual([1, 0]);
+  });
+  it('si la sesión solo caduca no se avisa a nadie', async () => {
+    await fetchViewer(); listenLogouts();
+    const other = new g.BroadcastChannel(); other.onmessage = jest.fn();
+    session = { userId: null, csrf: '' };
+    save(); await settle();
+    expect([other.onmessage.mock.calls.length, reload.mock.calls.length]).toEqual([0, 0]);
   });
 });
 

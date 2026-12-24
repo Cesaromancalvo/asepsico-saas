@@ -74,6 +74,25 @@ export function sameOwner(): Promise<boolean> {
   return checking;
 }
 
+/*
+ * «Cerrar sesión» en una pestaña cierra también lo que hay a la vista en las demás. Solo si se pulsa: una
+ * sesión que caduca no avisa a nadie y lo escrito sigue en pantalla.
+ */
+let channel: BroadcastChannel | null = null;
+
+/** Escucha los cierres de las otras pestañas. Se usa el mismo canal para avisar: así no se oye a sí misma. */
+export function listenLogouts() {
+  if (channel || typeof BroadcastChannel === 'undefined') return;
+  channel = new BroadcastChannel('asepsico:logout');
+  channel.onmessage = () => { if (owner) reloadHidden(); };
+}
+
+/** Se ha pulsado «Cerrar sesión» y la API ya la ha cerrado. */
+export function announceLogout() {
+  listenLogouts();
+  channel?.postMessage('logout');
+}
+
 /** El navegador devuelve la página tal y como quedó (botón «Atrás»): puede ser de una sesión ya cerrada. */
 export function onPageShow(event: { persisted: boolean }) {
   if (!event.persisted) return;
@@ -90,4 +109,4 @@ export function onVisible() {
 }
 
 /** Solo para tests. */
-export function resetSessionOwnerForTests() { owner = null; checkedCsrf = null; checking = null; leaving = false; }
+export function resetSessionOwnerForTests() { channel?.close(); channel = null; owner = null; checkedCsrf = null; checking = null; leaving = false; }

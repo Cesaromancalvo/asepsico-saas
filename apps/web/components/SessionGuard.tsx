@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
-import { onPageShow, onVisible } from '@/lib/session-owner';
+import { listenLogouts, onPageShow, onVisible } from '@/lib/session-owner';
 
 /** En todas las pantallas: nada de una sesión cerrada, o de otra persona, se queda a la vista. */
 export default function SessionGuard() {
   useEffect(() => {
+    listenLogouts();
     window.addEventListener('pageshow', onPageShow);
     window.addEventListener('focus', onVisible);
     document.addEventListener('visibilitychange', onVisible);
