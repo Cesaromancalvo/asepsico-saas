@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { api, ApiError, apiErrorCode } from '../../lib/api';
 import { fetchPatientClinicalAccess, isForbidden, isStaffWithProcessAccess, processLabel, therapistName, useViewer } from '../../lib/clinical';
 import Sidebar from '../../components/Sidebar';
 import { patientHref, queryId } from '@/lib/routes';
@@ -71,6 +71,9 @@ function Messages() {
   const [error, setError] = useState('');
   /** Fallo de la conversación que se está viendo: se enseña junto a los botones que se han pulsado. */
   const [threadError, setThreadError] = useState<{ id: string; at: 'send' | 'actions'; text: string } | null>(null);
+  /** La conversación del paciente pedido en la dirección está archivada: no sale en la bandeja ni se puede leer. */
+  const [archived, setArchived] = useState<{ id: string; patientId: string } | null>(null);
+  const [reopenError, setReopenError] = useState('');
   /** Conversación con un envío o un cambio en curso. */
   const [busyId, setBusyId] = useState('');
   const [loadingList, setLoadingList] = useState(true);
@@ -85,7 +88,7 @@ function Messages() {
   now.current = { selectedId, search };
 
   /** Pide la lista con la búsqueda actual. */
-  async function loadList(q = now.current.search) {
+  async function loadList(q = now.current.search, selectFirst = true) {
     const isLatest = beginList();
     let rows: Conversation[];
     try {
@@ -96,7 +99,7 @@ function Messages() {
     }
     if (!isLatest()) return rows;
     setConversations(rows);
-    setSelectedId((current) => current || rows[0]?.id || '');
+    if (selectFirst) setSelectedId((current) => current || rows[0]?.id || '');
     return rows;
   }
 
@@ -130,17 +133,27 @@ function Messages() {
     let cancelled = false;
     (async () => {
       let openedId = '';
+      let archivedId = '';
+      setArchived(null); setReopenError('');
       // Abrir (o crear) la conversación solo si le trata; si no, se muestra la existente con metadatos.
       if (patientId && (await fetchPatientClinicalAccess(patientId)).treating) {
         try {
           const conversation = await api<Conversation>(`/patients/${patientId}/conversation`, { method: 'POST' });
-          openedId = conversation.id;
+          if (conversation.status === 'ARCHIVED') archivedId = conversation.id;
+          else openedId = conversation.id;
         } catch (err) {
           // 403: no trata al paciente. Se muestra su conversación (si existe) solo con metadatos.
           if (!isForbidden(err)) throw err;
         }
       }
       if (cancelled) return;
+      if (patientId && archivedId) {
+        // Ni se abre otra en su lugar: quien viene de la ficha de Ana no debe encontrarse con Berta.
+        setSelectedId('');
+        setArchived({ id: archivedId, patientId });
+        await loadList(undefined, false);
+        return;
+      }
       const rows = await loadList();
       if (cancelled) return;
       const target = openedId || (patientId ? rows.find((row) => row.patient.id === patientId)?.id : '') || '';
@@ -153,6 +166,7 @@ function Messages() {
 
   function choose(id: string) {
     if (id !== selectedId) { setError(''); setThreadError(null); }
+    setArchived(null);
     setSelectedId(id);
     // La dirección deja de pedir a otro paciente: así un aviso suyo posterior vuelve a abrirlo.
     if (requestedPatientId) window.history.replaceState(null, '', window.location.pathname);
@@ -186,13 +200,13 @@ function Messages() {
   const writing = useRef(false);
 
   /** Escribe en `target`, la conversación que se veía al pulsar, aunque después se elija otra. */
-  async function write(target: Thread, init: RequestInit, texts: { failed: string; unconfirmed: string; link: 'a' | 'con'; check: string; at: 'send' | 'actions' }): Promise<boolean> {
-    if (writing.current) return false;
+  async function write(target: Thread, init: RequestInit, texts: { failed: string; unconfirmed: string; link: 'a' | 'con'; check: string; at: 'send' | 'actions' }): Promise<{ ok: boolean; code?: string }> {
+    if (writing.current) return { ok: false };
     writing.current = true;
     setBusyId(target.id); setError(''); setThreadError(null);
     try {
       await api(`/messages/${target.id}`, init);
-      return true;
+      return { ok: true };
     } catch (e) {
       const elsewhere = now.current.selectedId !== target.id;
       const who = elsewhere ? ` ${texts.link} ${target.patient.firstName} ${target.patient.lastName}` : '';
@@ -203,7 +217,7 @@ function Messages() {
         : elsewhere ? `${texts.failed}${who}. ${e.message}` : e.message || `${texts.failed}.`;
       if (elsewhere) setError(text);
       else setThreadError({ id: target.id, at: texts.at, text });
-      return false;
+      return { ok: false, code: apiErrorCode(e) };
     } finally { writing.current = false; setBusyId(''); }
   }
 
@@ -218,7 +232,11 @@ function Messages() {
     const text = drafts[target.id] ?? '';
     const body = text.trim();
     if (!body) return;
-    if (!await write(target, { method: 'POST', body: JSON.stringify({ body }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: 'Comprueba la conversación antes de repetirlo.', at: 'send' })) return;
+    // `patientId` sale del hilo pintado, nunca de la fila elegida: la API rechaza el envío si no es el suyo.
+    const result = await write(target, { method: 'POST', body: JSON.stringify({ body, patientId: target.patient.id }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: 'Comprueba la conversación antes de repetirlo.', at: 'send' });
+    // No se repite solo: se conserva el texto y se vuelve a pedir el hilo para que se vea a quién se escribe.
+    if (result.code === 'CONVERSATION_PATIENT_MISMATCH') await refresh(target.id);
+    if (!result.ok) return;
     setDrafts((current) => (current[target.id] === text ? { ...current, [target.id]: '' } : current));
     await refresh(target.id);
   }
@@ -226,7 +244,7 @@ function Messages() {
   async function updateConversation(patch: Record<string, unknown>) {
     if (!thread) return;
     const target = thread;
-    if (!await write(target, { method: 'PATCH', body: JSON.stringify(patch) }, { failed: 'No se ha guardado el cambio en la conversación', unconfirmed: 'No hemos podido confirmar el cambio en la conversación', link: 'con', check: 'Compruébala antes de repetirlo.', at: 'actions' })) return;
+    if (!(await write(target, { method: 'PATCH', body: JSON.stringify(patch) }, { failed: 'No se ha guardado el cambio en la conversación', unconfirmed: 'No hemos podido confirmar el cambio en la conversación', link: 'con', check: 'Compruébala antes de repetirlo.', at: 'actions' })).ok) return;
     if (patch.status === 'ARCHIVED') {
       // Sale de la bandeja: si seguía abierta se cierra; si ya se ve otra, no se toca.
       setSelectedId((current) => (current === target.id ? '' : current));
@@ -234,6 +252,23 @@ function Messages() {
       return;
     }
     await refresh(target.id);
+  }
+
+  /** Solo al pulsarlo: abrir Mensajes desde la ficha no reabre una conversación archivada. */
+  async function reopen() {
+    if (!archived || writing.current) return;
+    const target = archived;
+    writing.current = true;
+    setBusyId(target.id); setReopenError('');
+    try {
+      await api(`/messages/${target.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'OPEN' }) });
+      await loadList(undefined, false).catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'));
+      // Si mientras tanto se ha elegido otra conversación, se queda esa.
+      setSelectedId((current) => current || target.id);
+      setArchived((current) => (current?.id === target.id ? null : current));
+    } catch (e) {
+      setReopenError(e instanceof ApiError && e.status < 500 && e.message ? e.message : 'No hemos podido confirmar que se haya reabierto. Vuelve a intentarlo.');
+    } finally { writing.current = false; setBusyId(''); }
   }
 
   const readOnly = thread?.readOnly === true;
@@ -261,7 +296,12 @@ function Messages() {
             {!loadingList && !conversations.length && <div className="empty-state"><strong>No hay conversaciones</strong><p>Las conversaciones se crean desde la ficha del paciente.</p></div>}
           </aside>
           <article className="message-thread" aria-live="polite">
-            {selected && metadataOnly ? <>
+            {archived && !selectedId ? <div className="empty-state">
+              <strong>Conversación archivada</strong>
+              <p>No aparece en la bandeja, pero conserva su historial. Reábrela para leerla o escribir.</p>
+              {reopenError && <p className="agenda-error" role="alert">{reopenError}</p>}
+              <button type="button" className="button" disabled={Boolean(busyId)} onClick={() => void reopen()}>{busyId === archived.id ? 'Reabriendo…' : 'Reabrir'}</button>
+            </div> : selected && metadataOnly ? <>
               <header className="thread-header"><div><h2><Link href={patientHref(selected.patient.id)}>{selected.patient.firstName} {selected.patient.lastName}</Link></h2><p>Solo datos de gestión de la conversación</p></div></header>
               <div className="e1-notice info" role="note"><div><strong>Solo su terapeuta puede leer los mensajes</strong><p>Puedes ver que la conversación existe, su estado y su última actividad, pero no su contenido.</p></div></div>
               <dl className="e1-meta">
