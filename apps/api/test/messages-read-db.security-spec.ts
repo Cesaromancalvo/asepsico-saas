@@ -232,4 +232,41 @@ describeDb('Mensajes leídos (PostgreSQL real)', () => {
       expect(await prisma.conversation.count({ where: { workspaceId: s.ws } })).toBe(1);
     });
   });
+
+  describe('cambiar el estado de la conversación', () => {
+    const at = () => new Date(Date.now() - HOUR);
+    const archived = async () => {
+      const s = await space();
+      const row = await prisma.conversation.update({ where: { id: s.conversationId }, data: { status: 'ARCHIVED', archivedAt: at() } });
+      return { ...s, row };
+    };
+    const current = (s: any) => prisma.conversation.findUnique({ where: { id: s.conversationId } });
+    const updates = (s: any) => prisma.auditLog.findMany({ where: { workspaceId: s.ws, action: 'CONVERSATION_UPDATED' } });
+    const reopen = (s: any, actor: any, client: any = prisma) => new MessagesService(client).update(s.ws, actor, s.conversationId, { status: 'OPEN' });
+
+    it('reabrir deja su anotación, con quién y el estado', async () => {
+      const s = await archived();
+      expect(await reopen(s, s.therapist)).toMatchObject({ id: s.conversationId, status: 'OPEN', archivedAt: null });
+      const audits = await updates(s);
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({ actorId: s.therapist.sub, entityType: 'Conversation', entityId: s.conversationId, metadata: { status: 'OPEN', patientCanReply: true } });
+    });
+
+    it('si la anotación falla, el estado no cambia', async () => {
+      const s = await archived();
+      const failing = prisma.$extends({ query: { auditLog: { async create() { throw new Error('fallo ficticio'); } } } });
+      await expect(reopen(s, s.therapist, failing)).rejects.toThrow('fallo ficticio');
+      expect(await current(s)).toEqual(s.row);
+      expect(await updates(s)).toEqual([]);
+    });
+
+    it.each([['THERAPIST', true], ['OWNER', true], ['OWNER', false], ['ASSISTANT', false]] as const)('%s (clínico: %s) que no trata al paciente: 403 y el estado no cambia', async (role, isClinician) => {
+      const s = await archived();
+      const user = await prisma.user.create({ data: { email: `u${++n}-${run}@example.test`, passwordHash: 'hash-ficticio', firstName: 'Otra persona', lastName: 'Ficticia' } });
+      await prisma.workspaceMember.create({ data: { workspaceId: s.ws, userId: user.id, role, isClinician } });
+      await expect(reopen(s, { sub: user.id, workspaceId: s.ws, role, email: user.email })).rejects.toMatchObject({ status: 403 });
+      expect(await current(s)).toEqual(s.row);
+      expect(await updates(s)).toEqual([]);
+    });
+  });
 });

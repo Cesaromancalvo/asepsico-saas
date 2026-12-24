@@ -238,12 +238,15 @@ export class MessagesService {
       data.closedAt = dto.status === 'CLOSED' ? new Date() : null;
       data.archivedAt = dto.status === 'ARCHIVED' ? new Date() : null;
     }
-    // Escritura acotada al workspace (nunca solo por id).
-    const { count } = await this.p().conversation.updateMany({ where: { id: conversationId, workspaceId }, data });
-    if (count === 0) throw new NotFoundException('Conversación no encontrada');
-    const updated = await this.p().conversation.findFirst({ where: { id: conversationId, workspaceId }, select: { id: true, status: true, patientCanReply: true, closedAt: true, archivedAt: true, createdAt: true, updatedAt: true } });
-    await this.prisma.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CONVERSATION_UPDATED', entityType: 'Conversation', entityId: conversationId, metadata: { status: updated.status, patientCanReply: updated.patientCanReply } } });
-    return updated;
+    // El cambio y su auditoría van juntos: si no se puede anotar, no se cambia.
+    return this.prisma.$transaction(async (tx) => {
+      // Escritura acotada al workspace (nunca solo por id).
+      const { count } = await tx.conversation.updateMany({ where: { id: conversationId, workspaceId }, data });
+      if (count === 0) throw new NotFoundException('Conversación no encontrada');
+      const updated = await tx.conversation.findFirstOrThrow({ where: { id: conversationId, workspaceId }, select: { id: true, status: true, patientCanReply: true, closedAt: true, archivedAt: true, createdAt: true, updatedAt: true } });
+      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CONVERSATION_UPDATED', entityType: 'Conversation', entityId: conversationId, metadata: { status: updated.status, patientCanReply: updated.patientCanReply } } });
+      return updated;
+    });
   }
 
   async portalThread(portal: any) {
