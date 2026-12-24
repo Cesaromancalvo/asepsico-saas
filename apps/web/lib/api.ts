@@ -276,11 +276,12 @@ export async function refreshSession(): Promise<boolean> {
 
 /**
  * Cierra la sesión en la API. Con el acceso caducado (15 min) contesta 401 sin cerrar nada y la sesión se
- * podía seguir renovando desde ese navegador: se renueva y se repite. Lanza si no ha quedado cerrada.
+ * podía seguir renovando desde ese navegador: se renueva y se repite, una vez. Lo mismo con el 403, cuando falta
+ * `csrf_token` o ya no es el bueno: al renovar llega uno nuevo. Lanza si no ha quedado cerrada.
  */
 export async function logout() {
   let response = await request('/auth/logout', { method: 'POST' });
-  if (response.status === 401) {
+  if (response.status === 401 || response.status === 403) {
     if ((await renew()).status === 401) return; // no queda sesión que cerrar
     response = await request('/auth/logout', { method: 'POST' });
   }

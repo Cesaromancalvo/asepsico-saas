@@ -52,3 +52,30 @@ it('si no hay sesión que renovar, cerrar no falla; si la API falla, sí', async
   g.fetch = async () => new Response('{}', { status: 503 });
   await expect(logout()).rejects.toThrow();
 });
+
+it('403 porque falta csrf_token: se renueva una vez y se repite el cierre', async () => {
+  server.access = true;
+  let csrf = false;
+  const real = g.fetch;
+  g.fetch = async (url: string) => {
+    if (url.endsWith('/auth/logout') && !csrf) { calls.push('/auth/logout'); return new Response('{}', { status: 403 }); }
+    const response = await real(url);
+    if (url.endsWith('/auth/refresh') && response.ok) csrf = true;
+    return response;
+  };
+  await logout();
+  expect(server.open).toBe(false);
+  expect(calls).toEqual(['/auth/logout', '/auth/refresh', '/auth/logout']);
+});
+
+it('403 y la renovación da 401: no queda sesión que cerrar', async () => {
+  g.fetch = async (url: string) => { calls.push(url.replace(/^.*\/v1/, '')); return new Response('{}', { status: url.endsWith('/auth/refresh') ? 401 : 403 }); };
+  await expect(logout()).resolves.toBeUndefined();
+  expect(calls).toEqual(['/auth/logout', '/auth/refresh']);
+});
+
+it('403 también después de renovar: falla sin insistir más', async () => {
+  g.fetch = async (url: string) => { calls.push(url.replace(/^.*\/v1/, '')); return new Response('{}', { status: url.endsWith('/auth/refresh') ? 200 : 403 }); };
+  await expect(logout()).rejects.toThrow('No se ha podido cerrar la sesión.');
+  expect(calls).toEqual(['/auth/logout', '/auth/refresh', '/auth/logout']);
+});
