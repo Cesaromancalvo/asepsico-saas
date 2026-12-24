@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { logout, SESSION_EXPIRED_EVENT } from '../lib/api';
+import { hidePage } from '../lib/session-owner';
 import { currentPath, loginHref } from '../lib/login-redirect';
 import { pendingLabel, PENDING_REQUESTS_EVENT } from '../lib/booking';
 import { fetchPendingCount } from '../lib/booking-client';
@@ -158,6 +159,7 @@ export default function Sidebar() {
       invalidateTermsStatus();
       invalidatePlatformAdmin();
     } finally {
+      hidePage(); // el navegador guarda la página como está: que no guarde datos a la vista
       window.location.href = '/login';
     }
   }
