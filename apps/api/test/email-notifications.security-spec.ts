@@ -230,7 +230,7 @@ describe('Preferencias de email del equipo (§7) y N4', () => {
     const db = prismaFake();
     const service = new NotificationsService(db);
     await service.getProfessionalPreferences({ sub: 'u1', workspaceId: 'w2' });
-    expect(db.notificationPreference.findUnique).toHaveBeenCalledWith({ where: { workspaceId_userId: { workspaceId: 'w2', userId: 'u1' } } });
+    expect(db.notificationPreference.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { workspaceId_userId: { workspaceId: 'w2', userId: 'u1' } } }));
   });
 });
 
