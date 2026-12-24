@@ -22,21 +22,34 @@ export type HistoryField = keyof typeof HISTORY_FIELD_LIMITS;
 export type HistoryFields = Record<HistoryField, string | null>;
 export const HISTORY_FIELDS = Object.keys(HISTORY_FIELD_LIMITS) as HistoryField[];
 
-export function historyPayload(history: HistoryFields): HistoryFields {
+/** Lo último que se sabe que tiene la API. Un campo ausente es «no se sabe»: se vuelve a enviar. */
+export type HistoryBase = Partial<HistoryFields>;
+
+/** Solo los campos editables de lo que devuelve la API. */
+export function historyFields(history: Partial<HistoryFields>): HistoryFields {
   return Object.fromEntries(HISTORY_FIELDS.map((field) => [field, history[field] ?? null])) as HistoryFields;
 }
 
-/** Campos que han cambiado en pantalla desde que se envió `sent`: la respuesta no debe pisarlos. */
-export function editedSince(sent: HistoryFields, current: HistoryFields): Partial<HistoryFields> {
-  return Object.fromEntries(HISTORY_FIELDS.filter((field) => (current[field] ?? null) !== sent[field]).map((field) => [field, current[field]]));
+/** Lo que hay que enviar: los campos distintos de `base`. Uno vaciado cuenta como cambio (se envía ''). */
+export function historyChanges(base: HistoryBase, current: HistoryFields): Partial<HistoryFields> {
+  return Object.fromEntries(
+    HISTORY_FIELDS.filter((field) => !(field in base) || (base[field] ?? '') !== (current[field] ?? '')).map((field) => [field, current[field] ?? '']),
+  );
 }
+
+/** Tras un guardado sin confirmar no se sabe qué quedó en la API: esos campos dejan de tener base. */
+export function withoutFields(base: HistoryBase, sent: Partial<HistoryFields>): HistoryBase {
+  return Object.fromEntries(Object.entries(base).filter(([field]) => !(field in sent)));
+}
+
+/** Sin respuesta, o con un fallo del servidor, el guardado pudo llegar a hacerse. */
+export const isUnconfirmed = (err: unknown) => !(err instanceof ApiError) || err.status >= 500;
 
 export function historySaveError(err: unknown): string {
   const kept = 'Lo que has escrito sigue en pantalla.';
-  // Sin respuesta, o con un fallo del servidor, pudo guardarse: repetirlo no duplica nada.
-  if (!(err instanceof ApiError) || err.status >= 500) return `No hemos podido confirmar que se haya guardado. ${kept} Vuelve a pulsar «Guardar».`;
+  if (isUnconfirmed(err)) return `No hemos podido confirmar que se haya guardado. ${kept} Vuelve a pulsar «Guardar».`;
   // Los errores de validación llegan como lista, en inglés y con nombres técnicos.
-  if (Array.isArray(err.body.message) || !err.message) return `No se ha podido guardar la historia clínica. ${kept} Si vuelve a ocurrir, avísanos.`;
+  if (!(err instanceof ApiError) || Array.isArray(err.body.message) || !err.message) return `No se ha podido guardar la historia clínica. ${kept} Si vuelve a ocurrir, avísanos.`;
   if (err.message.includes('Lo que has escrito sigue en pantalla')) return err.message; // sesión caducada: ya lo dice
   return `${err.message.replace(/\.?$/, '.')} ${kept}`;
 }
