@@ -3,12 +3,13 @@ import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
 /* Gestión → «Registrar pago»: volver a registrarlo tras un fallo no lo duplica. Datos ficticios. */
 
 jest.mock('../components/Sidebar', () => ({ __esModule: true, default: () => null }));
-jest.mock('../components/ReasonDialog', () => ({ __esModule: true, default: () => null }));
+let mockConfirm: (reason: string) => Promise<string | null>;
+jest.mock('../components/ReasonDialog', () => ({ __esModule: true, default: ({ onConfirm }: { onConfirm: typeof mockConfirm }) => { mockConfirm = onConfirm; return null; } }));
 
 import ManagementPage from '../app/management/page';
 import { mount } from './mini-render';
 
-type Payment = { id: string; amountCents: number; method: string; paidAt: string; key: string };
+type Payment = { id: string; amountCents: number; method: string; paidAt: string; key: string; reversedAt?: string };
 const g = globalThis as any;
 const saved = { window: g.window, document: g.document, fetch: g.fetch, now: Date.now };
 let payments: Record<string, Payment[]>;
@@ -19,8 +20,9 @@ let answers: string[];
 let view: ReturnType<typeof mount>;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const invoice = (id: string) => {
-  const paidCents = payments[id].reduce((sum, payment) => sum + payment.amountCents, 0);
-  return { id, invoiceNumber: id, status: paidCents === 12000 ? 'PAID' : 'ISSUED', totalCents: 12000, paidCents, dueDate: null, concept: null, patient: { firstName: 'Ana', lastName: 'Ficticia' }, payments: payments[id].map(({ key: _key, ...payment }) => payment) };
+  const active = payments[id].filter((payment) => !payment.reversedAt);
+  const paidCents = active.reduce((sum, payment) => sum + payment.amountCents, 0);
+  return { id, invoiceNumber: id, status: paidCents === 12000 ? 'PAID' : 'ISSUED', totalCents: 12000, paidCents, dueDate: null, concept: null, patient: { firstName: 'Ana', lastName: 'Ficticia' }, payments: active.map(({ key: _key, ...payment }) => payment) };
 };
 
 beforeEach(async () => {
@@ -38,10 +40,13 @@ beforeEach(async () => {
       if (invoice(body.invoiceId).status === 'PAID') return json({ message: 'La factura no admite pagos' }, 400);
       const existing = Object.values(payments).flat().find((payment) => payment.key === body.idempotencyKey);
       if (existing && existing.method !== body.method) return json({ message: 'La clave de idempotencia ya se utilizó para otra operación' }, 400);
-      if (!existing) payments[body.invoiceId].push({ id: `p${keys.length}`, amountCents: body.amountCents, method: body.method, paidAt: '2027-01-05', key: body.idempotencyKey });
+      const payment = existing ?? { id: `p${keys.length}`, amountCents: body.amountCents, method: body.method, paidAt: '2027-01-05', key: body.idempotencyKey };
+      if (!existing) payments[body.invoiceId].push(payment);
       if (fail === 'después') throw new TypeError('Failed to fetch');
-      return json({});
+      return json(payment);
     }
+    if (path.endsWith('/reverse')) { Object.values(payments).flat().find((payment) => path.includes(`/${payment.id}/`))!.reversedAt = 'x'; return json({}); }
+    if (/^\/billing\/invoices\/\w$/.test(path)) return json({ ...invoice(path.slice(-1)), lines: [] });
     if (offline) throw new TypeError('Failed to fetch');
     if (path === '/billing/invoices') return json([invoice('A'), invoice('B')]);
     if (path === '/billing/summary') return json({ invoicedCents: 0, collectedCents: 0, outstandingCents: 0, overdueCount: 0 });
@@ -110,4 +115,55 @@ it('un importe que no es un número no se envía', async () => {
   await pay('A', 'abc');
   expect(view.text()).toContain('Revisa el importe del pago.');
   expect(keys).toEqual([]);
+});
+
+it('si la API devuelve un pago ya revertido no se da por registrado; al repetirlo, se registra', async () => {
+  fail = 'después'; offline = true;
+  await pay('A', '60');
+  payments.A[0].reversedAt = '2027-01-05'; // revertido desde otro dispositivo
+  fail = null; offline = false;
+  await pay('A', '60');
+  expect(view.text()).toContain('No se ha registrado el pago: el anterior se guardó y después se revirtió.');
+  expect(view.text()).not.toContain('Pago registrado.');
+  await pay('A', '60');
+  expect(view.text()).toContain('Pago registrado.');
+  expect(payments.A.filter((payment) => !payment.reversedAt)).toHaveLength(1);
+});
+
+it('si devuelve uno que ya estaba en la lista antes del primer intento, tampoco', async () => {
+  await pay('A', '60');
+  const real = g.fetch;
+  g.fetch = async (url: string, init: RequestInit = {}) => (url.endsWith('/billing/payments') ? json(payments.A[0]) : real(url, init));
+  await pay('A', '60');
+  expect(view.text()).toContain('No se ha registrado un pago nuevo: ese ya estaba en la lista.');
+  g.fetch = real;
+  await pay('A', '60');
+  expect(view.text()).toContain('Pago registrado.');
+  expect(payments.A).toHaveLength(2);
+});
+
+it('si el pago sin confirmar ya se veía en la lista al repetirlo, se dice, y el siguiente es nuevo', async () => {
+  fail = 'después'; offline = true;
+  await pay('A', '60');
+  fail = null; offline = false;
+  await pay('B', '10'); // actualiza la lista
+  await pay('A', '60');
+  expect(view.text()).toContain('ya estaba registrado (Tarjeta). Si este es otro pago, vuelve a registrarlo.');
+  await pay('A', '60');
+  expect(payments.A).toHaveLength(2);
+});
+
+it('al revertir un pago se olvidan las claves de ese cobro', async () => {
+  await pay('A', '60');
+  fail = 'antes';
+  await pay('A', '50');
+  view.find('button', (_p, text) => text === 'Ver detalle').props.onClick();
+  await view.settle();
+  view.find('button', (_p, text) => text === 'Revertir pago').props.onClick();
+  await view.settle();
+  await mockConfirm('Motivo ficticio');
+  await view.settle();
+  expect(payments.A[0].reversedAt).toBeTruthy();
+  await pay('A', '50');
+  expect(new Set(keys).size).toBe(3);
 });
