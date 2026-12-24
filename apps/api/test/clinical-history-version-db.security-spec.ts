@@ -31,6 +31,9 @@ describeDb('Historia clínica: versión al guardar (PostgreSQL real)', () => {
   const actors: Record<string, any> = {};
   /** Se ejecuta una vez, justo antes de crear la historia: el hueco entre «no hay» y «la creo». */
   let beforeCreate: (() => Promise<unknown>) | null = null;
+  /** Se ejecuta una vez, dentro de la transacción y justo antes de comprobar que el paciente es del espacio. */
+  let beforeWrite: (() => Promise<unknown>) | null = null;
+  let failAudit = false;
 
   const member = async (workspaceId: string, role: 'OWNER' | 'THERAPIST' | 'ASSISTANT', isClinician: boolean) => {
     const user = await prisma.user.create({ data: { email: `u${++n}-${run}@example.test`, passwordHash: 'hash-ficticio', firstName: 'Nombre', lastName: 'Ficticio' } });
@@ -44,6 +47,14 @@ describeDb('Historia clínica: versión al guardar (PostgreSQL real)', () => {
       const before = beforeCreate;
       beforeCreate = null;
       await before?.();
+      return query(args);
+    } }, patient: { async findFirst({ args, query }) {
+      // La comprobación de pertenencia de la transacción: pide solo el id, dentro del espacio.
+      const isOwnershipCheck = args.select && Object.keys(args.select).join() === 'id' && Object.keys(args.where ?? {}).sort().join() === 'id,workspaceId';
+      if (isOwnershipCheck && beforeWrite) { const before = beforeWrite; beforeWrite = null; await before(); }
+      return query(args);
+    } }, auditLog: { async create({ args, query }) {
+      if (failAudit && args.data.action === 'CLINICAL_HISTORY_UPDATED') throw new Error('fallo ficticio');
       return query(args);
     } } } });
     ws = (await prisma.workspace.create({ data: { name: `Consulta ficticia ${run}` } })).id;
@@ -67,7 +78,7 @@ describeDb('Historia clínica: versión al guardar (PostgreSQL real)', () => {
     await app.listen(0, '127.0.0.1');
   });
   afterAll(async () => { await app?.close(); await prisma?.$disconnect(); });
-  afterEach(() => { beforeCreate = null; });
+  afterEach(() => { beforeCreate = null; beforeWrite = null; failAudit = false; });
 
   const path = (id: string) => `/patients/${id}/history`;
   const load = async (id: string) => (await request(app.getHttpServer()).get(path(id)).set('x-test-actor', 'treating').expect(200)).body;
@@ -85,7 +96,7 @@ describeDb('Historia clínica: versión al guardar (PostgreSQL real)', () => {
   }
   const expectConflict = (res: request.Response) => {
     expect(res.status).toBe(409);
-    expect(res.body).toEqual({ statusCode: 409, code: 'CLINICAL_HISTORY_CHANGED', message: expect.any(String) });
+    expect(res.body).toEqual({ statusCode: 409, code: 'CLINICAL_HISTORY_CHANGED', message: 'La historia ha cambiado desde que la abriste. Vuelve a cargarla y revisa los cambios antes de guardar.' });
   };
 
   it('con la versión cargada se guarda, y la respuesta sirve para el siguiente guardado', async () => {
@@ -187,5 +198,26 @@ describeDb('Historia clínica: versión al guardar (PostgreSQL real)', () => {
       expect([expectedUpdatedAt, (await save(id, { currentProblem: 'Texto A', expectedUpdatedAt })).status]).toEqual([expectedUpdatedAt, 400]);
     }
     expect(await audits(id)).toHaveLength(0);
+  });
+
+  it('si el paciente sale del espacio justo antes de escribir: 404 y no se crea', async () => {
+    const id = await patient();
+    const other = await prisma.workspace.create({ data: { name: `Espacio ficticio ${run}` } });
+    beforeWrite = () => prisma.patient.update({ where: { id }, data: { workspaceId: other.id } });
+    expect((await save(id, { currentProblem: 'Texto A', expectedUpdatedAt: null })).status).toBe(404);
+    expect(await row(id)).toBeNull();
+    expect(await audits(id)).toHaveLength(0);
+  });
+
+  it.each([['con historia', true], ['sin historia', false]])('si la auditoría falla (%s), no se guarda nada', async (_name, existing) => {
+    const id = await patient(existing ? {} : undefined);
+    const before = await row(id);
+    const { updatedAt } = await load(id);
+    failAudit = true;
+    expect((await save(id, { currentProblem: 'Texto A', expectedUpdatedAt: updatedAt })).status).toBe(500);
+    expect(await row(id)).toEqual(before);
+    failAudit = false;
+    await save(id, { currentProblem: 'Texto A', expectedUpdatedAt: updatedAt }).expect(200);
+    expect(await audits(id)).toHaveLength(1);
   });
 });

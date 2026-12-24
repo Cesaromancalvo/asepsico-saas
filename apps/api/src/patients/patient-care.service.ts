@@ -20,11 +20,12 @@ import { sentFields } from '../common/sent-fields.util';
 // pasa por decryptClinicalHistory / decryptTherapyGoal.
 export { CLINICAL_HISTORY_ENCRYPTED_FIELDS };
 
-/** 409 al guardar la historia: ha cambiado desde que se cargó. No dice qué ni quién: se vuelve a leer. */
+/** 409 al guardar la historia: ha cambiado desde que se cargó. No dice qué ni quién:
+ * puede ser la misma persona, tras un guardado que no llegó a confirmarse. Se vuelve a leer. */
 export const CLINICAL_HISTORY_CHANGED = 'CLINICAL_HISTORY_CHANGED';
 const historyChanged = () => new ConflictException({
   statusCode: 409, code: CLINICAL_HISTORY_CHANGED,
-  message: 'La historia clínica ha cambiado desde que la abriste y no se ha guardado nada. Vuelve a cargarla y revisa los cambios.',
+  message: 'La historia ha cambiado desde que la abriste. Vuelve a cargarla y revisa los cambios antes de guardar.',
 });
 
 @Injectable()
