@@ -64,6 +64,7 @@ async function open(search = '') {
   mockSearch = search;
   view = mount(<MessagesPage />);
   await view.settle();
+  if (!search) await choose('a'); // al entrar no se abre ninguna
 }
 const choose = async (id: string) => { view.find('button', (p, text) => String(p.className).startsWith('conversation-row') && text.includes(PEOPLE[id])).props.onClick(); await view.settle(); };
 const pending = (path: string, method = 'GET') => {
@@ -367,7 +368,33 @@ describe('Mensajes con respuestas desordenadas', () => {
 
   it('un «patientId» manipulado en la dirección no llega a la API', async () => {
     await open('?patientId=../sessions');
-    expect(calls.map((c) => c.path)).toEqual(['/messages/a']);
+    expect(calls).toEqual([]);
+  });
+
+  it('al entrar desde el menú no se abre (ni se marca como leída) ninguna conversación', async () => {
+    view = mount(<MessagesPage />);
+    await view.settle();
+    expect(shown()).toContain('Ana Ficticia');
+    expect(shown()).toContain('Selecciona una conversación');
+    expect(calls).toEqual([]);
+  });
+
+  it('si la búsqueda deja fuera la conversación abierta, se cierra y no vuelve sola; su borrador se conserva', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Sin enviar');
+    await searchFor('Ana');
+    await pending('/messages?q=Ana').answer([row('a')]);
+    expect(shown()).toContain('HILO-DE-Ana'); // sigue en la lista: sigue abierta
+    await searchFor('Ber');
+    await pending('/messages?q=Ber').answer([row('b')]);
+    expect(shown()).toContain('Selecciona una conversación');
+    await searchFor('');
+    expect(shown()).toContain('Selecciona una conversación');
+    expect(calls.filter((c) => c.path === '/messages/a')).toHaveLength(1);
+    await choose('a');
+    await pending('/messages/a').answer(thread('a'));
+    expect(draft()).toBe('Sin enviar');
   });
 
   describe('la conversación del paciente de la ficha está archivada', () => {
