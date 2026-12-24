@@ -52,7 +52,7 @@ describeDb('Mensajes leídos (PostgreSQL real)', () => {
 
   it('profesional: el mensaje que llega entre la lectura y el marcado sigue sin leer, también en los contadores', async () => {
     const s = await space();
-    const shown = await s.message('PATIENT');
+    const shown = await s.message('PATIENT', { createdAt: new Date(Date.now() - HOUR) });
     let late!: { id: string };
     const thread = await new MessagesService(interleaved(async () => { late = await s.message('PATIENT'); })).thread(s.ws, s.therapist, s.conversationId);
     expect(thread.messages.map((m: any) => m.id)).toEqual([shown.id]);
@@ -105,7 +105,8 @@ describeDb('Mensajes leídos (PostgreSQL real)', () => {
 
   it('con el proceso cerrado, su autor lee sin marcar', async () => {
     const s = await space();
-    const row = await s.message('PATIENT');
+    // Anterior al cierre con margen: así no depende del milisegundo en que se guarde cada cosa.
+    const row = await s.message('PATIENT', { createdAt: new Date(Date.now() - HOUR) });
     await prisma.clinicalProcess.update({ where: { id: s.processId }, data: { status: 'CLOSED', endedAt: new Date() } });
     const thread = await new MessagesService(prisma as any).thread(s.ws, s.therapist, s.conversationId);
     expect(thread).toMatchObject({ readOnly: true, messages: [{ id: row.id }] });
@@ -140,13 +141,17 @@ describeDb('Mensajes leídos (PostgreSQL real)', () => {
         ['paciente-inexistente', { patientId: s.portal.patientId }],
         ['x\u0000', { patientId: s.portal.patientId }],
       ];
+      const seen: string[] = [];
       for (const [declared, metadata] of cases) {
         const error = await attempt(s, declared);
         expect(error.getStatus()).toBe(409);
         expect(Object.keys(error.getResponse()).sort()).toEqual(['code', 'message', 'statusCode']);
         expect(error.getResponse().code).toBe('CONVERSATION_PATIENT_MISMATCH');
         expect(JSON.stringify(error.getResponse())).not.toMatch(new RegExp(`${s.portal.patientId}|Paciente Ficticio`));
-        const [audit] = await prisma.auditLog.findMany({ where: { workspaceId: s.ws }, orderBy: { createdAt: 'desc' }, take: 1 });
+        // La anotación nueva, por id y no por fecha: dos pueden caer en el mismo milisegundo.
+        const [audit, ...rest] = await prisma.auditLog.findMany({ where: { workspaceId: s.ws, id: { notIn: seen } } });
+        expect(rest).toEqual([]);
+        seen.push(audit.id);
         expect(audit).toMatchObject({ actorId: s.therapist.sub, action: 'MESSAGE_PATIENT_MISMATCH', entityType: 'Conversation', entityId: s.conversationId });
         expect(audit.metadata).toEqual(metadata);
       }
