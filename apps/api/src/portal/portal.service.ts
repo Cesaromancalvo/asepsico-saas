@@ -199,6 +199,8 @@ export class PortalService {
   async dashboard(portal: any) {
     const account = await (this.prisma as any).patientPortalAccount.findFirst({ where:{ id:portal.portalAccountId, patientId:portal.patientId, workspaceId:portal.workspaceId, isActive:true } });
     if (!account) throw new UnauthorizedException();
+    // Con la contraseña temporal no se lee ni se entrega nada del paciente: la web solo pide cambiarla.
+    if (account.mustChangePassword) return { mustChangePassword: true as const };
     const [patient, sessions, tasks, consents, invoices, resources] = await Promise.all([
       this.prisma.patient.findFirst({ where:{ id:portal.patientId, workspaceId:portal.workspaceId, deletedAt:null }, select:{ id:true, firstName:true, lastName:true, email:true, phone:true } }),
       // «Próximas citas»: solo las programadas. Una cita cancelada, no presentada o ya realizada no es próxima.

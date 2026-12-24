@@ -488,7 +488,7 @@ const jwt: any = { signAsync: jest.fn().mockResolvedValue('portal-token') };
 
 describe('Portal: lecturas y escrituras acotadas por workspace, auditoría transaccional', () => {
   it('dashboard filtra las tareas por el workspace del token (patient.workspaceId)', async () => {
-    const prisma = prismaMock({ patientPortalAccount: [account()] });
+    const prisma = prismaMock({ patientPortalAccount: [account({ mustChangePassword: false })] });
     await new PortalService(prisma, jwt).dashboard(portal);
     expect(prisma.therapeuticTask.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ patientId: 'patient-1', patient: { workspaceId: 'ws-1' } }),
@@ -501,7 +501,7 @@ describe('Portal: lecturas y escrituras acotadas por workspace, auditoría trans
       id, status, workspaceId: 'ws-1', patientId: 'patient-1', startsAt: inHours(hours), endsAt: inHours(hours + 1), ...overrides,
     });
     const prisma = prismaMock({
-      patientPortalAccount: [account()],
+      patientPortalAccount: [account({ mustChangePassword: false })],
       patient: [{ id: 'patient-1', workspaceId: 'ws-1', deletedAt: null, firstName: 'Paciente', lastName: 'Ficticio' }],
       session: [
         session('programada', 'SCHEDULED', 48),
