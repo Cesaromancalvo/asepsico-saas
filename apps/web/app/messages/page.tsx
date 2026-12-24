@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { FormEvent, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { api, ApiError, apiErrorCode } from '../../lib/api';
 import { fetchPatientClinicalAccess, isForbidden, isStaffWithProcessAccess, processLabel, therapistName, useViewer } from '../../lib/clinical';
 import Sidebar from '../../components/Sidebar';
 import { patientHref, queryId } from '@/lib/routes';
@@ -200,13 +200,13 @@ function Messages() {
   const writing = useRef(false);
 
   /** Escribe en `target`, la conversación que se veía al pulsar, aunque después se elija otra. */
-  async function write(target: Thread, init: RequestInit, texts: { failed: string; unconfirmed: string; link: 'a' | 'con'; check: string; at: 'send' | 'actions' }): Promise<boolean> {
-    if (writing.current) return false;
+  async function write(target: Thread, init: RequestInit, texts: { failed: string; unconfirmed: string; link: 'a' | 'con'; check: string; at: 'send' | 'actions' }): Promise<{ ok: boolean; code?: string }> {
+    if (writing.current) return { ok: false };
     writing.current = true;
     setBusyId(target.id); setError(''); setThreadError(null);
     try {
       await api(`/messages/${target.id}`, init);
-      return true;
+      return { ok: true };
     } catch (e) {
       const elsewhere = now.current.selectedId !== target.id;
       const who = elsewhere ? ` ${texts.link} ${target.patient.firstName} ${target.patient.lastName}` : '';
@@ -217,7 +217,7 @@ function Messages() {
         : elsewhere ? `${texts.failed}${who}. ${e.message}` : e.message || `${texts.failed}.`;
       if (elsewhere) setError(text);
       else setThreadError({ id: target.id, at: texts.at, text });
-      return false;
+      return { ok: false, code: apiErrorCode(e) };
     } finally { writing.current = false; setBusyId(''); }
   }
 
@@ -232,7 +232,11 @@ function Messages() {
     const text = drafts[target.id] ?? '';
     const body = text.trim();
     if (!body) return;
-    if (!await write(target, { method: 'POST', body: JSON.stringify({ body }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: 'Comprueba la conversación antes de repetirlo.', at: 'send' })) return;
+    // `patientId` sale del hilo pintado, nunca de la fila elegida: la API rechaza el envío si no es el suyo.
+    const result = await write(target, { method: 'POST', body: JSON.stringify({ body, patientId: target.patient.id }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: 'Comprueba la conversación antes de repetirlo.', at: 'send' });
+    // No se repite solo: se conserva el texto y se vuelve a pedir el hilo para que se vea a quién se escribe.
+    if (result.code === 'CONVERSATION_PATIENT_MISMATCH') await refresh(target.id);
+    if (!result.ok) return;
     setDrafts((current) => (current[target.id] === text ? { ...current, [target.id]: '' } : current));
     await refresh(target.id);
   }
@@ -240,7 +244,7 @@ function Messages() {
   async function updateConversation(patch: Record<string, unknown>) {
     if (!thread) return;
     const target = thread;
-    if (!await write(target, { method: 'PATCH', body: JSON.stringify(patch) }, { failed: 'No se ha guardado el cambio en la conversación', unconfirmed: 'No hemos podido confirmar el cambio en la conversación', link: 'con', check: 'Compruébala antes de repetirlo.', at: 'actions' })) return;
+    if (!(await write(target, { method: 'PATCH', body: JSON.stringify(patch) }, { failed: 'No se ha guardado el cambio en la conversación', unconfirmed: 'No hemos podido confirmar el cambio en la conversación', link: 'con', check: 'Compruébala antes de repetirlo.', at: 'actions' })).ok) return;
     if (patch.status === 'ARCHIVED') {
       // Sale de la bandeja: si seguía abierta se cierra; si ya se ve otra, no se toca.
       setSelectedId((current) => (current === target.id ? '' : current));

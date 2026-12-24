@@ -99,7 +99,7 @@ describe('Mensajes con respuestas desordenadas', () => {
     const visible = shown().includes('HILO-DE-Ana') ? 'a' : 'b';
     await write('Texto escrito');
     await submit();
-    expect(calls.filter((c) => c.method === 'POST').map((c) => [c.path, c.body])).toEqual([[`/messages/${visible}`, { body: 'Texto escrito' }]]);
+    expect(calls.filter((c) => c.method === 'POST').map((c) => [c.path, c.body])).toEqual([[`/messages/${visible}`, { body: 'Texto escrito', patientId: P('b') }]]);
   });
 
   it('un error tardío del paciente anterior no sale en el actual', async () => {
@@ -355,5 +355,20 @@ describe('Mensajes con respuestas desordenadas', () => {
       await pending('/messages/b').answer(thread('b'));
       expect(shown()).not.toContain('Conversación archivada');
     });
+  });
+
+  it('el envío lleva el paciente del hilo que se ve; si la API no lo reconoce, conserva el texto y recarga sin repetir', async () => {
+    await open();
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    await write('Para Berta');
+    await submit();
+    expect(pending('/messages/b', 'POST').body).toEqual({ body: 'Para Berta', patientId: P('b') });
+    await pending('/messages/b', 'POST').answer({ message: 'MOTIVO-DE-LA-API', code: 'CONVERSATION_PATIENT_MISMATCH' }, 409);
+    await pending('/messages/b').answer(thread('b', 'HILO-RECARGADO'));
+    expect(shown()).toContain('HILO-RECARGADO');
+    expect(shown().split('MOTIVO-DE-LA-API')).toHaveLength(2);
+    expect(draft()).toBe('Para Berta');
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 });
