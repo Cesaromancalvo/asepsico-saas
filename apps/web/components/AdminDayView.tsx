@@ -140,7 +140,7 @@ export default function AdminDayView({ viewer }: { viewer: Viewer }) {
           </p>
         </div>
         <div className="dashboard-actions">
-          <Link href="/patients?new=true" className="search-action"><Icon name="users" size={18} />Nuevo paciente</Link>
+          <Link href="/patients" className="search-action"><Icon name="users" size={18} />Nuevo paciente</Link>
           <Link href="/agenda?new=true" className="primary-action"><Icon name="plus" size={18} />Nueva cita</Link>
         </div>
       </header>
@@ -282,7 +282,7 @@ export default function AdminDayView({ viewer }: { viewer: Viewer }) {
             <p className="eyebrow">Acceso rápido</p>
             <div className="quick-grid">
               <Link href="/agenda?new=true"><span><Icon name="calendar" size={18} /></span>Nueva cita</Link>
-              <Link href="/patients?new=true"><span><Icon name="users" size={18} /></span>Nuevo paciente</Link>
+              <Link href="/patients"><span><Icon name="users" size={18} /></span>Nuevo paciente</Link>
               <Link href="/agenda"><span><Icon name="clock" size={18} /></span>Agenda</Link>
               {!billingHidden && <Link href="/management"><span><Icon name="wallet" size={18} /></span>Registrar cobro</Link>}
             </div>
