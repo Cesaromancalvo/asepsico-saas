@@ -12,6 +12,7 @@ describe('AuthService refresh-token rotation', () => {
     const prisma: any = {
       refreshToken: {
         findUnique: jest.fn().mockResolvedValue(stored),
+        findFirst: jest.fn().mockResolvedValue({ id: stored.id }),
         updateMany: jest.fn(async ({ where }: any) => {
           if (where.id === stored.id) {
             if (claimed) return { count: 0 };
@@ -26,6 +27,8 @@ describe('AuthService refresh-token rotation', () => {
       user: { findUnique: jest.fn().mockResolvedValue({ id:'user-1', email:'u@example.com', firstName:'U', lastName:'One' }) },
       workspaceMember: { findFirst: jest.fn().mockResolvedValue({ role:'OWNER' }) },
     };
+    prisma.$executeRaw = jest.fn(async () => 1);
+    prisma.$transaction = jest.fn(async (cb: any) => cb(prisma));
     const jwt: any = { signAsync: jest.fn().mockResolvedValue('access') };
     const service = new AuthService(prisma, jwt);
 

@@ -193,7 +193,7 @@ describeDb('Transición de cookies de sesión (Domain=.asepsico.es → host-only
     expect(jar.header('/api/v1/auth/refresh')).not.toContain(legacyRaw);
     expect((await send(jar, 'get', '/api/v1/auth/me')).status).toBe(200);
 
-    // Más de 15 min sin actividad: caducan access_token y csrf_token en el navegador.
+    // Más de 15 min sin actividad: caduca access_token en el navegador.
     jar.advance(16 * 60_000);
     expect(jar.find('access_token')).toHaveLength(0);
     const r1 = await send(jar, 'post', '/api/v1/auth/refresh');
@@ -203,7 +203,10 @@ describeDb('Transición de cookies de sesión (Domain=.asepsico.es → host-only
     const pref = await send(jar, 'patch', '/api/v1/notifications/preferences', { taskReminders: true }, true);
     expect(pref.status).toBe(200);
 
-    const logout = await send(jar, 'post', '/api/v1/auth/logout');
+    // Otros 16 min: se cierra la sesión con el access token ya caducado.
+    jar.advance(16 * 60_000);
+    expect(jar.find('access_token')).toHaveLength(0);
+    const logout = await send(jar, 'post', '/api/v1/auth/logout', undefined, true);
     expect(logout.status).toBe(200);
     expect(jar.find('access_token')).toHaveLength(0);
     expect(jar.find('refresh_token')).toHaveLength(0);

@@ -9,6 +9,7 @@ import { LoginDto } from './dto/login.dto';
 import { generateOpaqueToken, hashToken } from './token.util';
 import { randomUUID } from 'crypto';
 import { MfaService } from './mfa.service';
+import { lockAuthSession } from './session-lock.util';
 
 const REFRESH_TOKEN_TTL_DAYS = 7;
 const MFA_PENDING_TTL = '5m';
@@ -118,27 +119,63 @@ export class AuthService {
     ]);
     if (!user || !membership) throw new UnauthorizedException('Sesión no válida');
 
-    const session = await this.issueSession(user, stored.workspaceId, membership.role, meta, stored.family);
-    await this.prisma.refreshToken.update({
-      where: { id: stored.id },
-      data: { replacedBy: hashToken(session.refreshToken) },
+    return this.prisma.$transaction(async (tx) => {
+      // En exclusiva con logout(): o este token nuevo ya existe cuando se cierra la sesión (y se revoca
+      // con los demás), o el cierre ya consta aquí, porque cambia la caducidad, y no se emite ninguno.
+      await lockAuthSession(tx, stored.family);
+      const open = await tx.refreshToken.findFirst({
+        where: { id: stored.id, userId: stored.userId, workspaceId: stored.workspaceId, expiresAt: stored.expiresAt },
+        select: { id: true },
+      });
+      if (!open) throw new UnauthorizedException('Sesión no válida, vuelve a iniciar sesión');
+      const session = await this.issueSession(user, stored.workspaceId, membership.role, meta, stored.family, tx);
+      await tx.refreshToken.update({
+        where: { id: stored.id },
+        data: { replacedBy: hashToken(session.refreshToken) },
+      });
+      return session;
     });
-    return session;
   }
 
-  async logout(rawToken?: string, actor?: AuthUser) {
-    const now = new Date();
-    if (rawToken) {
-      const tokenHash = hashToken(rawToken);
-      await this.prisma.refreshToken.updateMany({ where: { tokenHash, revokedAt: null }, data: { revokedAt: now } });
+  /** Sesión de un access token propio y vigente; undefined si falta, ha caducado o no es de personal. */
+  async sessionOfAccessToken(token?: string): Promise<Pick<AuthUser, 'sub' | 'workspaceId' | 'sid'> | undefined> {
+    if (!token) return undefined;
+    try {
+      const payload = await this.jwt.verifyAsync(token);
+      if ('kind' in payload || [payload.sub, payload.workspaceId, payload.sid].some((v) => typeof v !== 'string' || !v)) return undefined;
+      return { sub: payload.sub, workspaceId: payload.workspaceId, sid: payload.sid };
+    } catch {
+      return undefined;
     }
-    // Cierra también la sesión del access token (aunque no llegue la cookie de refresco): así el
-    // acceso excepcional ligado a ella muere en el servidor (CA2.4), no solo en la pantalla.
-    if (actor?.sid && actor.sub && actor.workspaceId) {
-      await this.prisma.refreshToken.updateMany({ where: { family: actor.sid, userId: actor.sub, workspaceId: actor.workspaceId, revokedAt: null }, data: { revokedAt: now } });
-      await this.prisma.exceptionalAccessJustification.updateMany({
-        where: { workspaceId: actor.workspaceId, actorId: actor.sub, authSessionId: actor.sid, closedAt: null },
-        data: { closedAt: now, closeReason: 'LOGOUT' },
+  }
+
+  /**
+   * Cierra la sesión entera (la familia), no solo el token recibido: vale aunque ese refresh token ya
+   * esté gastado o caducado. La sesión del access token, si llega, se cierra también, por si no viene
+   * la cookie de refresco. El acceso excepcional ligado a ella muere en el servidor (CA2.4), no solo
+   * en la pantalla. Sin ninguna sesión reconocible no hay nada que cerrar y no es un error.
+   */
+  async logout(rawToken?: string, actor?: Pick<AuthUser, 'sub' | 'workspaceId' | 'sid'>) {
+    const sessions = new Map<string, { family: string; userId: string; workspaceId: string }>();
+    const stored = rawToken
+      ? await this.prisma.refreshToken.findUnique({ where: { tokenHash: hashToken(rawToken) }, select: { family: true, userId: true, workspaceId: true } })
+      : null;
+    if (stored) sessions.set(stored.family, stored);
+    if (actor?.sid && actor.sub && actor.workspaceId && !sessions.has(actor.sid)) {
+      sessions.set(actor.sid, { family: actor.sid, userId: actor.sub, workspaceId: actor.workspaceId });
+    }
+    for (const { family, userId, workspaceId } of sessions.values()) {
+      await this.prisma.$transaction(async (tx) => {
+        await lockAuthSession(tx, family);
+        const now = new Date();
+        const scope = { family, userId, workspaceId };
+        await tx.refreshToken.updateMany({ where: { ...scope, revokedAt: null }, data: { revokedAt: now } });
+        // También los ya gastados: una renovación a medias comprueba la caducidad antes de emitir.
+        await tx.refreshToken.updateMany({ where: scope, data: { expiresAt: now } });
+        await tx.exceptionalAccessJustification.updateMany({
+          where: { workspaceId, actorId: userId, authSessionId: family, closedAt: null },
+          data: { closedAt: now, closeReason: 'LOGOUT' },
+        });
       });
     }
     return { success: true };
