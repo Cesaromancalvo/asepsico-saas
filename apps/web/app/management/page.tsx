@@ -4,7 +4,9 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from '@/components/Sidebar';
 import ReasonDialog from '@/components/ReasonDialog';
 import { EmptyState } from '@/components/Icon';
+import LimitedTextarea from '@/components/LimitedTextarea';
 import { api } from '@/lib/api';
+import { INVOICE_NOTES_LIMIT } from '@/lib/text-length';
 import { isUnconfirmed } from '@/lib/clinical-history';
 import { CLINICAL_TEXT_HINT, chargeStatusLabel, freeText, lineLabel } from '@/lib/billing';
 import { INVOICE_LINE_CONCEPTS, type BillingFreeTextFlagsContract, type InvoiceLineConcept, type InvoiceListItemContract } from '@asepsico/contracts';
@@ -177,7 +179,7 @@ export default function ManagementPage() {
       <label>Importe (€)<input inputMode="decimal" value={amount} onChange={(e)=>setAmount(e.target.value)} /></label>
       <label>Vencimiento<input type="date" value={dueDate} onChange={(e)=>setDueDate(e.target.value)} /></label>
       <label className="billing-notes">Notas (opcional)
-        <textarea value={notes} maxLength={1000} rows={2} onChange={(e)=>setNotes(e.target.value)} aria-describedby="invoice-notes-hint" />
+        <LimitedTextarea value={notes} limit={INVOICE_NOTES_LIMIT} rows={2} onChange={(e)=>setNotes(e.target.value)} aria-describedby="invoice-notes-hint" />
         <small id="invoice-notes-hint" className="demo-hint">{CLINICAL_TEXT_HINT}</small>
       </label>
       <button className="button primary" disabled={busy || !selected}>Crear borrador</button>

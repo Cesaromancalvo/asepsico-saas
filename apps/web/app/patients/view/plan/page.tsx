@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import Sidebar from '@/components/Sidebar';
+import { LimitedInput } from '@/components/LimitedTextarea';
 import { api } from '@/lib/api';
+import { GOAL_TITLE_LIMIT } from '@/lib/text-length';
 import { isStaffWithProcessAccess, processLabel, usePatientClinicalAccess, useViewer } from '@/lib/clinical';
 import { appHref, patientHref, queryId } from '@/lib/routes';
 import SessionOutcomePrompt, { usePendingOutcomeSessions } from '@/components/SessionOutcomePrompt';
@@ -111,7 +113,7 @@ export default function PatientPlanPage(){
         <article className="patient-record-card">
           <div className="patient-plan-section-heading"><div><span>01</span><div><h2>Objetivos terapéuticos</h2><p>Define, prioriza y revisa los resultados esperados del proceso.</p></div></div></div>
           <form className="therapy-goal-form" onSubmit={createGoal}>
-            <label><span>Nuevo objetivo</span><input name="title" required minLength={2} maxLength={180} placeholder="Ej. Reducir la evitación en situaciones sociales"/></label>
+            <label><span>Nuevo objetivo</span><LimitedInput name="title" required minLength={2} limit={GOAL_TITLE_LIMIT} placeholder="Ej. Reducir la evitación en situaciones sociales"/></label>
             <label><span>Descripción</span><textarea name="description" placeholder="Criterios de logro, indicadores y contexto…"/></label>
             <div className="therapy-goal-form-row"><label><span>Fecha objetivo</span><input name="targetDate" type="date"/></label><label><span>Prioridad</span><select name="priority" defaultValue="2"><option value="1">Alta</option><option value="2">Media</option><option value="3">Baja</option></select></label><button className="button" disabled={saving}>{saving?'Añadiendo…':'Añadir objetivo'}</button></div>
           </form>

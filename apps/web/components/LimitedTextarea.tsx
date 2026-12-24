@@ -1,10 +1,10 @@
 'use client';
 
-import { type ChangeEvent, type InputHTMLAttributes, type RefObject, type TextareaHTMLAttributes, useEffect, useId, useRef, useState } from 'react';
+import { type AriaAttributes, type ChangeEvent, type InputHTMLAttributes, type RefObject, type TextareaHTMLAttributes, useEffect, useId, useRef, useState } from 'react';
 import { textLength } from '@/lib/text-length';
 
 type Limited<T> = Omit<T, 'maxLength'> & { limit: number };
-type FieldProps = { value?: unknown; defaultValue?: unknown; 'aria-describedby'?: string };
+type FieldProps = { value?: unknown; defaultValue?: unknown; 'aria-describedby'?: string; 'aria-invalid'?: AriaAttributes['aria-invalid'] };
 
 const number = new Intl.NumberFormat('es-ES', { useGrouping: 'always' } as Intl.NumberFormatOptions);
 
@@ -30,7 +30,7 @@ function useLimit(ref: RefObject<HTMLTextAreaElement | HTMLInputElement | null>,
 
   return {
     setTyped,
-    field: { 'aria-invalid': over ? true : undefined, 'aria-describedby': [props['aria-describedby'], id].filter(Boolean).join(' ') },
+    field: { 'aria-invalid': over ? true : props['aria-invalid'], 'aria-describedby': [props['aria-describedby'], id].filter(Boolean).join(' ') },
     counter: (
       <>
         {/* aria-hidden: está dentro del <label> y no debe formar parte del nombre del campo; se lee como descripción. */}
