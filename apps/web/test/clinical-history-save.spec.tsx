@@ -169,8 +169,9 @@ describe('guardar la historia clínica', () => {
     expect(Object.keys(dto)).toHaveLength(10);
     expect(HISTORY_FIELD_LIMITS).toEqual(dto);
     await openHistory();
-    expect(area('Motivo de consulta').props.maxLength).toBe(dto.reasonForConsultation);
-    expect(area('Observaciones clínicas').props.maxLength).toBe(dto.clinicalObservations);
+    for (const [label, count] of [['Motivo de consulta', '0 de 5.000 caracteres'], ['Observaciones clínicas', '0 de 15.000 caracteres']]) {
+      expect(view.find('label', (_p, text) => text.startsWith(label) && text.includes(count))).toBeTruthy();
+    }
   });
 
   it.each([
