@@ -1,0 +1,154 @@
+import { JwtService } from '@nestjs/jwt';
+import { PrismaClient } from '@prisma/client';
+import { hash } from 'bcryptjs';
+import { AuthService } from '../src/auth/auth.service';
+import { MfaService } from '../src/auth/mfa.service';
+import { PasswordService } from '../src/auth/password.service';
+import { hashToken } from '../src/auth/token.util';
+
+/**
+ * Cambio de contraseña del personal con PostgreSQL REAL y renovaciones de sesión a la vez: después solo
+ * vale la sesión que emite el propio cambio. Solo con RACE_DATABASE_URL (BD desechable ya migrada); con
+ * RACE_DATABASE_REQUIRED=1 su ausencia hace fallar la suite. Datos 100 % ficticios.
+ */
+const url = process.env.RACE_DATABASE_URL;
+if (process.env.RACE_DATABASE_REQUIRED === '1' && !url) {
+  throw new Error('RACE_DATABASE_REQUIRED=1 pero RACE_DATABASE_URL no está definida: el test de sesiones tras el cambio de contraseña no puede omitirse aquí.');
+}
+const describeDb = url ? describe : describe.skip;
+jest.setTimeout(180_000);
+
+const OLD = 'AnteriorFicticia-1';
+const NEW = 'PosteriorFicticia-2';
+const ROUNDS = 30;
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+type Step = (() => Promise<unknown>) | null;
+
+describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
+  const run = `clave-${Date.now()}`;
+  let prisma: PrismaClient;
+  let auth: AuthService;
+  let passwords: PasswordService;
+  let ws: string; let user: any; let otherUser: any; let oldHash: string;
+  /** Pasos intercalados; cada uno se ejecuta una sola vez. */
+  let afterClaim: Step = null; // la renovación acaba de gastar su token
+  let beforeMembership: Step = null; // lo mismo, un paso después: aún no ha emitido
+  let beforeIssue: Step = null; // la renovación está a punto de crear el token nuevo
+  let beforeUserUpdate: Step = null; // el cambio está a punto de guardar la contraseña
+  let beforeChangeAudit: Step = null; // el cambio ya ha revocado las sesiones, sin confirmar todavía
+
+  beforeAll(async () => {
+    prisma = new PrismaClient({ datasourceUrl: url });
+    oldHash = await hash(OLD, 4);
+    ws = (await prisma.workspace.create({ data: { name: `Consulta ${run}` } })).id;
+    const person = (n: string) => prisma.user.create({ data: { email: `${run}-${n}@example.test`, passwordHash: oldHash, firstName: 'Titular', lastName: 'Ficticia' } });
+    user = await person('a'); otherUser = await person('b');
+    for (const { id } of [user, otherUser]) await prisma.workspaceMember.create({ data: { workspaceId: ws, userId: id, role: 'OWNER', isClinician: true } });
+    const hooked: any = prisma.$extends({ query: {
+      workspaceMember: { async findFirst({ args, query }) { const s = beforeMembership; beforeMembership = null; await s?.(); return query(args); } },
+      refreshToken: {
+        async create({ args, query }) { const s = beforeIssue; beforeIssue = null; await s?.(); return query(args); },
+        async updateMany({ args, query }) { const s = afterClaim; afterClaim = null; const result = await query(args); await s?.(); return result; },
+      },
+      user: { async updateMany({ args, query }) { const s = beforeUserUpdate; beforeUserUpdate = null; await s?.(); return query(args); } },
+      auditLog: { async create({ args, query }) { const s = beforeChangeAudit; beforeChangeAudit = null; await s?.(); return query(args); } },
+    } });
+    const mfa = new MfaService(hooked);
+    auth = new AuthService(hooked, new JwtService({ secret: 'secreto-ficticio-de-mas-de-32-caracteres-clave', signOptions: { expiresIn: '15m' } }), mfa);
+    passwords = new PasswordService(mfa, auth);
+  });
+
+  beforeEach(async () => {
+    afterClaim = beforeMembership = beforeIssue = beforeUserUpdate = beforeChangeAudit = null;
+    await reset();
+  });
+
+  afterAll(async () => {
+    if (prisma && ws) {
+      await prisma.refreshToken.deleteMany({ where: { workspaceId: ws } });
+      await prisma.workspaceMember.deleteMany({ where: { workspaceId: ws } });
+      await prisma.user.deleteMany({ where: { id: { in: [user.id, otherUser.id] } } });
+      // Con historial de auditoría (solo se añade) el espacio ficticio se queda en la BD desechable.
+      await prisma.workspace.deleteMany({ where: { id: ws } }).catch(() => undefined);
+    }
+    await prisma?.$disconnect();
+  });
+
+  const reset = async () => {
+    await prisma.refreshToken.deleteMany({ where: { workspaceId: ws } });
+    await prisma.user.updateMany({ where: { id: user.id }, data: { passwordHash: oldHash } });
+  };
+  const signIn = async (who = user) => auth.issueSession(await prisma.user.findUniqueOrThrow({ where: { id: who.id } }), ws, 'OWNER', {});
+  const change = () => passwords.changePassword({ userId: user.id, workspaceId: ws }, { currentPassword: OLD, newPassword: NEW } as any, {});
+  const live = () => prisma.refreshToken.findMany({ where: { userId: user.id, revokedAt: null, expiresAt: { gt: new Date() } }, select: { tokenHash: true } });
+  /** Solo queda viva la sesión emitida por el cambio, y sirve. */
+  const expectOnly = async (session: { refreshToken: string }) => {
+    expect(await live()).toEqual([{ tokenHash: hashToken(session.refreshToken) }]);
+    await expect(auth.refresh(session.refreshToken, {})).resolves.toMatchObject({ refreshToken: expect.any(String) });
+  };
+
+  it.each(['recién gastado el token', 'justo antes de emitir'])('una renovación a medias durante el cambio completo no emite otro token (%s)', async (moment) => {
+    const s = await signIn();
+    let changed: any;
+    const step = async () => { changed = await change(); };
+    if (moment === 'recién gastado el token') afterClaim = step; else beforeMembership = step;
+    await expect(auth.refresh(s.refreshToken, {})).rejects.toMatchObject({ status: 401 });
+    await expectOnly(changed);
+  });
+
+  it('si el cambio está sin confirmar cuando la renovación va a emitir, la renovación espera y no emite', async () => {
+    const s = await signIn();
+    let changing!: Promise<any>;
+    beforeMembership = async () => {
+      let revoked!: () => void;
+      const reached = new Promise<void>((done) => { revoked = done; });
+      beforeChangeAudit = async () => { revoked(); await wait(400); };
+      changing = change();
+      await reached;
+    };
+    await expect(auth.refresh(s.refreshToken, {})).rejects.toMatchObject({ status: 401 });
+    await expectOnly(await changing);
+  });
+
+  it('si la renovación va primero, el cambio la espera y cierra también el token recién emitido', async () => {
+    const s = await signIn();
+    let changing!: Promise<any>;
+    beforeIssue = async () => {
+      let started!: () => void;
+      const reached = new Promise<void>((done) => { started = done; });
+      beforeUserUpdate = async () => started();
+      changing = change();
+      await reached;
+      await wait(400);
+    };
+    const renewed = await auth.refresh(s.refreshToken, {});
+    const changed = await changing;
+    await expectOnly(changed);
+    await expect(auth.refresh(renewed.refreshToken, {})).rejects.toMatchObject({ status: 401 });
+  });
+
+  it(`renovaciones a la vez que el cambio: solo sobrevive la sesión nueva (${ROUNDS} rondas)`, async () => {
+    let failures = 0;
+    for (let i = 0; i < ROUNDS; i++) {
+      await reset();
+      const sessions = await Promise.all([signIn(), signIn(), signIn()]);
+      let start!: () => void;
+      const reached = new Promise<void>((done) => { start = done; });
+      beforeUserUpdate = async () => start();
+      const [changed] = await Promise.all([
+        change(),
+        ...sessions.map((s, n) => reached.then(() => wait((i + n * 3) % 10)).then(() => auth.refresh(s.refreshToken, {})).catch(() => null)),
+      ]);
+      const alive = await live();
+      if (alive.length !== 1 || alive[0].tokenHash !== hashToken((changed as any).refreshToken)) failures++;
+    }
+    expect(failures).toBe(0);
+  });
+
+  it('sin cambio de contraseña se renueva con normalidad, y otra persona no se ve afectada', async () => {
+    const s = await signIn(); const other = await signIn(otherUser);
+    await expect(auth.refresh(s.refreshToken, {})).resolves.toMatchObject({ workspaceId: ws });
+    await change();
+    await expect(auth.refresh(other.refreshToken, {})).resolves.toMatchObject({ workspaceId: ws });
+  });
+});

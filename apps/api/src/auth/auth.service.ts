@@ -9,7 +9,7 @@ import { LoginDto } from './dto/login.dto';
 import { generateOpaqueToken, hashToken } from './token.util';
 import { randomUUID } from 'crypto';
 import { MfaService } from './mfa.service';
-import { lockAuthSession } from './session-lock.util';
+import { lockAuthSession, lockTokenVersion } from './session-lock.util';
 
 const REFRESH_TOKEN_TTL_DAYS = 7;
 const MFA_PENDING_TTL = '5m';
@@ -96,6 +96,10 @@ export class AuthService {
       throw new UnauthorizedException('Sesión no válida, vuelve a iniciar sesión');
     }
 
+    // Se lee antes de gastar el token: si la contraseña cambia a partir de aquí, la versión ya no
+    // coincidirá al emitir (abajo) y esta renovación no sobrevive al cambio.
+    const user = await this.prisma.user.findUnique({ where: { id: stored.userId } });
+
     const claimedAt = new Date();
     const claim = await this.prisma.refreshToken.updateMany({
       where: {
@@ -113,10 +117,7 @@ export class AuthService {
       throw new UnauthorizedException('Sesión no válida, vuelve a iniciar sesión');
     }
 
-    const [user, membership] = await Promise.all([
-      this.prisma.user.findUnique({ where: { id: stored.userId } }),
-      this.prisma.workspaceMember.findFirst({ where: { userId: stored.userId, workspaceId: stored.workspaceId, status: 'ACTIVE' } }),
-    ]);
+    const membership = await this.prisma.workspaceMember.findFirst({ where: { userId: stored.userId, workspaceId: stored.workspaceId, status: 'ACTIVE' } });
     if (!user || !membership) throw new UnauthorizedException('Sesión no válida');
 
     return this.prisma.$transaction(async (tx) => {
@@ -128,6 +129,9 @@ export class AuthService {
         select: { id: true },
       });
       if (!open) throw new UnauthorizedException('Sesión no válida, vuelve a iniciar sesión');
+      if ((await lockTokenVersion(tx, user.id)) !== user.tokenVersion) {
+        throw new UnauthorizedException('Sesión no válida, vuelve a iniciar sesión');
+      }
       const session = await this.issueSession(user, stored.workspaceId, membership.role, meta, stored.family, tx);
       await tx.refreshToken.update({
         where: { id: stored.id },
