@@ -126,10 +126,7 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 @media(max-width:700px){
   body{padding-bottom:78px}
   .app-layout{padding-left:0}
-  .sidebar{top:auto;width:100%;height:72px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--border);border-right:0;background:rgba(255,255,255,.96);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 -8px 24px rgba(43,41,56,.06);overflow:hidden}
-  .sidebar-nav{grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
-  .sidebar-link,.sidebar-link:not(.active),.sidebar-link.active{min-height:58px;gap:3px;padding:6px 2px;border-radius:var(--radius-md);font-size:12px;font-weight:500;box-shadow:none}
-  .sidebar-link.active{background:var(--tint-2);font-weight:600}
+  .sidebar{display:none} /* en su lugar, la barra inferior de mobile-nav.css */
 }
 
 /* ---------- 9. Cabecera de página ---------- */
@@ -424,9 +421,6 @@ h1,h2,h3{color:var(--ink);font-weight:600}
   .patient-record-meta>span::after{display:none!important}
   .patient-record-meta>span:not(.patient-status){font-size:var(--fs-xs)}
   .e1-notice.info{flex-direction:row}
-  .sidebar-nav{margin:0}
-  .sidebar-nav{grid-template-rows:58px;grid-auto-rows:58px;height:auto;max-height:58px;overflow:hidden}
-  .sidebar-link,.sidebar-link:not(.active),.sidebar-link.active{display:flex;flex-direction:column;justify-content:center;align-items:center}
   .agenda-week{grid-template-columns:repeat(7,80%)}
   .agenda-day-header{flex-direction:row;align-items:center;justify-content:space-between;min-height:60px}
   .agenda-session-avatar{display:grid}
@@ -796,9 +790,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 /* C1 · Foco visible sobre los banners violeta: contorno blanco sobre #4F44AD (7,6:1) */
 .next-session,.patient-next-action,.portal-header{--focus-color:#fff}
 
-/* C2 · Barra inferior del móvil: el contorno va por dentro para que overflow:hidden no lo recorte */
-@media(max-width:700px){.sidebar-nav .sidebar-link:focus-visible{outline-offset:-3px}}
-
 /* R2 · Agenda: «50 min» no se parte; si no cabe junto a la hora, baja entero */
 .agenda-session-time{flex-wrap:wrap;row-gap:2px}
 .agenda-session-time span{white-space:nowrap}
@@ -844,7 +835,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
   .sidebar-link.active .sidebar-badge{background:var(--color-surface)}
   .sidebar-bottom{gap:10px;padding-top:18px}
 }
-/* Barra plegada (701–900 px) y barra inferior del móvil: los grupos no cambian la maquetación de
+/* Barra plegada (701–900 px): los grupos no cambian la maquetación de
    siempre (los enlaces siguen siendo hijos directos de la rejilla) y la etiqueta se oculta a la vista. */
 @media(max-width:900px){
   .sidebar-group{display:contents}
@@ -1003,7 +994,4 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
   .patients-layout .stack{grid-template-columns:minmax(0,1fr)}
   .patients-layout .patient{min-width:0;overflow-wrap:anywhere}
   .therapeutic-task-card .task-card-main{width:100%}
-  /* Barra inferior: una palabra que no cabe («Recordatorios», «Seguimiento») se parte con guion.
-     Las palabras cortas no se tocan (mínimo de letras a cada lado). */
-  .sidebar-nav .sidebar-icon+span{max-width:100%;line-height:1.25;-webkit-hyphens:auto;hyphens:auto;hyphenate-limit-chars:10 4 4;-webkit-hyphenate-limit-before:4;-webkit-hyphenate-limit-after:4}
 }

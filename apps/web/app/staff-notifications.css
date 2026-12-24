@@ -20,7 +20,6 @@
 /* Barra superior propia del móvil (la barra lateral pasa abajo y no cabe la campana) */
 .mobile-topbar{display:none}
 @media(max-width:700px){
-  .sidebar-top .bell-sidebar{display:none}
   .mobile-topbar{position:sticky;z-index:40;top:var(--demo-banner-height,0px);display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 16px;border-bottom:1px solid var(--border);background:rgba(255,255,255,.96);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
   .mobile-topbar-brand{display:flex;min-width:0;align-items:center;gap:10px;color:var(--ink);font-size:var(--fs-md);font-weight:600;text-decoration:none}
   .mobile-topbar-brand>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -32,14 +31,15 @@
 /* ---------- Tu cuenta en el móvil: quién eres y «Cerrar sesión» ---------- */
 .mobile-account-button{position:relative;display:grid;width:44px;height:44px;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;cursor:pointer}
 .mobile-account-button[aria-expanded="true"] .profile-avatar{box-shadow:0 0 0 2px var(--mauve)}
-.mobile-account-button:focus-visible,.mobile-account-logout:focus-visible{outline:3px solid rgba(112,100,210,.45);outline-offset:2px}
+.mobile-account-button:focus-visible,.mobile-account-link:focus-visible,.mobile-account-logout:focus-visible{outline:3px solid rgba(112,100,210,.45);outline-offset:2px}
 .mobile-account-dot{position:absolute;top:2px;right:2px;width:12px;height:12px;border:2px solid var(--surface);border-radius:50%;background:var(--warning)}
 .mobile-account-panel{position:absolute;z-index:70;top:calc(100% + 10px);right:0;display:grid;width:min(300px,calc(100vw - 32px));gap:12px;padding:16px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);box-shadow:var(--shadow-lg)}
 .mobile-account-who{display:grid;gap:2px;margin:0;overflow-wrap:anywhere}
 .mobile-account-who strong{color:var(--ink);font-size:var(--fs-md);font-weight:600}
 .mobile-account-who small{color:var(--text-light);font-size:var(--fs-sm)}
 .mobile-account-panel .sidebar-terms-notice{margin:0;font-size:var(--fs-sm)}
-.mobile-account-logout{display:flex;min-height:48px;align-items:center;justify-content:center;gap:10px;padding:0 16px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--fs-md);font-weight:600;cursor:pointer}
+.mobile-account-link,.mobile-account-logout{display:flex;min-height:48px;align-items:center;justify-content:center;gap:10px;padding:0 16px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--fs-md);font-weight:600;cursor:pointer}
+.mobile-account-link[aria-current="page"]{background:var(--tint-2);color:var(--violet-ink)}
 
 /* ---------- Desplegable ---------- */
 .bell-panel{position:fixed;z-index:70;top:calc(var(--demo-banner-height,0px) + 16px);left:276px;display:flex;width:400px;max-width:calc(100vw - 24px);max-height:calc(100vh - var(--demo-banner-height,0px) - 32px);flex-direction:column;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);box-shadow:var(--shadow-lg)}
