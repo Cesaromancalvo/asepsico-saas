@@ -138,13 +138,13 @@ describe('B2: el marcador de "no se pudo descifrar" nunca se persiste encima del
   });
 
   it('guardar la historia con el marcador no escribe nada', async () => {
-    const tx: any = { clinicalHistory: { updateMany: jest.fn(), create: jest.fn(), findFirst: jest.fn() }, patient: { findFirst: jest.fn() }, auditLog: { create: jest.fn() } };
+    const tx: any = { clinicalHistory: { updateMany: jest.fn(), createMany: jest.fn(), findFirst: jest.fn() }, patient: { findFirst: jest.fn() }, auditLog: { create: jest.fn() } };
     const prisma: any = { ...tx, $transaction: jest.fn(async (cb: any) => cb(tx)) };
     const access: any = treatingAccessStub({ id: 'p1', status: 'ACTIVE' });
     await expect(new PatientCareService(prisma, access).updateClinicalHistory('w1', owner, 'p1', { currentProblem: DECRYPTION_FAILED_PLACEHOLDER, riskFactors: 'Texto ficticio' } as any))
       .rejects.toBeInstanceOf(UnprocessableEntityException);
     expect(tx.clinicalHistory.updateMany).not.toHaveBeenCalled();
-    expect(tx.clinicalHistory.create).not.toHaveBeenCalled();
+    expect(tx.clinicalHistory.createMany).not.toHaveBeenCalled();
     expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
 });

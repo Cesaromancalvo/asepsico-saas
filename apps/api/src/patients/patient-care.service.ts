@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { PatientAccessService } from './patient-access.service';
@@ -19,6 +19,13 @@ import { sentFields } from '../common/sent-fields.util';
 // reposo (lista única en common/crypto/clinical-crypto.ts). Todo lo que sale de este servicio
 // pasa por decryptClinicalHistory / decryptTherapyGoal.
 export { CLINICAL_HISTORY_ENCRYPTED_FIELDS };
+
+/** 409 al guardar la historia: ha cambiado desde que se cargó. No dice qué ni quién: se vuelve a leer. */
+export const CLINICAL_HISTORY_CHANGED = 'CLINICAL_HISTORY_CHANGED';
+const historyChanged = () => new ConflictException({
+  statusCode: 409, code: CLINICAL_HISTORY_CHANGED,
+  message: 'La historia clínica ha cambiado desde que la abriste y no se ha guardado nada. Vuelve a cargarla y revisa los cambios.',
+});
 
 @Injectable()
 export class PatientCareService {
@@ -46,22 +53,30 @@ export class PatientCareService {
   async updateClinicalHistory(workspaceId: string, actor: AuthUser, patientId: string, dto: UpdateClinicalHistoryDto) {
     const patient = await this.access.assertPatientClinicalAccess(workspaceId, actor, patientId);
     if (patient.status === 'ARCHIVED') throw new BadRequestException('El paciente está archivado');
-    const clean = encryptModelData('clinicalHistory', Object.fromEntries(Object.entries(dto).map(([k,v]) => [k, typeof v === 'string' ? v.trim() || null : v])));
+    // La versión esperada no es un dato: ni se guarda ni figura entre los campos auditados.
+    const { expectedUpdatedAt, ...fields } = dto;
+    const clean = encryptModelData('clinicalHistory', Object.fromEntries(Object.entries(fields).map(([k,v]) => [k, typeof v === 'string' ? v.trim() || null : v])));
     // ClinicalHistory no tiene workspaceId propio: el alcance va por la relación patient. No se
     // usa upsert porque solo admite el único { patientId } y la escritura quedaría sin workspace.
     const scope = patientChildScope(workspaceId, patientId);
     return this.prisma.$transaction(async tx => {
-      const { count } = await tx.clinicalHistory.updateMany({ where: scope, data: clean });
+      // La versión se comprueba en la propia escritura: de dos guardados a la vez con la misma, solo entra uno.
+      const { count } = expectedUpdatedAt === null
+        ? { count: 0 }
+        : await tx.clinicalHistory.updateMany({ where: { ...scope, ...(expectedUpdatedAt ? { updatedAt: new Date(expectedUpdatedAt) } : {}) }, data: clean });
       if (count === 0) {
+        if (expectedUpdatedAt) throw historyChanged();
         // Aún no hay historia: se crea solo si el paciente sigue perteneciendo a este workspace.
         const owned = await tx.patient.findFirst({ where: { id: patientId, workspaceId }, select: { id: true } });
         if (!owned) throw new NotFoundException('Paciente no encontrado');
-        await tx.clinicalHistory.create({ data: { patientId, ...clean } });
+        // Si otra petición la ha creado mientras tanto, no se pisa: el único por paciente la descarta y se avisa.
+        const created = await tx.clinicalHistory.createMany({ data: [{ patientId, ...clean }], skipDuplicates: true });
+        if (created.count === 0) throw historyChanged();
       }
       const saved = await tx.clinicalHistory.findFirst({ where: scope });
       if (!saved) throw new NotFoundException('Paciente no encontrado');
       // Solo nombres de campo en la auditoría, nunca contenido.
-      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CLINICAL_HISTORY_UPDATED', entityType: 'ClinicalHistory', entityId: saved.id, metadata: { patientId, updatedFields: sentFields(dto) } } });
+      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'CLINICAL_HISTORY_UPDATED', entityType: 'ClinicalHistory', entityId: saved.id, metadata: { patientId, updatedFields: sentFields(fields) } } });
       return decryptClinicalHistory(saved);
     });
   }
