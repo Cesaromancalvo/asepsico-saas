@@ -1,10 +1,11 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from '@/components/Sidebar';
 import ReasonDialog from '@/components/ReasonDialog';
 import { EmptyState } from '@/components/Icon';
 import { api } from '@/lib/api';
+import { isUnconfirmed } from '@/lib/clinical-history';
 import { CLINICAL_TEXT_HINT, chargeStatusLabel, freeText, lineLabel } from '@/lib/billing';
 import { INVOICE_LINE_CONCEPTS, type BillingFreeTextFlagsContract, type InvoiceLineConcept, type InvoiceListItemContract } from '@asepsico/contracts';
 
@@ -52,6 +53,12 @@ export default function ManagementPage() {
   const [busy, setBusy] = useState(false);
   const [reasonTarget, setReasonTarget] = useState<ReasonTarget | null>(null);
 
+  /**
+   * Clave de cada pago por registrar («cobro:importe»). La API no repite un pago con la misma clave: se conserva
+   * mientras no se haya guardado, para que volver a registrarlo tras un fallo no lo duplique.
+   */
+  const paymentKeys = useRef(new Map<string, string>());
+
   async function load() {
     const [patientResponse, invoiceResponse, summaryResponse] = await Promise.all([
       api<{ data: Patient[] }>('/patients?status=ACTIVE&pageSize=100'),
@@ -60,6 +67,7 @@ export default function ManagementPage() {
     ]);
     setPatients(patientResponse.data); setInvoices(invoiceResponse); setSummary(summaryResponse);
     if (!patientId && patientResponse.data[0]) setPatientId(patientResponse.data[0].id);
+    return invoiceResponse;
   }
   useEffect(() => { load().catch((e) => setError(e.message)); }, []);
 
@@ -117,7 +125,28 @@ export default function ManagementPage() {
     if (!raw) return;
     const amountCents = Math.round(Number(raw.replace(',', '.')) * 100);
     const method = window.prompt('Método: CASH, CARD, BANK_TRANSFER, BIZUM, DIRECT_DEBIT u OTHER', 'CARD') || 'CARD';
-    await action('/billing/payments', { invoiceId: invoice.id, amountCents, method, idempotencyKey: `${invoice.id}-${Date.now()}` });
+    if (!Number.isFinite(amountCents) || amountCents <= 0) { setMessage(''); setError('Revisa el importe del pago.'); return; }
+    const attempt = `${invoice.id}:${amountCents}`;
+    const idempotencyKey = paymentKeys.current.get(attempt) ?? `${invoice.id}-${Date.now()}`;
+    paymentKeys.current.set(attempt, idempotencyKey);
+    // Registrado: el siguiente pago de este cobro es otro, aunque sea del mismo importe.
+    const registered = (text: string) => {
+      for (const key of [...paymentKeys.current.keys()]) if (key.startsWith(`${invoice.id}:`)) paymentKeys.current.delete(key);
+      setMessage(text);
+    };
+    setBusy(true); setError(''); setMessage('');
+    try {
+      await api('/billing/payments', { method:'POST', body: JSON.stringify({ invoiceId: invoice.id, amountCents, method, idempotencyKey }) });
+      registered('Pago registrado.');
+      await load().catch(() => setError('El pago está registrado, pero no se ha podido actualizar la lista. Recarga la página para verlo.'));
+    } catch (e) {
+      // Sin respuesta puede haberse guardado: se mira en la lista antes de decir que ha fallado.
+      const current = (await load().catch(() => null))?.find((row) => row.id === invoice.id);
+      const saved = current?.payments.find((payment) => payment.amountCents === amountCents && !invoice.payments.some((old) => old.id === payment.id));
+      if (saved) registered(`El pago de ${money(amountCents)} ya estaba registrado (${methodLabels[saved.method] ?? saved.method}).`);
+      else if (isUnconfirmed(e)) setError('No hemos podido confirmar que el pago se haya registrado. Vuelve a registrarlo con el mismo importe: si ya se guardó, no se duplicará.');
+      else setError(e instanceof Error && e.message ? e.message : 'No se ha podido registrar el pago.');
+    } finally { setBusy(false); }
   }
 
   return <div className="app-layout"><Sidebar/><main className="patient-record-page">
