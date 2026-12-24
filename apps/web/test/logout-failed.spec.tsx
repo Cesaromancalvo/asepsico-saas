@@ -25,18 +25,19 @@ let answer: () => Promise<Response>;
 let logouts: number;
 let announced: string[];
 let session: number;
+let mustChangePassword: boolean;
 let classes: Set<string>;
 let location: { pathname: string; search: string; href: string };
 
 beforeEach(() => {
-  logouts = 0; announced = []; session = 200; classes = new Set(); replace.mockClear();
+  logouts = 0; announced = []; session = 200; mustChangePassword = false; classes = new Set(); replace.mockClear();
   location = { pathname: '/patients', search: '', href: '' };
   g.window = { location, matchMedia: () => undefined, addEventListener: () => undefined, removeEventListener: () => undefined, setInterval: () => 0, clearInterval: () => undefined, dispatchEvent: () => true };
   g.document = { cookie: '', documentElement: { style: {}, classList: { add: (c: string) => classes.add(c), remove: (c: string) => classes.delete(c) } }, addEventListener: () => undefined, removeEventListener: () => undefined };
   g.BroadcastChannel = class { postMessage(area: string) { announced.push(area); } close() { /* nada */ } };
   g.fetch = async (url: string) => {
     if (url.endsWith('/auth/logout')) { logouts += 1; return answer(); }
-    if (url.endsWith('/portal/dashboard')) return new Response(JSON.stringify({ patient: { id: 'ana', firstName: 'P', lastName: 'F' }, accessorType: 'PATIENT', sessions: [], tasks: [], consents: [], invoices: [], resources: [], mustChangePassword: false }), { status: session });
+    if (url.endsWith('/portal/dashboard')) return new Response(JSON.stringify({ patient: { id: 'ana', firstName: 'P', lastName: 'F' }, accessorType: 'PATIENT', sessions: [], tasks: [], consents: [], invoices: [], resources: [], mustChangePassword }), { status: session });
     if (url.endsWith('/legal/terms/status')) return new Response('{"acceptanceRequired":true,"canAccept":false,"pending":[]}');
     return new Response(url.includes('/portal/messages') ? 'null' : url.includes('/portal') ? '[]' : '{}');
   };
@@ -53,6 +54,7 @@ const screens: [string, () => ReactElement, () => string | null, string, string]
   ['área profesional', () => <Sidebar />, staffWent, '/login', 'staff'],
   ['condiciones nuevas', () => <TermsPage />, staffWent, '/login', 'staff'],
   ['portal', () => <PortalPage />, portalWent, '/portal/login', 'portal'],
+  ['contraseña temporal del portal', () => { mustChangePassword = true; return <PortalPage />; }, portalWent, '/portal/login', 'portal'],
 ];
 const failures: [string, () => Promise<Response>, string][] = [
   ['503', async () => new Response('{}', { status: 503 }), 'Ha habido un problema en AsePsico'],
