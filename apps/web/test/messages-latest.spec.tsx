@@ -320,6 +320,23 @@ describe('Mensajes con respuestas desordenadas', () => {
     expect(shown()).not.toContain('MOTIVO');
   });
 
+  it.each([['un envío', 'POST'], ['un cambio', 'PATCH']])('%s que termina mientras se busca: la conversación que queda fuera se cierra y no vuelve sola', async (_name, method) => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    if (method === 'POST') { await write('Texto'); await submit(); } else { view.find('button', (_p, text) => text === 'Cerrar conversación').props.onClick(); await view.settle(); }
+    await searchFor('Ber');
+    const search = pending('/messages?q=Ber');
+    await pending('/messages/a', method).answer();
+    const reload = calls.filter((c) => c.path === '/messages?q=Ber')[1]; // la recarga anula la petición de la búsqueda
+    await search.answer([row('b')]);
+    await reload.answer([row('b')]);
+    await pending('/messages/a').answer(thread('a'));
+    const asked = calls.length;
+    await searchFor(''); // al borrar el texto ni se ve ni se vuelve a pedir
+    expect(shown()).toContain('Selecciona una conversación');
+    expect(calls).toHaveLength(asked);
+  });
+
   it('archivar la conversación que se ve no abre otra', async () => {
     await open();
     await pending('/messages/a').answer(thread('a'));

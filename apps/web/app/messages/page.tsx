@@ -90,7 +90,8 @@ function Messages() {
 
   /**
    * Pide la lista con la búsqueda actual. No abre ninguna conversación: abrirla la marca como leída. Con
-   * `closeMissing`, si la abierta ya no está en la lista se cierra, para que no se vuelva a pedir sola después.
+   * `closeMissing`, si la abierta ya no está en la lista se cierra, para que no se vuelva a pedir sola después:
+   * al buscar y también al recargar tras un cambio, porque esa recarga sustituye a la búsqueda en curso.
    */
   async function loadList(q = now.current.search, closeMissing = false) {
     const isLatest = beginList();
@@ -245,7 +246,7 @@ function Messages() {
   }
 
   async function refresh(id: string) {
-    await Promise.all([loadThread(id), loadList()]).catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'));
+    await Promise.all([loadThread(id), loadList(undefined, true)]).catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'));
   }
 
   async function send(e: FormEvent<HTMLFormElement>) {
@@ -271,7 +272,7 @@ function Messages() {
     if (patch.status === 'ARCHIVED') {
       // Sale de la bandeja: si seguía abierta se cierra; si ya se ve otra, no se toca.
       setSelectedId((current) => (current === target.id ? '' : current));
-      await loadList().catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'));
+      await loadList(undefined, true).catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'));
       return;
     }
     await refresh(target.id);
