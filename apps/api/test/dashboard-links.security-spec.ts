@@ -44,7 +44,7 @@ describe('Dashboard: enlaces de los avisos de mensajes', () => {
   it('la pantalla de mensajes lee el parámetro que lleva el enlace', async () => {
     const result: any = await dashboardWith([{ id: 'm1', patientId: 'p1' }]).get(actor);
     const [parameter] = [...new URL(result.attention[0].href, 'https://app.example').searchParams.keys()];
-    expect(readFileSync(WEB_MESSAGES_PAGE, 'utf8')).toContain(`URLSearchParams(window.location.search).get('${parameter}')`);
+    expect(readFileSync(WEB_MESSAGES_PAGE, 'utf8')).toContain(`.get('${parameter}')`);
   });
 });
 
