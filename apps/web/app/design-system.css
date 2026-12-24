@@ -231,6 +231,8 @@ h1,h2,h3{color:var(--ink);font-weight:600}
   .admin-session-row .session-buttons{grid-column:1/-1;justify-content:stretch}
   .admin-session-row .session-buttons>a{flex:1}
 }
+/* En los móviles más estrechos los dos botones de Mi jornada no caben en una fila: uno debajo del otro. */
+@media(max-width:360px){.dashboard-actions{grid-template-columns:1fr}}
 
 /* ---------- 12. Agenda ---------- */
 .agenda-navigation-button{width:auto;min-width:44px;padding:0 14px;color:var(--ink)}
