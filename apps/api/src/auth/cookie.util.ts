@@ -56,13 +56,14 @@ export function setAuthCookies(res: Response, params: { accessToken: string; ref
     expires: params.refreshTokenExpiresAt,
   });
   // El token CSRF NO es httpOnly: el frontend debe poder leerlo y reenviarlo como header
-  // en cada petición que modifique estado (patrón "double submit cookie").
+  // en cada petición que modifique estado (patrón "double submit cookie"). Dura lo que el refresh
+  // token: si caducara con el access token, no se podría cerrar la sesión pasados 15 minutos.
   const csrfToken = randomBytes(32).toString('base64url');
   res.cookie(CSRF_COOKIE, csrfToken, {
     ...csrfOptions(),
     httpOnly: false,
     path: '/',
-    maxAge: 15 * 60 * 1000,
+    expires: params.refreshTokenExpiresAt,
   });
 }
 
