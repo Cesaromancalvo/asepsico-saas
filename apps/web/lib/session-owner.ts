@@ -61,8 +61,9 @@ export function sameOwner(): Promise<boolean> {
   checking ??= (async () => {
     const response = await fetch(`${API_URL}/auth/me`, { credentials: 'include', cache: 'no-store' });
     if (response.status === 401) return true;
-    // 403: la sesión es de alguien a quien aún se le pide la verificación en dos pasos. Quien cargó la página ya la tenía resuelta.
-    if (response.ok || response.status === 403) {
+    // 403 (falta la verificación en dos pasos) y 428 (condiciones sin aceptar): la API no dice de quién es la
+    // sesión. Se recarga y ella lleva a cada cual a su pantalla.
+    if (response.ok || response.status === 403 || response.status === 428) {
       const me = response.ok ? ((await response.json()) as { userId?: string }) : null;
       if (me?.userId === owner) { checkedCsrf = csrf; return true; }
       reloadHidden();

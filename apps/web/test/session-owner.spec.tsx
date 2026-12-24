@@ -9,7 +9,7 @@ const g = globalThis as any;
 const saved = { window: g.window, document: g.document, fetch: g.fetch };
 let reload: jest.Mock;
 let calls: string[];
-let session: { userId: string | null; csrf: string; expired?: boolean; mfa?: boolean; down?: boolean };
+let session: { userId: string | null; csrf: string; expired?: boolean; mfa?: boolean; terms?: boolean; down?: boolean };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 const visibility = () => g.document.documentElement.style.visibility;
 
@@ -26,6 +26,7 @@ beforeEach(() => {
     if (path === '/auth/refresh') { if (!session.userId) return reply(401, {}); session.expired = false; session.csrf += 'r'; return reply(200, {}); }
     if (!session.userId || session.expired) return reply(401, { message: 'Unauthorized' });
     if (path === '/auth/me' && session.down) return reply(503, {});
+    if (session.terms) return reply(428, { code: 'TERMS_ACCEPTANCE_REQUIRED' });
     if (session.mfa) return reply(403, { code: 'MFA_SETUP_REQUIRED' });
     return reply(200, path === '/auth/me' ? { userId: session.userId, role: 'THERAPIST' } : { ok: true });
   };
@@ -75,6 +76,16 @@ describe('otra persona entra en otra pestaña', () => {
     session = { userId: 'zoe', csrf: 'c2', mfa: true };
     onVisible(); await settle();
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('hay condiciones nuevas sin aceptar (428)', () => {
+  it.each(['zoe', 'marta'])('%s tiene la sesión: no sale nada y se recarga, que es lo que lleva a /terms', async (userId) => {
+    await fetchViewer();
+    session = { userId, csrf: 'c2', terms: true };
+    const state = save(); await settle();
+    expect(calls).not.toContain('PATCH /sessions/1/notes');
+    expect([state.value, visibility(), reload.mock.calls.length]).toEqual(['esperando', 'hidden', 1]);
   });
 });
 

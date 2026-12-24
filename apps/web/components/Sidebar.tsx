@@ -159,7 +159,9 @@ export default function Sidebar() {
       invalidateTermsStatus();
       invalidatePlatformAdmin();
     } finally {
-      hidePage(); // el navegador guarda la página como está: que no guarde datos a la vista
+      // El navegador guarda la página como está: que no guarde datos a la vista. Al irse, no antes: si se
+      // cancela la salida («¿Salir sin guardar?»), la pantalla no debe quedarse en blanco.
+      window.addEventListener('pagehide', hidePage, { once: true });
       window.location.href = '/login';
     }
   }
