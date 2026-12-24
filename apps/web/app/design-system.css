@@ -1000,3 +1000,9 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
   .patients-layout .patient{min-width:0;overflow-wrap:anywhere}
   .therapeutic-task-card .task-card-main{width:100%}
 }
+
+/* Un nombre de proceso, objetivo o tarea sin espacios (hasta 180 letras) no ensancha la página. */
+.patient-record-header>div{min-width:0}
+.e1-stack{grid-template-columns:minmax(0,1fr)}
+.e1-stack>.patient-record-card>.button{max-width:100%;height:auto;white-space:normal}
+.patient-record-header h1,.e1-row strong,.timeline-item h3,.therapy-goal-card h3,.task-card-main h3,.patient-mini-timeline :is(strong,small),.patient-compact-item strong,.patient-summary-card small,.patient-next-action p{overflow-wrap:anywhere}
