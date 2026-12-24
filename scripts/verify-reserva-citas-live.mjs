@@ -103,6 +103,8 @@ async function createPatient(owner, label, therapist, portalAdmin) {
   const jar = newJar();
   await ok(jar, '/portal/auth/login', { method: 'POST', body: { email, password } });
   assert(jar.get('portal_access_token') && jar.get('csrf_token'), 'el login del portal debe dejar cookie de sesión y de CSRF');
+  // Con la contraseña temporal el portal solo deja cambiarla: se cambia, como haría el paciente.
+  await ok(jar, '/portal/password', { method: 'PATCH', body: { currentPassword: password, newPassword: strong() } });
   return { id: patient.id, email, accountId: account.id, jar };
 }
 

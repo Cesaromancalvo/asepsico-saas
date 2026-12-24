@@ -6,7 +6,7 @@ import { CsrfGuard } from '../common/guards/csrf.guard';
 import { ChangePortalPasswordDto, EnablePortalDto, PortalLoginDto } from './dto/portal.dto';
 import { SaveTaskProgressDto } from './dto/task-response.dto';
 import { RequestDeletionDto } from './dto/request-deletion.dto';
-import { PortalGuard } from './portal.guard';
+import { AllowTemporaryPassword, PortalGuard } from './portal.guard';
 import { PortalService } from './portal.service';
 
 @Controller()
@@ -30,7 +30,7 @@ export class PortalController {
   @Post('portal/auth/logout') @UseGuards(CsrfGuard)
   logout(@Res({passthrough:true}) res:Response) { res.clearCookie('portal_access_token',{path:'/api/v1/portal'}); res.clearCookie('csrf_token',{path:'/',domain:process.env.COOKIE_DOMAIN || undefined}); return {ok:true}; }
 
-  @Get('portal/dashboard') @UseGuards(PortalGuard)
+  @Get('portal/dashboard') @AllowTemporaryPassword() @UseGuards(PortalGuard)
   dashboard(@Req() req:any) { return this.service.dashboard(req.portalUser); }
 
   @Get('portal/export-data') @UseGuards(PortalGuard)
@@ -45,7 +45,7 @@ export class PortalController {
   @Post('portal/tasks/:taskId/submit') @UseGuards(PortalGuard, CsrfGuard)
   submitTask(@Req() req:any,@Param('taskId') taskId:string){return this.service.submitTask(req.portalUser,taskId);}
 
-  @Patch('portal/password') @UseGuards(PortalGuard, CsrfGuard)
+  @Patch('portal/password') @AllowTemporaryPassword() @UseGuards(PortalGuard, CsrfGuard)
   changePassword(@Req() req:any, @Body() dto:ChangePortalPasswordDto) { return this.service.changePassword(req.portalUser,dto); }
 
   @Get('patients/:patientId/portal-accounts') @UseGuards(JwtAuthGuard)

@@ -1,9 +1,16 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../database/prisma.service';
 import { isAccessorAllowed, isPatientPortalOpen } from './portal-access-mode.util';
 
 const VALID_ACCESSOR_TYPES = new Set(['PATIENT', 'GUARDIAN']);
+
+/** Código del 403 del portal mientras la cuenta tenga la contraseña temporal. */
+export const PORTAL_PASSWORD_CHANGE_REQUIRED = 'PORTAL_PASSWORD_CHANGE_REQUIRED';
+
+const TEMPORARY_PASSWORD_ALLOWED = 'portal:temporary-password-allowed';
+/** Ruta que admite una cuenta con contraseña temporal. Sin esta marca, PortalGuard la rechaza. */
+export const AllowTemporaryPassword = () => SetMetadata(TEMPORARY_PASSWORD_ALLOWED, true);
 
 @Injectable()
 export class PortalGuard implements CanActivate {
@@ -37,7 +44,7 @@ export class PortalGuard implements CanActivate {
     // cuenta admitido por el modo de acceso actual del paciente.
     const account = await (this.prisma as any).patientPortalAccount.findFirst({
       where: { id: payload.portalAccountId, patientId: payload.patientId, workspaceId: payload.workspaceId, isActive: true },
-      select: { accessorType: true, patient: { select: { workspaceId: true, deletedAt: true, status: true, portalAccessMode: true } } },
+      select: { accessorType: true, mustChangePassword: true, patient: { select: { workspaceId: true, deletedAt: true, status: true, portalAccessMode: true } } },
     });
     if (
       !account ||
@@ -50,6 +57,11 @@ export class PortalGuard implements CanActivate {
       !isAccessorAllowed(account.patient.portalAccessMode, account.accessorType)
     ) {
       throw new UnauthorizedException();
+    }
+
+    // Con la contraseña temporal, que también conoce quien la creó, solo se puede cambiarla.
+    if (account.mustChangePassword && Reflect.getMetadata(TEMPORARY_PASSWORD_ALLOWED, context.getHandler()) !== true) {
+      throw new ForbiddenException({ statusCode: 403, code: PORTAL_PASSWORD_CHANGE_REQUIRED, message: 'Cambia tu contraseña temporal para continuar' });
     }
 
     req.portalUser = payload;

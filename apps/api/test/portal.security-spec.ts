@@ -60,7 +60,7 @@ describe('Patient portal usability persistence',()=>{
     const prisma=prismaMock(); prisma.patientPortalAccount.findFirst.mockResolvedValue({id:'a1',mustChangePassword:true}); prisma.patient.findFirst.mockResolvedValue({id:'p1',firstName:'Ana',lastName:'Sol'});
     prisma.session.findMany.mockResolvedValue([]); prisma.therapeuticTask.findMany.mockResolvedValue([]); prisma.consentRecord.findMany.mockResolvedValue([]); prisma.invoice.findMany.mockResolvedValue([]);
     const result:any=await new PortalService(prisma,jwt).dashboard({portalAccountId:'a1',patientId:'p1',workspaceId:'ws-1'});
-    expect(result.mustChangePassword).toBe(true);
+    expect(result).toEqual({mustChangePassword:true});
   });
 
   it('persists a changed password and clears the temporary-password flag',async()=>{
