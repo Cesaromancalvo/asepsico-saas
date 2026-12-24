@@ -4,10 +4,12 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import Sidebar from '@/components/Sidebar';
+import LimitedTextarea, { LimitedInput } from '@/components/LimitedTextarea';
 import NewProcessForm from '@/components/NewProcessForm';
 import { useOpeningReasonPrompt } from '@/components/OpeningReasonPicker';
 import { api } from '@/lib/api';
 import { processSaveErrorMessage } from '@/lib/process-save';
+import { PROCESS_LIMITS } from '@/lib/text-length';
 import type { CurrentExceptionalAccessResponse } from '@asepsico/contracts';
 import { OpeningCancelled, withOpeningReason } from '@/lib/exceptional-access';
 import {
@@ -332,10 +334,10 @@ export default function ProcessPage() {
         ) : (
           <form className="patient-record-card e1-form" style={{ maxWidth: 'none' }} onSubmit={save}>
             <h2>Contenido clínico</h2>
-            <label className="field">Nombre del proceso<input name="title" defaultValue={detail.title ?? ''} minLength={2} maxLength={160} /></label>
-            <label className="field">Motivo de consulta<textarea name="consultationReason" defaultValue={detail.consultationReason ?? ''} maxLength={4000} rows={4} /></label>
-            <label className="field">Objetivos<textarea name="goals" defaultValue={detail.goals ?? ''} maxLength={6000} rows={4} /></label>
-            {isAuthor && <label className="field">Notas internas (solo tú)<textarea name="internalNotes" defaultValue={detail.internalNotes ?? ''} maxLength={6000} rows={4} /></label>}
+            <label className="field">Nombre del proceso<LimitedInput name="title" defaultValue={detail.title ?? ''} minLength={2} limit={PROCESS_LIMITS.title} /></label>
+            <label className="field">Motivo de consulta<LimitedTextarea name="consultationReason" defaultValue={detail.consultationReason ?? ''} limit={PROCESS_LIMITS.consultationReason} rows={4} /></label>
+            <label className="field">Objetivos<LimitedTextarea name="goals" defaultValue={detail.goals ?? ''} limit={PROCESS_LIMITS.goals} rows={4} /></label>
+            {isAuthor && <label className="field">Notas internas (solo tú)<LimitedTextarea name="internalNotes" defaultValue={detail.internalNotes ?? ''} limit={PROCESS_LIMITS.internalNotes} rows={4} /></label>}
             {saveError && <p ref={saveErrorRef} tabIndex={-1} className="agenda-error" role="alert">{saveError}</p>}
             <div className="e1-actions"><button className="button" type="submit" disabled={busy}>{busy ? 'Guardando…' : 'Guardar cambios'}</button></div>
           </form>
