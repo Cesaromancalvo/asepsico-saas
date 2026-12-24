@@ -82,16 +82,17 @@ function Messages() {
   const viewer = useViewer();
 
   const entered = useRef(false);
-  // Al entrar sin pedir a nadie se abre la primera. Si se pide a un paciente, se busca o se elige, ya no.
-  const pickFirst = useRef(true);
   const beginList = useLatestRequest();
   const beginThread = useLatestRequest();
   // Lo que hay ahora en pantalla, para lo que termina después de un cambio.
   const now = useRef({ selectedId, search });
   now.current = { selectedId, search };
 
-  /** Pide la lista con la búsqueda actual. `selectFirst` solo al entrar: abrir una conversación la marca como leída. */
-  async function loadList(q = now.current.search, selectFirst = false) {
+  /**
+   * Pide la lista con la búsqueda actual. No abre ninguna conversación: abrirla la marca como leída. Con
+   * `closeMissing`, si la abierta ya no está en la lista se cierra, para que no se vuelva a pedir sola después.
+   */
+  async function loadList(q = now.current.search, closeMissing = false) {
     const isLatest = beginList();
     let rows: Conversation[];
     try {
@@ -102,7 +103,7 @@ function Messages() {
     }
     if (!isLatest()) return rows;
     setConversations(rows);
-    if (selectFirst && pickFirst.current) setSelectedId((current) => current || rows[0]?.id || '');
+    if (closeMissing) setSelectedId((current) => (rows.some((row) => row.id === current) ? current : ''));
     return rows;
   }
 
@@ -140,7 +141,6 @@ function Messages() {
       let openedId = '';
       let archivedId = '';
       if (patientId) {
-        pickFirst.current = false;
         // Se busque lo que se busque, un aviso o la ficha abren a su paciente: la búsqueda lo dejaría fuera.
         setSearch('');
         setArchived(null); setReopenError('');
@@ -165,7 +165,7 @@ function Messages() {
         entered.current = true;
         return;
       }
-      const rows = await loadList(undefined, true);
+      const rows = await loadList();
       if (cancelled) return;
       entered.current = true;
       const target = openedId || (patientId ? rows.find((row) => row.patient.id === patientId)?.id : '') || '';
@@ -178,7 +178,6 @@ function Messages() {
 
   /** La dirección deja de pedir a un paciente: así un aviso suyo posterior vuelve a abrirlo. */
   function forgetRequested() {
-    pickFirst.current = false;
     if (requestedPatientId) window.history.replaceState(null, '', window.location.pathname);
   }
 
@@ -186,7 +185,7 @@ function Messages() {
   function searchFor(text: string) {
     setSearch(text);
     forgetRequested();
-    loadList(text).catch((err) => setError(err.message));
+    loadList(text, true).catch((err) => setError(err.message));
   }
 
   function choose(id: string) {
