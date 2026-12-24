@@ -1,13 +1,15 @@
 import { JwtService } from '@nestjs/jwt';
 import { PrismaClient } from '@prisma/client';
 import { hash } from 'bcryptjs';
+import { generate, generateSecret } from 'otplib';
 import { AuthService } from '../src/auth/auth.service';
 import { MfaService } from '../src/auth/mfa.service';
 import { PasswordService } from '../src/auth/password.service';
 import { hashToken } from '../src/auth/token.util';
+import { encryptField } from '../src/common/crypto/field-encryption';
 
 /**
- * Cambio de contraseña del personal con PostgreSQL REAL y renovaciones de sesión a la vez: después solo
+ * Cambio de contraseña del personal con PostgreSQL REAL, y renovaciones e inicios de sesión a la vez: después solo
  * vale la sesión que emite el propio cambio. Solo con RACE_DATABASE_URL (BD desechable ya migrada); con
  * RACE_DATABASE_REQUIRED=1 su ausencia hace fallar la suite. Datos 100 % ficticios.
  */
@@ -36,6 +38,7 @@ describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
   let beforeIssue: Step = null; // la renovación está a punto de crear el token nuevo
   let beforeUserUpdate: Step = null; // el cambio está a punto de guardar la contraseña
   let beforeChangeAudit: Step = null; // el cambio ya ha revocado las sesiones, sin confirmar todavía
+  let beforeTransaction: Step = null; // el inicio de sesión va a abrir la transacción en la que emite
 
   beforeAll(async () => {
     prisma = new PrismaClient({ datasourceUrl: url });
@@ -53,13 +56,18 @@ describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
       user: { async updateMany({ args, query }) { const s = beforeUserUpdate; beforeUserUpdate = null; await s?.(); return query(args); } },
       auditLog: { async create({ args, query }) { const s = beforeChangeAudit; beforeChangeAudit = null; await s?.(); return query(args); } },
     } });
-    const mfa = new MfaService(hooked);
-    auth = new AuthService(hooked, new JwtService({ secret: 'secreto-ficticio-de-mas-de-32-caracteres-clave', signOptions: { expiresIn: '15m' } }), mfa);
+    const transaction = hooked.$transaction.bind(hooked);
+    const db = new Proxy(hooked, { get: (target, key) => (key !== '$transaction' ? target[key] : async (...args: unknown[]) => {
+      const s = beforeTransaction; beforeTransaction = null; await s?.();
+      return transaction(...args);
+    }) });
+    const mfa = new MfaService(db);
+    auth = new AuthService(db, new JwtService({ secret: 'secreto-ficticio-de-mas-de-32-caracteres-clave', signOptions: { expiresIn: '15m' } }), mfa);
     passwords = new PasswordService(mfa, auth);
   });
 
   beforeEach(async () => {
-    afterClaim = beforeMembership = beforeIssue = beforeUserUpdate = beforeChangeAudit = null;
+    afterClaim = beforeMembership = beforeIssue = beforeUserUpdate = beforeChangeAudit = beforeTransaction = null;
     await reset();
   });
 
@@ -76,10 +84,29 @@ describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
 
   const reset = async () => {
     await prisma.refreshToken.deleteMany({ where: { workspaceId: ws } });
-    await prisma.user.updateMany({ where: { id: user.id }, data: { passwordHash: oldHash } });
+    await prisma.user.updateMany({ where: { id: user.id }, data: { passwordHash: oldHash, totpEnabled: false, totpSecret: null, totpLastUsedStep: null, mfaFailedAttempts: 0, mfaLockedUntil: null } });
   };
   const signIn = async (who = user) => auth.issueSession(await prisma.user.findUniqueOrThrow({ where: { id: who.id } }), ws, 'OWNER', {});
   const change = () => passwords.changePassword({ userId: user.id, workspaceId: ws }, { currentPassword: OLD, newPassword: NEW } as any, {});
+  /** Lanza el cambio y vuelve cuando ya ha revocado las sesiones, 400 ms antes de confirmarse. Devuelve cómo esperarlo. */
+  const changeUntilRevoked = async () => {
+    let reached!: () => void;
+    const revoked = new Promise<void>((done) => { reached = done; });
+    beforeChangeAudit = async () => { reached(); await wait(400); };
+    const changing = change();
+    await revoked;
+    return () => changing;
+  };
+  /** Lanza el cambio y vuelve 400 ms después de que intente guardar la contraseña. Devuelve cómo esperarlo. */
+  const changeUntilUpdate = async () => {
+    let reached!: () => void;
+    const updating = new Promise<void>((done) => { reached = done; });
+    beforeUserUpdate = async () => reached();
+    const changing = change();
+    await updating;
+    await wait(400);
+    return () => changing;
+  };
   const live = () => prisma.refreshToken.findMany({ where: { userId: user.id, revokedAt: null, expiresAt: { gt: new Date() } }, select: { tokenHash: true } });
   /** Solo queda viva la sesión emitida por el cambio, y sirve. */
   const expectOnly = async (session: { refreshToken: string }) => {
@@ -99,13 +126,7 @@ describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
   it('si el cambio está sin confirmar cuando la renovación va a emitir, la renovación espera y no emite', async () => {
     const s = await signIn();
     let changing!: Promise<any>;
-    beforeMembership = async () => {
-      let revoked!: () => void;
-      const reached = new Promise<void>((done) => { revoked = done; });
-      beforeChangeAudit = async () => { revoked(); await wait(400); };
-      changing = change();
-      await reached;
-    };
+    beforeMembership = async () => { changing = (await changeUntilRevoked())(); };
     await expect(auth.refresh(s.refreshToken, {})).rejects.toMatchObject({ status: 401 });
     await expectOnly(await changing);
   });
@@ -113,14 +134,7 @@ describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
   it('si la renovación va primero, el cambio la espera y cierra también el token recién emitido', async () => {
     const s = await signIn();
     let changing!: Promise<any>;
-    beforeIssue = async () => {
-      let started!: () => void;
-      const reached = new Promise<void>((done) => { started = done; });
-      beforeUserUpdate = async () => started();
-      changing = change();
-      await reached;
-      await wait(400);
-    };
+    beforeIssue = async () => { changing = (await changeUntilUpdate())(); };
     const renewed = await auth.refresh(s.refreshToken, {});
     const changed = await changing;
     await expectOnly(changed);
@@ -150,5 +164,81 @@ describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
     await expect(auth.refresh(s.refreshToken, {})).resolves.toMatchObject({ workspaceId: ws });
     await change();
     await expect(auth.refresh(other.refreshToken, {})).resolves.toMatchObject({ workspaceId: ws });
+  });
+
+  describe('inicio de sesión', () => {
+    const login = (password: string) => auth.login({ email: user.email, password } as any, {}) as Promise<any>;
+    const rejected = { status: 401 };
+
+    it('uno en curso con la contraseña anterior no deja sesión tras el cambio', async () => {
+      let changed: any;
+      beforeTransaction = async () => { changed = await change(); };
+      await expect(login(OLD)).rejects.toMatchObject(rejected);
+      await expectOnly(changed);
+    });
+
+    it('si el cambio está sin confirmar cuando el inicio va a emitir, espera y no emite', async () => {
+      let changing!: Promise<any>;
+      beforeTransaction = async () => { changing = (await changeUntilRevoked())(); };
+      await expect(login(OLD)).rejects.toMatchObject(rejected);
+      await expectOnly(await changing);
+    });
+
+    it('si el inicio va primero, el cambio cierra también esa sesión', async () => {
+      let changing!: Promise<any>;
+      beforeIssue = async () => { changing = (await changeUntilUpdate())(); };
+      const old = await login(OLD);
+      await expectOnly(await changing);
+      await expect(auth.refresh(old.refreshToken, {})).rejects.toMatchObject(rejected);
+    });
+
+    it('tras el cambio se entra a la primera con la contraseña nueva, y no con la anterior', async () => {
+      await change();
+      const entered = await login(NEW);
+      await expect(auth.refresh(entered.refreshToken, {})).resolves.toMatchObject({ workspaceId: ws });
+      await expect(login(OLD)).rejects.toMatchObject(rejected);
+    });
+
+    describe('con segundo factor', () => {
+      const secret = generateSecret();
+      const STEP = 30;
+      // Cada uso necesita un código de un paso posterior al último usado: el cambio gasta uno y el inicio, otro.
+      const code = (offset: number) => generate({ secret, epoch: Math.floor(Date.now() / 1000) + offset * STEP });
+      const changeWithCode = async (offset: number) => passwords.changePassword({ userId: user.id, workspaceId: ws }, { currentPassword: OLD, newPassword: NEW, mfaCode: await code(offset) } as any, {});
+      const failures = async () => (await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).mfaFailedAttempts;
+
+      beforeEach(async () => {
+        // Lejos del final del paso, para que los códigos no caduquen a mitad del test.
+        const left = STEP * 1000 - (Date.now() % (STEP * 1000));
+        if (left < 5000) await wait(left + 50);
+        await prisma.user.updateMany({ where: { id: user.id }, data: { totpEnabled: true, totpSecret: encryptField(secret) } });
+      });
+
+      it('el primer paso hecho con la contraseña anterior no sirve después del cambio, y no gasta el código', async () => {
+        const { pendingToken } = await login(OLD);
+        const changed = await changeWithCode(-1);
+        const next = await code(0);
+        // Con «Código no válido» la web se quedaría pidiendo códigos; con otro texto vuelve al primer paso.
+        await expect(auth.verifyMfaLogin(pendingToken, next, {})).rejects.toMatchObject({ ...rejected, message: 'No se pudo iniciar sesión, vuelve a intentarlo' });
+        await expectOnly(changed);
+        expect(await failures()).toBe(0);
+        const fresh = await login(NEW);
+        await expect(auth.verifyMfaLogin(fresh.pendingToken, next, {})).resolves.toMatchObject({ workspaceId: ws });
+      });
+
+      it('un cambio entre la comprobación del código y la emisión tampoco deja sesión', async () => {
+        const { pendingToken } = await login(OLD);
+        let changed: any;
+        // Tras auditar el código, la siguiente transacción del inicio es la que emite.
+        beforeChangeAudit = async () => { beforeTransaction = async () => { changed = await changeWithCode(0); }; };
+        await expect(auth.verifyMfaLogin(pendingToken, await code(-1), {})).rejects.toMatchObject(rejected);
+        await expectOnly(changed);
+      });
+
+      it('sin cambio de por medio se entra con normalidad', async () => {
+        const { pendingToken } = await login(OLD);
+        await expect(auth.verifyMfaLogin(pendingToken, await code(0), {})).resolves.toMatchObject({ workspaceId: ws });
+      });
+    });
   });
 });

@@ -46,24 +46,25 @@ export class AuthService {
       const pendingToken = await this.jwt.signAsync(
         // fa = fallos de segundo factor de la cuenta al emitir el token: tras
         // MFA_PENDING_TOKEN_MAX_FAILURES fallos más, el token deja de valer.
-        { sub: user.id, kind: 'mfa_pending', fa: user.mfaFailedAttempts },
+        // tv = versión de credenciales con la que se comprobó la contraseña: si cambia, tampoco vale.
+        { sub: user.id, kind: 'mfa_pending', fa: user.mfaFailedAttempts, tv: user.tokenVersion },
         { expiresIn: MFA_PENDING_TTL },
       );
       return { mfaRequired: true, pendingToken };
     }
 
-    const session = await this.issueSession(user, user.memberships[0].workspaceId, user.memberships[0].role, meta);
+    const session = await this.issueLoginSession(user, user.memberships[0].workspaceId, user.memberships[0].role, meta);
     return { mfaRequired: false, ...session };
   }
 
   async verifyMfaLogin(pendingToken: string, code: string, meta: { ip?: string; userAgent?: string }): Promise<IssuedSession> {
-    let payload: { sub?: string; kind?: string; fa?: unknown };
+    let payload: { sub?: string; kind?: string; fa?: unknown; tv?: unknown };
     try {
       payload = await this.jwt.verifyAsync(pendingToken);
     } catch {
       throw new UnauthorizedException('El código ha caducado, vuelve a iniciar sesión');
     }
-    if (payload.kind !== 'mfa_pending' || typeof payload.sub !== 'string' || typeof payload.fa !== 'number') {
+    if (payload.kind !== 'mfa_pending' || typeof payload.sub !== 'string' || typeof payload.fa !== 'number' || typeof payload.tv !== 'number') {
       throw new UnauthorizedException('Token no válido');
     }
 
@@ -75,9 +76,22 @@ export class AuthService {
     const workspaceId = user.memberships[0].workspaceId;
     // El usuario se relee dentro de la sección exclusiva de MfaService (espera y contador
     // frescos); aquí solo se usa para la membresía y para emitir la sesión.
-    await this.mfa.verifyLoginSecondFactor({ userId: user.id, workspaceId }, code, meta, payload.fa);
+    await this.mfa.verifyLoginSecondFactor({ userId: user.id, workspaceId }, code, meta, payload.fa, payload.tv);
 
-    return this.issueSession(user, workspaceId, user.memberships[0].role, meta);
+    return this.issueLoginSession({ ...user, tokenVersion: payload.tv }, workspaceId, user.memberships[0].role, meta);
+  }
+
+  /**
+   * Emite la sesión de un inicio de sesión solo si las credenciales siguen siendo las que se han
+   * comprobado (`user.tokenVersion`): un inicio en curso no sobrevive a un cambio de contraseña o de MFA.
+   */
+  private issueLoginSession(user: SessionUser & { tokenVersion: number }, workspaceId: string, role: string, meta: { ip?: string; userAgent?: string }) {
+    return this.prisma.$transaction(async (tx) => {
+      if ((await lockTokenVersion(tx, user.id)) !== user.tokenVersion) {
+        throw new UnauthorizedException('No se pudo iniciar sesión, vuelve a intentarlo');
+      }
+      return this.issueSession(user, workspaceId, role, meta, undefined, tx);
+    });
   }
 
   async refresh(rawToken: string, meta: { ip?: string; userAgent?: string }): Promise<IssuedSession> {

@@ -232,8 +232,9 @@ export class MfaService {
    * (que se consume). Lanza 401 si no vale y 429 si la cuenta está en espera o hay otro
    * intento en curso. `failuresAtIssue` es el contador de fallos de la cuenta cuando se
    * emitió el pendingToken: tras MFA_PENDING_TOKEN_MAX_FAILURES fallos más, queda anulado.
+   * `tokenVersionAtIssue`, la versión de credenciales de ese momento: si ha cambiado, también.
    */
-  async verifyLoginSecondFactor(actor: MfaActor, code: string, meta: RequestMeta, failuresAtIssue: number): Promise<void> {
+  async verifyLoginSecondFactor(actor: MfaActor, code: string, meta: RequestMeta, failuresAtIssue: number, tokenVersionAtIssue: number): Promise<void> {
     await this.runAttempt(actor, 'MFA_LOGIN_FAILED', meta, {
       preCheck: (user) => {
         if (!user.totpEnabled || !user.totpSecret) {
@@ -241,6 +242,10 @@ export class MfaService {
         }
         if (user.mfaFailedAttempts - failuresAtIssue >= MFA_PENDING_TOKEN_MAX_FAILURES) {
           return reject('pending_token_exhausted', new UnauthorizedException('Demasiados intentos fallidos, vuelve a iniciar sesión'));
+        }
+        // La contraseña o el MFA han cambiado desde el primer paso. Antes de mirar el código: no lo gasta.
+        if (user.tokenVersion !== tokenVersionAtIssue) {
+          return reject('credentials_changed', new UnauthorizedException('No se pudo iniciar sesión, vuelve a intentarlo'));
         }
         return null;
       },
