@@ -7,6 +7,9 @@ import { routeToActiveMembers } from '../workspace-members/notification-recipien
 import { enrichAppointmentChanges } from './appointment-change-notice.util';
 import { sentFields } from '../common/sent-fields.util';
 
+/** Lo que devuelve la lectura de preferencias: los mismos campos que admite UpdateNotificationPreferencesDto. */
+const PREFERENCES_SELECT={appointmentReminders:true,taskReminders:true,consentReminders:true,invoiceReminders:true,emailEnabled:true,smsEnabled:true,reminderHoursBefore:true} as const;
+
 @Injectable()
 export class NotificationsService {
   constructor(private readonly prisma:PrismaService) {}
@@ -39,7 +42,7 @@ export class NotificationsService {
     });
   }
   async getProfessionalPreferences(actor:any) {
-    return (await this.p().notificationPreference.findUnique({where:{workspaceId_userId:{workspaceId:actor.workspaceId,userId:actor.sub}}})) ?? this.defaults();
+    return (await this.p().notificationPreference.findUnique({where:{workspaceId_userId:{workspaceId:actor.workspaceId,userId:actor.sub}},select:PREFERENCES_SELECT})) ?? this.defaults();
   }
   /** Preferencias propias en el espacio actual. AuditLog en la misma transacción (antes/después, sin direcciones). */
   async updateProfessionalPreferences(actor:any,dto:UpdateNotificationPreferencesDto) {
@@ -71,7 +74,7 @@ export class NotificationsService {
   }
   async getPatientPreferences(portal:any) {
     await this.assertPortal(portal);
-    return (await this.p().notificationPreference.findUnique({where:{workspaceId_patientId:{workspaceId:portal.workspaceId,patientId:portal.patientId}}})) ?? this.defaults();
+    return (await this.p().notificationPreference.findUnique({where:{workspaceId_patientId:{workspaceId:portal.workspaceId,patientId:portal.patientId}},select:PREFERENCES_SELECT})) ?? this.defaults();
   }
   async updatePatientPreferences(portal:any,dto:UpdateNotificationPreferencesDto) {
     await this.assertPortal(portal);
