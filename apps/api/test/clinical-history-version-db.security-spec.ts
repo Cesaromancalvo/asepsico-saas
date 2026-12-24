@@ -204,7 +204,11 @@ describeDb('Historia clínica: versión al guardar (PostgreSQL real)', () => {
     const id = await patient();
     const other = await prisma.workspace.create({ data: { name: `Espacio ficticio ${run}` } });
     beforeWrite = () => prisma.patient.update({ where: { id }, data: { workspaceId: other.id } });
+    // La relectura final también daría 404: se exige además que no se llegue a intentar la creación.
+    const attempted = jest.fn(async () => undefined);
+    beforeCreate = attempted;
     expect((await save(id, { currentProblem: 'Texto A', expectedUpdatedAt: null })).status).toBe(404);
+    expect(attempted).not.toHaveBeenCalled();
     expect(await row(id)).toBeNull();
     expect(await audits(id)).toHaveLength(0);
   });
