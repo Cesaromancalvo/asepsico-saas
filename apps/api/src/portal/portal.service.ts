@@ -7,6 +7,12 @@ import { decryptField, encryptField } from '../common/crypto/field-encryption';
 import { ASSESSMENT_RESULT_SELECT, decryptAssessment, decryptTask } from '../common/crypto/clinical-crypto';
 
 /**
+ * Tareas que han llegado a asignarse al paciente: ni los borradores del profesional ni los que canceló
+ * sin asignar (`assignedAt` vacío).
+ */
+const ASSIGNED_TASKS = { status: { not: 'DRAFT' }, OR: [{ status: { not: 'CANCELLED' } }, { assignedAt: { not: null } }] };
+
+/**
  * Tarea tal como la puede ver el paciente: descifrada y SIN clinicianNotes (notas privadas del
  * profesional). saveTaskProgress/submitTask devolvían antes la fila completa, con
  * clinicianNotes cifrado; al descifrar hay que quitarlo explícitamente.
@@ -220,7 +226,7 @@ export class PortalService {
     const [patient, sessions, tasks, assessments, consents, invoices] = await Promise.all([
       this.prisma.patient.findFirst({ where:{ id:portal.patientId, workspaceId:portal.workspaceId, deletedAt:null }, select:{ id:true, firstName:true, lastName:true, email:true, phone:true, birthDate:true, createdAt:true } }),
       this.prisma.session.findMany({ where:{ patientId:portal.patientId, workspaceId:portal.workspaceId }, orderBy:{ startsAt:'asc' }, select:{ startsAt:true, endsAt:true, status:true, type:true } }),
-      (this.prisma as any).therapeuticTask.findMany({ where:{ patientId:portal.patientId, patient:{ workspaceId:portal.workspaceId } }, orderBy:{ createdAt:'asc' }, select:{ title:true, instructions:true, status:true, dueDate:true, patientFeedback:true, submittedAt:true, completedAt:true } }),
+      (this.prisma as any).therapeuticTask.findMany({ where:{ patientId:portal.patientId, patient:{ workspaceId:portal.workspaceId }, ...ASSIGNED_TASKS }, orderBy:{ createdAt:'asc' }, select:{ title:true, instructions:true, status:true, dueDate:true, patientFeedback:true, submittedAt:true, completedAt:true } }),
       (this.prisma as any).clinicalAssessment.findMany({ where:{ patientId:portal.patientId, patient:{ workspaceId:portal.workspaceId } }, orderBy:{ administeredAt:'asc' }, select:{ scaleName:true, administeredAt:true, ...ASSESSMENT_RESULT_SELECT } }),
       (this.prisma as any).consentRecord.findMany({ where:{ patientId:portal.patientId, workspaceId:portal.workspaceId }, orderBy:{ createdAt:'asc' }, select:{ title:true, type:true, status:true, signedAt:true } }),
       (this.prisma as any).invoice.findMany({ where:{ patientId:portal.patientId, workspaceId:portal.workspaceId, status:{ not:'DRAFT' } }, orderBy:{ createdAt:'asc' }, select:{ invoiceNumber:true, status:true, totalCents:true, paidCents:true, issueDate:true } }),
