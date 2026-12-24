@@ -1,0 +1,67 @@
+import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
+import type { ReactNode } from 'react';
+
+/* Portal: si en el mismo navegador entra otro paciente, nada de lo escrito sale a su nombre. Datos ficticios. */
+
+jest.mock('next/navigation', () => ({ useRouter: () => ({ replace: () => undefined }) }));
+jest.mock('next/link', () => ({ __esModule: true, default: ({ children }: { children: ReactNode }) => children }));
+jest.mock('../components/PortalBooking', () => ({ __esModule: true, default: () => null }));
+
+import PortalPage from '../app/portal/page';
+import { portalCreate } from '../lib/booking-client';
+import { resetSessionOwnerForTests } from '../lib/session-owner';
+import { mount } from './mini-render';
+
+const g = globalThis as any;
+const saved = { window: g.window, document: g.document, fetch: g.fetch, FormData: g.FormData };
+let session: { id: string; type: string; csrf: string; down?: boolean };
+let sent: string[];
+let reload: jest.Mock;
+let view: ReturnType<typeof mount>;
+const task = { id: 't1', title: 'Registro ficticio', status: 'PENDING', patientFeedback: '' };
+
+beforeEach(async () => {
+  resetSessionOwnerForTests();
+  session = { id: 'ana', type: 'PATIENT', csrf: 'c1' }; sent = []; reload = jest.fn();
+  g.window = { location: { pathname: '/portal/', reload }, addEventListener: () => undefined };
+  g.document = { documentElement: { style: {} }, get cookie() { return `csrf_token=${session.csrf}`; }, getElementById: () => ({ value: 'Escrito por Ana' }) };
+  g.FormData = class { get() { return 'Escrito por Ana'; } };
+  g.fetch = async (url: string, init: RequestInit = {}) => {
+    const path = url.replace(/^.*\/v1/, '');
+    if (init.method) { sent.push(`${init.method} ${path}`); if (session.down) throw new TypeError('Failed to fetch'); return new Response('{}', { status: 201 }); }
+    if (path === '/portal/dashboard') return new Response(JSON.stringify({ patient: { id: session.id, firstName: 'P', lastName: 'F' }, accessorType: session.type, sessions: [], tasks: [task], consents: [], invoices: [], resources: [], mustChangePassword: false }));
+    return new Response(JSON.stringify(path === '/portal/messages' ? { id: 'c1', status: 'OPEN', patientCanReply: true, messages: [] } : []));
+  };
+  view = mount(<PortalPage />);
+  await view.settle();
+});
+afterEach(() => { Object.assign(g, saved); });
+
+const sendMessage = async () => { void view.find('form').props.onSubmit({ preventDefault: () => undefined, currentTarget: { reset: () => undefined } }); await view.settle(); await view.settle(); };
+const press = async (label: string) => { view.find('button', (_p, text) => text === label).props.onClick(); await view.settle(); await view.settle(); };
+
+it.each([['otro paciente', { id: 'berta', type: 'PATIENT', csrf: 'c2' }], ['su tutor', { id: 'ana', type: 'GUARDIAN', csrf: 'c2' }]])('ha entrado %s: ni mensaje, ni tarea, ni cita; se recarga', async (_name, other) => {
+  session = other;
+  await sendMessage();
+  await press('Guardar progreso');
+  await press('Entregar para revisión');
+  void portalCreate('prof', '2027-01-05T09:00:00.000Z');
+  await view.settle();
+  expect(sent).toEqual([]);
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(g.document.documentElement.style.visibility).toBe('hidden');
+});
+
+it('la misma persona vuelve a entrar en otra pestaña: el mensaje sale', async () => {
+  session = { ...session, csrf: 'c2' };
+  await sendMessage();
+  expect(sent).toEqual(['POST /portal/messages']);
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it('sin conexión se dice, y una tarea no se entrega si su respuesta no se ha guardado', async () => {
+  session.down = true;
+  await press('Entregar para revisión');
+  expect(sent).toEqual(['PATCH /portal/tasks/t1/progress']);
+  expect(view.text()).toContain('Lo que has escrito sigue en pantalla');
+});

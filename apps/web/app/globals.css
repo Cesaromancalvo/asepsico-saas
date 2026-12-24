@@ -821,6 +821,13 @@ html{scroll-padding-top:var(--demo-banner-height,0px)}
 .session-expired-banner{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:1000;width:min(640px,calc(100% - 32px));box-sizing:border-box;padding:14px 16px;border:1px solid #ecd9a3;border-radius:var(--radius-md);background:#fffaeb;color:#6b4300;box-shadow:0 8px 24px rgba(15,23,42,.15)}
 .session-expired-banner p{margin:0 0 10px;font-size:var(--fs-sm,14px);line-height:1.45}
 .session-expired-actions{display:flex;flex-wrap:wrap;gap:8px}
+.logout-notice{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;overflow-y:auto;padding:20px;background:var(--background)}
+.logout-notice-card{box-sizing:border-box;width:min(460px,100%);padding:28px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface);box-shadow:var(--shadow-lg)}
+.logout-notice h1{margin:0 0 10px;font-size:var(--fs-xl);line-height:1.3}
+.logout-notice-card>p:not(.sr-only){margin:0 0 20px;color:var(--text-soft);font-size:var(--fs-sm);line-height:1.6}
+/* Lo de detrás tampoco se lee con el teclado, el lector de pantalla ni al imprimir. */
+.logout-pending body{visibility:hidden}
+.logout-pending .logout-notice{visibility:visible}
 
 /* E1 · Espacio de prueba: aviso de Mi jornada y sección «Datos de ejemplo» (ajustes, solo titular). */
 .sample-notice{align-items:center}
