@@ -373,7 +373,16 @@ export default function AgendaPage() {
     if (seriesResult) resultRef.current?.focus();
   }, [seriesResult]);
 
+  // Semana en pantalla y turno de la última petición. Las respuestas pueden llegar desordenadas, y una
+  // recarga tras guardar puede empezar cuando ya se está viendo otra semana.
+  const shownWeek = useRef({ weekStart, weekEnd });
+  shownWeek.current = { weekStart, weekEnd };
+  const loadTurn = useRef(0);
+
+  /** Carga la semana en pantalla. Solo cuenta la última petición, también para el error y el «Cargando». */
   async function loadAgenda() {
+    const turn = ++loadTurn.current;
+    const { weekStart: from, weekEnd: to } = shownWeek.current;
     try {
       setLoading(true);
       setError('');
@@ -385,13 +394,15 @@ export default function AgendaPage() {
             '/patients?status=ACTIVE&pageSize=100',
           ),
           api<Page<Session>>(
-            `/sessions?from=${weekStart.toISOString()}&to=${weekEnd.toISOString()}&pageSize=100`,
+            `/sessions?from=${from.toISOString()}&to=${to.toISOString()}&pageSize=100`,
           ),
         ]);
 
+      if (turn !== loadTurn.current) return;
       setPatients(patientsPage.data);
       setSessions(sessionsPage.data);
     } catch (loadError) {
+      if (turn !== loadTurn.current) return;
       setLoadFailed(true);
       setError(
         loadError instanceof Error
@@ -399,7 +410,7 @@ export default function AgendaPage() {
           : 'No se pudo cargar la agenda.',
       );
     } finally {
-      setLoading(false);
+      if (turn === loadTurn.current) setLoading(false);
     }
   }
 

@@ -3,6 +3,7 @@
 import {
   FormEvent,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 import Link from 'next/link';
@@ -28,6 +29,7 @@ import {
   useViewer,
 } from '@/lib/clinical';
 import { patientHref, processHref } from '@/lib/routes';
+import { useLatestRequest } from '@/lib/latest-request';
 
 type PatientStatus =
   | 'ACTIVE'
@@ -215,9 +217,15 @@ export default function PatientsPage() {
         isStaffWithProcessAccess(viewer.role),
     );
 
+  const begin = useLatestRequest();
+  // Al terminar una acción se recarga la pestaña que se está viendo, no la que había al empezarla.
+  const statusRef = useRef(status);
+  statusRef.current = status;
+
   async function load(
-    targetStatus = status,
+    targetStatus = statusRef.current,
   ) {
+    const isLatest = begin();
     try {
       setLoading(true);
       setError('');
@@ -227,6 +235,7 @@ export default function PatientsPage() {
           `/patients?status=${targetStatus}&pageSize=50`,
         );
 
+      if (!isLatest()) return;
       setPage(response);
 
       setSelectedPatientId(
@@ -245,13 +254,14 @@ export default function PatientsPage() {
         },
       );
     } catch (err) {
+      if (!isLatest()) return;
       setError(
         err instanceof Error
           ? err.message
           : 'No se pudieron cargar los pacientes',
       );
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }
 
@@ -335,7 +345,7 @@ export default function PatientsPage() {
 
       form.reset();
 
-      if (status !== 'ACTIVE') {
+      if (statusRef.current !== 'ACTIVE') {
         setStatus('ACTIVE');
       } else {
         await load('ACTIVE');

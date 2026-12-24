@@ -9,6 +9,7 @@ import type {
   PortalSlotsContract,
 } from '@asepsico/contracts';
 import { ApiError } from '@/lib/api';
+import { useLatestRequest } from '@/lib/latest-request';
 import {
   bookingErrorMessage, EMERGENCY_FALLBACK, groupSlotsByDay, longDateTimeLabel, longDayLabel, monthGrid, monthLabel,
   monthsWithSlots, personName, PORTAL_STATUS_LABEL, PORTAL_TYPE_LABEL, portalStatusNote, STATUS_TONE, timeLabel,
@@ -377,8 +378,8 @@ export default function PortalBooking() {
   const [data, setData] = useState<Loaded | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [therapistId, setTherapistId] = useState('');
-  const [slots, setSlots] = useState<PortalSlotsContract | null>(null);
-  const [slotsState, setSlotsState] = useState<'loading' | 'ready' | 'error'>('loading');
+  // Los huecos van con su profesional: si no es el elegido, es como si no hubieran llegado.
+  const [loaded, setLoaded] = useState<{ therapistId: string; state: 'loading' | 'ready' | 'error'; slots: PortalSlotsContract | null } | null>(null);
   const [rescheduleOf, setRescheduleOf] = useState<PortalBookingAppointmentContract | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<BookingFeedback | null>(null);
@@ -400,17 +401,24 @@ export default function PortalBooking() {
 
   const activeTherapist = rescheduleOf?.therapist.id ?? therapistId;
   const canBook = Boolean(data?.options.canBook);
+  const current = loaded?.therapistId === activeTherapist ? loaded : null;
+  // Para lo que termina después de cambiar de profesional.
+  const activeRef = useRef(activeTherapist);
+  activeRef.current = activeTherapist;
+  const beginSlots = useLatestRequest();
 
   // `quiet`: tras una acción las horas se refrescan sin quitar el calendario, para que no salte la pantalla.
   const loadSlots = useCallback(async (id: string, quiet = false) => {
-    if (!quiet) setSlotsState('loading');
+    if (!id) return;
+    const isLatest = beginSlots();
+    if (!quiet) setLoaded({ therapistId: id, state: 'loading', slots: null });
     try {
-      setSlots(await portalSlots(id));
-      setSlotsState('ready');
+      const slots = await portalSlots(id);
+      if (isLatest()) setLoaded({ therapistId: id, state: 'ready', slots });
     } catch {
-      setSlotsState('error');
+      if (isLatest()) setLoaded({ therapistId: id, state: 'error', slots: null });
     }
-  }, []);
+  }, [beginSlots]);
 
   useEffect(() => {
     if (canBook && activeTherapist) void loadSlots(activeTherapist);
@@ -424,13 +432,13 @@ export default function PortalBooking() {
       setRescheduleOf(null);
       await loadAll();
       // Al terminar un cambio se vuelve al profesional elegido en «Pedir cita», no al de la cita cambiada.
-      if (therapistId) await loadSlots(therapistId, true);
+      await loadSlots(activeRef.current, true);
     } catch (err) {
       const status = err instanceof ApiError ? err.status : undefined;
       const code = err instanceof ApiError ? err.code : undefined;
       setFeedback({ kind: 'error', text: bookingErrorMessage(status, code, err instanceof Error ? err.message : ''), place });
       // Hueco ocupado o solicitud ya resuelta: se refresca lo que ve la persona.
-      if (code === 'SLOT_NOT_AVAILABLE' && activeTherapist) await loadSlots(activeTherapist, true);
+      if (code === 'SLOT_NOT_AVAILABLE') await loadSlots(activeRef.current, true);
       await loadAll();
     } finally {
       setBusy(false);
@@ -464,8 +472,8 @@ export default function PortalBooking() {
       <BookingPanel
         options={data.options}
         requests={data.requests}
-        slots={slots}
-        slotsState={slotsState}
+        slots={current?.slots ?? null}
+        slotsState={current?.state ?? 'loading'}
         therapistId={therapistId}
         busy={busy}
         feedback={feedback}

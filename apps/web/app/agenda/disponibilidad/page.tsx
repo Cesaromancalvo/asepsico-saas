@@ -18,6 +18,7 @@ import {
 } from '@/lib/booking-client';
 import { isAdminRole, isForbidden, useViewer } from '@/lib/clinical';
 import { useTrialSpace } from '@/lib/environment';
+import { useLatestRequest } from '@/lib/latest-request';
 
 type Professional = { id: string; name: string };
 type Settings = { sessionMinutes: number; breakMinutes: number; minNoticeHours: number; maxHorizonDays: number; cancelNoticeHours: number; maxPendingPerPatient: number };
@@ -89,20 +90,32 @@ export default function AvailabilityPage() {
     return () => { cancelled = true; };
   }, [viewer]);
 
+  const begin = useLatestRequest();
   const load = useCallback(async (id: string) => {
+    const isLatest = begin();
     setState('loading'); setError(''); setStatus('');
     try {
       const result = await getAvailability(id);
+      if (!isLatest()) return;
       setView(result);
       setDraft(pick(result));
       setBlocks(result.blocks);
       setState('ready');
     } catch (err) {
+      if (!isLatest()) return;
       if (isForbidden(err)) { setState('forbidden'); return; }
       setError(err instanceof Error && err.message ? err.message : 'No se pudo cargar la disponibilidad.');
       setState('error');
     }
-  }, []);
+  }, [begin]);
+
+  /** Los horarios del anterior se quitan en el mismo pintado en que cambia el nombre. */
+  function choose(id: string) {
+    if (busy || (dirty && !window.confirm('Tienes cambios sin guardar. ¿Quieres descartarlos?'))) return;
+    setView(null); setDraft(null); setBlocks([]); setSaved('');
+    setState('loading');
+    setTherapistId(id);
+  }
 
   useEffect(() => { if (therapistId) void load(therapistId); }, [therapistId, load]);
 
@@ -177,7 +190,7 @@ export default function AvailabilityPage() {
         {professionals && professionals.length > 1 && (
           <label className="field bk-field bk-picker-select">
             Profesional
-            <select value={therapistId} onChange={(e) => { if (!dirty || window.confirm('Tienes cambios sin guardar. ¿Quieres descartarlos?')) setTherapistId(e.target.value); }}>
+            <select value={therapistId} disabled={busy} onChange={(e) => choose(e.target.value)}>
               {professionals.map((p) => <option key={p.id} value={p.id}>{p.name}{p.id === viewer?.userId ? ' (tú)' : ''}</option>)}
             </select>
           </label>
@@ -271,6 +284,8 @@ export default function AvailabilityPage() {
               timeZone={timeZone}
               blocks={blocks}
               onBlocks={setBlocks}
+              busy={busy}
+              onBusy={setBusy}
               onError={setError}
             />
 
@@ -290,9 +305,11 @@ export default function AvailabilityPage() {
 
 /* ------------------------------------------------------------------------------------------ */
 
-function BlocksSection({ therapistId, timeZone, blocks, onBlocks, onError }: {
+function BlocksSection({ therapistId, timeZone, blocks, onBlocks, busy, onBusy, onError }: {
   therapistId: string; timeZone: string; blocks: AvailabilityBlockContract[];
   onBlocks: (blocks: AvailabilityBlockContract[]) => void; onError: (message: string) => void;
+  /** Lo guarda la pantalla: mientras hay algo en curso no se puede elegir a otro profesional. */
+  busy: boolean; onBusy: (busy: boolean) => void;
 }) {
   const [reason, setReason] = useState<BlockReason>('VACATION');
   const [fromDate, setFromDate] = useState('');
@@ -302,13 +319,12 @@ function BlocksSection({ therapistId, timeZone, blocks, onBlocks, onError }: {
   const [toTime, setToTime] = useState('14:00');
   const [formError, setFormError] = useState('');
   const [warning, setWarning] = useState('');
-  const [busy, setBusy] = useState(false);
 
   async function add(event: FormEvent) {
     event.preventDefault();
     const range = blockFormToRange({ fromDate, toDate: toDate || fromDate, allDay, fromTime, toTime }, timeZone);
     if ('error' in range) { setFormError(range.error); return; }
-    setBusy(true); setFormError(''); setWarning(''); onError('');
+    onBusy(true); setFormError(''); setWarning(''); onError('');
     try {
       const result = await createBlock(therapistId, { ...range, reason });
       onBlocks([...blocks, result.block].sort((a, b) => a.startsAt.localeCompare(b.startsAt)));
@@ -317,12 +333,12 @@ function BlocksSection({ therapistId, timeZone, blocks, onBlocks, onError }: {
     } catch (err) {
       setFormError(err instanceof Error && err.message ? err.message : 'No se pudo guardar el bloqueo.');
     } finally {
-      setBusy(false);
+      onBusy(false);
     }
   }
 
   async function remove(block: AvailabilityBlockContract) {
-    setBusy(true); setWarning(''); onError('');
+    onBusy(true); setWarning(''); onError('');
     try {
       await deleteBlock(therapistId, block.id);
       onBlocks(blocks.filter((b) => b.id !== block.id));
@@ -330,7 +346,7 @@ function BlocksSection({ therapistId, timeZone, blocks, onBlocks, onError }: {
     } catch (err) {
       onError(err instanceof Error && err.message ? err.message : 'No se pudo quitar el bloqueo.');
     } finally {
-      setBusy(false);
+      onBusy(false);
     }
   }
 

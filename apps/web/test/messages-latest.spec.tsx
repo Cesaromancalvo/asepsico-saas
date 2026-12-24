@@ -1,0 +1,301 @@
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import type { ReactNode } from 'react';
+
+/* Mensajes: lo que se ve, lo que se escribe y a quién se envía son siempre del mismo paciente. Datos ficticios. */
+
+jest.mock('next/link', () => ({ __esModule: true, default: ({ children }: { children: ReactNode }) => children }));
+let mockSearch = '';
+jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(mockSearch) }));
+jest.mock('../components/Sidebar', () => ({ __esModule: true, default: () => null }));
+let mockTreating = true;
+jest.mock('../lib/clinical', () => ({
+  ...(jest.requireActual('../lib/clinical') as object),
+  useViewer: () => mockViewer,
+  fetchPatientClinicalAccess: async () => ({ treating: mockTreating }),
+}));
+const mockViewer = { userId: 't1', role: 'OWNER', isClinician: true };
+
+import MessagesPage from '../app/messages/page';
+import { mount } from './mini-render';
+
+const globals = globalThis as any;
+const saved = { window: globals.window, document: globals.document, FormData: globals.FormData, fetch: globals.fetch };
+const PEOPLE = { a: 'Ana', b: 'Berta', c: 'Carla' } as Record<string, string>;
+const row = (id: string, extra = {}) => ({
+  id, status: 'OPEN', patientCanReply: true, updatedAt: '2027-01-05T09:00:00.000Z', canReadMessages: true, unreadCount: 0, messages: [],
+  patient: { id: `p-${id}`, firstName: PEOPLE[id], lastName: 'Ficticia' }, ...extra,
+});
+const thread = (id: string, text = `HILO-DE-${PEOPLE[id]}`) => ({ ...row(id), messages: [{ id: `m-${id}`, body: text, senderType: 'PATIENT', createdAt: '2027-01-05T09:00:00.000Z' }] });
+
+type Call = { method: string; path: string; body: any; done: boolean; answer: (body?: unknown, status?: number) => Promise<void> };
+let offline = false;
+let failures = 0;
+let calls: Call[];
+let rows: unknown[];
+let view: ReturnType<typeof mount>;
+
+beforeEach(() => {
+  offline = false;
+  failures = 0;
+  calls = [];
+  rows = [row('a'), row('b'), row('c')];
+  mockTreating = true;
+  mockSearch = '';
+  globals.window = { location: { search: '', pathname: '/messages/' }, confirm: () => true, history: { replaceState: () => { mockSearch = ''; } }, addEventListener: () => undefined, removeEventListener: () => undefined };
+  globals.document = { cookie: '' };
+  // Formulario sin controlar (versión anterior): el texto que hay en la caja.
+  globals.FormData = class { get() { return 'Texto escrito'; } };
+  globals.fetch = (url: string, init?: RequestInit) => new Promise((resolve, reject) => {
+    const path = String(url).replace(/^.*\/v1/, '');
+    const reply = (body: unknown, status = 200) => resolve(new Response(JSON.stringify(body), { status }));
+    const method = init?.method ?? 'GET';
+    if (method === 'GET' && path === '/messages') { reply(rows); return; }
+    if (offline && method !== 'GET') { failures += 1; reject(new TypeError('Failed to fetch')); return; }
+    const call: Call = { method, path, body: init?.body ? JSON.parse(String(init.body)) : null, done: false, answer: async (body = {}, status) => { call.done = true; reply(body, status); await view.settle(); } };
+    calls.push(call);
+  });
+});
+afterEach(() => { Object.assign(globals, saved); });
+
+async function open(search = '') {
+  globals.window.location.search = search;
+  mockSearch = search;
+  view = mount(<MessagesPage />);
+  await view.settle();
+}
+const choose = async (id: string) => { view.find('button', (p, text) => String(p.className).startsWith('conversation-row') && text.includes(PEOPLE[id])).props.onClick(); await view.settle(); };
+const pending = (path: string, method = 'GET') => {
+  const call = calls.find((c) => c.path === path && c.method === method && !c.done);
+  if (!call) throw new Error(`Sin petición pendiente: ${method} ${path}`);
+  return call;
+};
+const header = () => view.find('header', (p) => p.className === 'thread-header');
+const shown = () => view.text();
+const write = async (text: string) => { view.find('textarea').props.onChange?.({ target: { value: text } }); await view.settle(); };
+const submit = async () => { void view.find('form').props.onSubmit({ preventDefault: () => undefined, currentTarget: { reset: () => undefined } }); await view.settle(); };
+const draft = () => view.find('textarea').props.value;
+
+describe('Mensajes con respuestas desordenadas', () => {
+  it('al elegir otro paciente desaparece el hilo anterior, y su respuesta tardía no vuelve a ponerlo', async () => {
+    await open();
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    await pending('/messages/a').answer(thread('a'));
+    expect(shown()).toContain('HILO-DE-Berta');
+    expect(shown()).not.toContain('HILO-DE-Ana');
+    expect(header()).toBeTruthy();
+    await choose('c');
+    expect(shown()).not.toContain('HILO-DE-');
+    expect(() => view.find('form')).toThrow();
+  });
+
+  it('se envía al paciente que se ve', async () => {
+    await open();
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    await pending('/messages/a').answer(thread('a'));
+    const visible = shown().includes('HILO-DE-Ana') ? 'a' : 'b';
+    await write('Texto escrito');
+    await submit();
+    expect(calls.filter((c) => c.method === 'POST').map((c) => [c.path, c.body])).toEqual([[`/messages/${visible}`, { body: 'Texto escrito' }]]);
+  });
+
+  it('un error tardío del paciente anterior no sale en el actual', async () => {
+    await open();
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    await pending('/messages/a').answer({ message: 'FALLO-DE-ANA' }, 500);
+    expect(shown()).not.toContain('FALLO-DE-ANA');
+    expect(shown()).toContain('HILO-DE-Berta');
+  });
+
+  it('el borrador se queda con su paciente', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Solo para Ana');
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    expect(draft()).toBe('');
+    await choose('a');
+    await pending('/messages/a').answer(thread('a'));
+    expect(draft()).toBe('Solo para Ana');
+  });
+
+  it('cambiar de paciente con un envío en curso: ni cambia el hilo ni toca el otro borrador', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Solo para Ana');
+    await submit();
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    await write('Solo para Berta');
+    await submit(); // sigue en curso el de Ana
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/messages/a']);
+    await pending('/messages/a', 'POST').answer();
+    expect(shown()).toContain('HILO-DE-Berta');
+    expect(draft()).toBe('Solo para Berta');
+    // No se vuelve a pedir el hilo de Ana: la API marcaría como leído algo que nadie ve.
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/messages/a')).toHaveLength(1);
+    await choose('a');
+    await pending('/messages/a').answer(thread('a'));
+    expect(draft()).toBe('');
+  });
+
+  it('segundo camino: enviar a Ana y pasar a Berta mientras se envía; el siguiente mensaje va a quien se ve', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Primero');
+    await submit();
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    await pending('/messages/a', 'POST').answer();
+    const reload = calls.find((c) => c.method === 'GET' && c.path === '/messages/a' && !c.done);
+    await reload?.answer(thread('a'));
+    const visible = shown().includes('HILO-DE-Ana') ? 'a' : 'b';
+    await write('Segundo');
+    await submit();
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/messages/a', `/messages/${visible}`]);
+    expect(visible).toBe('b');
+  });
+
+  it.each([['Bloquear respuestas', { patientCanReply: false }], ['Cerrar conversación', { status: 'CLOSED' }], ['Archivar', { status: 'ARCHIVED' }]])('«%s» actúa sobre la conversación que se ve', async (label, body) => {
+    await open();
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    await pending('/messages/a').answer(thread('a'));
+    const visible = shown().includes('HILO-DE-Ana') ? 'a' : 'b';
+    view.find('button', (_p, text) => text === label).props.onClick();
+    await view.settle();
+    expect(calls.filter((c) => c.method === 'PATCH').map((c) => [c.path, c.body])).toEqual([[`/messages/${visible}`, body]]);
+  });
+
+  it('«Ver mis mensajes anteriores»: ni el hilo ni el 403 tardíos salen con otro paciente elegido', async () => {
+    for (const status of [200, 403]) {
+      calls = [];
+      rows = [row('a', { canReadMessages: false }), row('b')];
+      await open();
+      await pending('/patients/p-a').answer({ summary: {} });
+      view.find('button', (_p, text) => text === 'Ver mis mensajes anteriores').props.onClick();
+      await view.settle();
+      await choose('b');
+      await pending('/messages/b').answer(thread('b'));
+      await pending('/messages/a').answer(status === 200 ? thread('a') : { message: 'x' }, status);
+      expect(shown()).toContain('HILO-DE-Berta');
+      expect(shown()).not.toContain('HILO-DE-Ana');
+      expect(shown()).not.toContain('No hay mensajes tuyos');
+    }
+  });
+
+  it('búsqueda: solo cuenta la última, también si la anterior falla tarde', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    const search = async (text: string) => { view.find('input').props.onChange({ target: { value: text } }); await view.settle(); };
+    await search('b');
+    await search('be');
+    await search('ber');
+    await pending('/messages?q=ber').answer([row('b')]);
+    await pending('/messages?q=b').answer([row('a'), row('b')]);
+    await pending('/messages?q=be').answer({ message: 'FALLO-TARDIO' }, 500);
+    expect(shown()).not.toContain('Ana Ficticia');
+    expect(shown()).not.toContain('FALLO-TARDIO');
+  });
+
+  it('si falla un envío del paciente anterior, dice de quién es y conserva el texto', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Solo para Ana');
+    await submit();
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    await pending('/messages/a', 'POST').answer({ message: 'La conversación está cerrada' }, 400);
+    expect(shown()).toContain('No se ha enviado tu mensaje a Ana Ficticia. La conversación está cerrada');
+    await choose('a');
+    await pending('/messages/a').answer(thread('a'));
+    expect(draft()).toBe('Solo para Ana');
+  });
+
+  it('archivar un paciente y pasar a otro no cierra el que se ve', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    view.find('button', (_p, text) => text === 'Archivar').props.onClick();
+    await view.settle();
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    rows = [row('b'), row('c')];
+    await pending('/messages/a', 'PATCH').answer();
+    const reload = calls.find((c) => c.method === 'GET' && c.path === '/messages/a' && !c.done);
+    await reload?.answer(thread('a'));
+    expect(shown()).toContain('HILO-DE-Berta');
+  });
+
+  it('al llegar desde una ficha solo se abre (y se marca como leído) ese paciente', async () => {
+    globals.window.location.search = '?patientId=p-b';
+    mockTreating = false;
+    await open('?patientId=p-b');
+    expect(calls.map((c) => c.path)).toEqual(['/messages/b']);
+  });
+
+  it('dos envíos seguidos, antes de que se repinte el botón: un solo POST', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Una vez');
+    const form = view.find('form');
+    const event = { preventDefault: () => undefined, currentTarget: { reset: () => undefined } };
+    void form.props.onSubmit(event);
+    void form.props.onSubmit(event);
+    await view.settle();
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    await pending('/messages/a', 'POST').answer();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Otra');
+    await submit();
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body.body)).toEqual(['Una vez', 'Otra']);
+  });
+
+  it('si se corta la red no afirma que no se envió, y conserva el texto', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Texto');
+    offline = true;
+    await submit();
+    expect(failures).toBe(1);
+    expect(shown()).toContain('No hemos podido confirmar el envío. Comprueba la conversación antes de repetirlo.');
+    expect(shown()).not.toContain('Failed to fetch');
+    expect(draft()).toBe('Texto');
+  });
+
+  it('un fallo del servidor tampoco permite afirmarlo; si ya se ve a otra, dice de quién es', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Texto');
+    await submit();
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    await pending('/messages/a', 'POST').answer({ message: 'Internal server error' }, 502);
+    expect(shown()).toContain('No hemos podido confirmar el envío a Ana Ficticia. Comprueba la conversación antes de repetirlo.');
+    expect(shown()).not.toContain('No se ha enviado');
+  });
+
+  it('un cambio en la conversación sin confirmar tampoco se da por fallido', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    offline = true;
+    view.find('button', (_p, text) => text === 'Bloquear respuestas').props.onClick();
+    await view.settle();
+    expect(shown()).toContain('No hemos podido confirmar el cambio en la conversación. Compruébala antes de repetirlo.');
+  });
+
+  it('ya en Mensajes, pulsar el aviso de otra paciente abre la suya; elegir a mano después también manda', async () => {
+    mockTreating = false;
+    await open('?patientId=p-a');
+    await pending('/messages/a').answer(thread('a'));
+    mockSearch = '?patientId=p-b';
+    view.update(<MessagesPage />);
+    await view.settle();
+    await pending('/messages/b').answer(thread('b'));
+    expect(shown()).toContain('HILO-DE-Berta');
+    await choose('c');
+    await pending('/messages/c').answer(thread('c'));
+    expect(shown()).toContain('HILO-DE-Carla');
+  });
+});

@@ -1,8 +1,9 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from '../../components/Sidebar';
 import { api } from '@/lib/api';
+import { useLatestRequest } from '@/lib/latest-request';
 
 type ResourceType = 'LINK' | 'FILE';
 
@@ -62,16 +63,24 @@ export default function LibraryPage() {
   const [successMessage, setSuccessMessage] = useState('');
   const [resourceType, setResourceType] = useState<ResourceType>('LINK');
 
-  async function loadResources(q = '') {
+  const begin = useLatestRequest();
+  // Al terminar una acción se recarga la búsqueda que se está viendo.
+  const searchRef = useRef(search);
+  searchRef.current = search;
+
+  async function loadResources(q = searchRef.current) {
+    const isLatest = begin();
     try {
       setLoading(true);
       setError('');
       const rows = await api<Resource[]>(`/resources${q ? `?q=${encodeURIComponent(q)}` : ''}`);
+      if (!isLatest()) return;
       setResources(rows);
     } catch (loadError) {
+      if (!isLatest()) return;
       setError(loadError instanceof Error ? loadError.message : 'No se pudieron cargar los recursos.');
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }
 
@@ -136,7 +145,7 @@ export default function LibraryPage() {
       form.reset();
       closeNewResourceForm();
       setSuccessMessage('El recurso se ha añadido a la biblioteca.');
-      await loadResources(search);
+      await loadResources();
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : 'No se pudo crear el recurso.');
     } finally {
@@ -149,7 +158,7 @@ export default function LibraryPage() {
     try {
       setError('');
       await api(`/resources/${id}`, { method: 'DELETE' });
-      await loadResources(search);
+      await loadResources();
     } catch (archiveError) {
       setError(archiveError instanceof Error ? archiveError.message : 'No se pudo archivar el recurso.');
     }
@@ -173,7 +182,7 @@ export default function LibraryPage() {
       await api(`/patients/${sharePatientId}/resources/${resourceId}/share`, { method: 'POST' });
       setSuccessMessage('Recurso compartido con el paciente.');
       setSharingId('');
-      await loadResources(search);
+      await loadResources();
     } catch (shareError) {
       setError(shareError instanceof Error ? shareError.message : 'No se pudo compartir el recurso.');
     } finally {
