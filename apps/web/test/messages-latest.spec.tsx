@@ -322,4 +322,38 @@ describe('Mensajes con respuestas desordenadas', () => {
     await open('?patientId=../sessions');
     expect(calls.map((c) => c.path)).toEqual(['/messages/a']);
   });
+
+  describe('la conversación del paciente de la ficha está archivada', () => {
+    beforeEach(async () => {
+      rows = [row('b')];
+      await open(`?patientId=${P('a')}`);
+      await pending(`/patients/${P('a')}/conversation`, 'POST').answer({ id: 'a', status: 'ARCHIVED' });
+    });
+
+    it('lo dice, no abre la de otro paciente y no la reabre sola', () => {
+      expect(shown()).toContain('Conversación archivada');
+      expect(calls.filter((c) => !c.done)).toEqual([]);
+      expect(calls.some((c) => c.method === 'PATCH' || c.path === '/messages/b')).toBe(false);
+    });
+
+    it('«Reabrir» la abre; si falla, lo dice y se puede repetir', async () => {
+      const press = async () => { view.find('button', (_p, text) => text === 'Reabrir').props.onClick(); await view.settle(); };
+      await press();
+      await pending('/messages/a', 'PATCH').answer({ message: 'x' }, 503);
+      expect(shown()).toContain('No hemos podido confirmar que se haya reabierto');
+      await press();
+      rows = [row('a'), row('b')];
+      expect(pending('/messages/a', 'PATCH').body).toEqual({ status: 'OPEN' });
+      await pending('/messages/a', 'PATCH').answer();
+      await pending('/messages/a').answer(thread('a'));
+      expect(shown()).toContain('HILO-DE-Ana');
+      expect(shown()).not.toContain('Conversación archivada');
+    });
+
+    it('elegir otra conversación quita el aviso', async () => {
+      await choose('b');
+      await pending('/messages/b').answer(thread('b'));
+      expect(shown()).not.toContain('Conversación archivada');
+    });
+  });
 });
