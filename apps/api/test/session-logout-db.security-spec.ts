@@ -72,7 +72,8 @@ describeDb('Cierre de sesión (PostgreSQL real)', () => {
     app = moduleRef.createNestApplication({ logger: false });
     app.setGlobalPrefix('api/v1');
     app.use(cookieParser());
-    await app.init();
+    // Puerto propio en 127.0.0.1 para toda la suite: con uno nuevo por petición, otro proceso podía contestar.
+    await app.listen(0, '127.0.0.1');
     auth = moduleRef.get(AuthService);
   });
 
