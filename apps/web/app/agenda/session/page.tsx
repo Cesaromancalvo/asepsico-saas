@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import LimitedTextarea from "@/components/LimitedTextarea";
+import { SESSION_NOTES_LIMIT, SESSION_SUMMARY_LIMIT } from "@/lib/text-length";
 import Sidebar from "@/components/Sidebar";
 import { api } from "@/lib/api";
 import { isForbidden, isStaffWithProcessAccess, modalityLabel, processLabel, sessionClinicalAccess, useViewer } from "@/lib/clinical";
@@ -274,10 +276,10 @@ export default function SessionDetailPage() {
           <form className="patient-record-card e1-form" style={{ maxWidth: "none" }} onSubmit={saveSession}>
             <h2>Registro clínico</h2>
             <label className="field">Notas de la sesión
-              <textarea key={`notes-${session.id}`} name="notes" defaultValue={session.notes ?? ""} rows={7} placeholder="Escribe aquí las notas de la sesión…" />
+              <LimitedTextarea limit={SESSION_NOTES_LIMIT} key={`notes-${session.id}`} name="notes" defaultValue={session.notes ?? ""} rows={7} placeholder="Escribe aquí las notas de la sesión…" />
             </label>
             <label className="field">Resumen interno (solo tú)
-              <textarea key={`summary-${session.id}`} name="internalSummary" defaultValue={session.internalSummary ?? ""} rows={5} placeholder="Resumen interno para seguimiento clínico…" />
+              <LimitedTextarea limit={SESSION_SUMMARY_LIMIT} key={`summary-${session.id}`} name="internalSummary" defaultValue={session.internalSummary ?? ""} rows={5} placeholder="Resumen interno para seguimiento clínico…" />
             </label>
             <div className="e1-actions"><button type="submit" className="button" disabled={saving}>{saving ? "Guardando…" : "Guardar cambios"}</button></div>
           </form>

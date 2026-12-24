@@ -9,6 +9,8 @@ import {
 } from 'react';
 import Link from 'next/link';
 import type { CreateSessionSeriesRequest } from '@asepsico/contracts';
+import LimitedTextarea from '@/components/LimitedTextarea';
+import { NEW_SESSION_NOTE_LIMIT } from '@/lib/text-length';
 import Sidebar from '../../components/Sidebar';
 import Icon, { IconName } from '../../components/Icon';
 import { api } from '@/lib/api';
@@ -1440,7 +1442,8 @@ export default function AgendaPage() {
                 <label className="agenda-form-notes">
                   <span>Notas</span>
 
-                  <textarea
+                  <LimitedTextarea
+                    limit={NEW_SESSION_NOTE_LIMIT}
                     name="notes"
                     rows={3}
                     value={note}

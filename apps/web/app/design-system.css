@@ -563,6 +563,9 @@ label.patient input[type=checkbox]{width:20px;height:20px;accent-color:var(--vio
 
 /* ---------- 16. Reserva de citas (portal, bandeja y disponibilidad) ---------- */
 .bk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+.text-count{justify-self:end;color:var(--text-soft);font-size:var(--fs-xs);font-weight:400;text-align:right}
+.text-count.is-near{color:var(--ink);font-weight:600}
+.text-count.is-over{color:var(--danger);font-weight:600}
 .bk-live{min-height:0;margin:0}
 .bk-hint{margin:6px 0 0;color:var(--text-soft);font-size:var(--fs-sm);line-height:1.55}
 .bk-note{color:var(--text-soft);font-size:var(--fs-sm)}
