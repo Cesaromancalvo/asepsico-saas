@@ -1,9 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { encryptField } from '../common/crypto/field-encryption';
 import { decryptMessage } from '../common/crypto/clinical-crypto';
-import { SendMessageDto, UpdateConversationDto } from './dto/message.dto';
+import { SendMessageDto, SendProfessionalMessageDto, UpdateConversationDto } from './dto/message.dto';
 import { routeToActiveMembers } from '../workspace-members/notification-recipients.util';
 import { ClinicalAccessService, ClinicalScope, messageWindowFilter } from '../clinical-access/clinical-access.service';
 import { CLINICAL_PROCESS_ORDER } from '../clinical-processes/clinical-process-order.util';
@@ -19,8 +19,12 @@ const CONVERSATION_METADATA_SELECT = {
   patient: { select: { id: true, firstName: true, lastName: true, status: true } },
 } as const;
 
+/** 409 al enviar: el hilo que se está viendo no es el de la conversación de destino. */
+export const CONVERSATION_PATIENT_MISMATCH = 'CONVERSATION_PATIENT_MISMATCH';
+
 @Injectable()
 export class MessagesService {
+  private readonly logger = new Logger(MessagesService.name);
   private readonly access: ClinicalAccessService;
 
   constructor(private readonly prisma: PrismaService, @Optional() access?: ClinicalAccessService) {
@@ -149,19 +153,45 @@ export class MessagesService {
       orderBy: { createdAt: 'asc' },
       select: { id: true, senderType: true, senderUserId: true, body: true, attachmentName: true, mimeType: true, createdAt: true, readByProfessionalAt: true, readByPatientAt: true },
     });
-    // Solo quien trata marca como leídos, y solo los mensajes de sus ventanas.
+    // Solo quien trata marca como leídos, y solo los mensajes que se devuelven aquí.
     if (scope.level === 'TREATING') {
-      await this.p().message.updateMany({ where: { conversationId, senderType: 'PATIENT', readByProfessionalAt: null, ...windowFilter }, data: { readByProfessionalAt: new Date() } });
+      await this.markReturnedAsRead({ id: conversationId, workspaceId, patientId: conversation.patientId }, 'PATIENT', 'readByProfessionalAt', messages);
     }
     return { ...conversation, readOnly: scope.level !== 'TREATING', messages: messages.map((message: any) => this.decryptMessage(message)) };
   }
 
-  async send(workspaceId: string, actor: AuthUser, conversationId: string, dto: SendMessageDto) {
+  /**
+   * Marca como leídos los mensajes sin leer de la otra parte que están en `returned`, por id: uno que
+   * llegue después de la lectura sigue sin leer. No pisa la fecha de los ya leídos.
+   */
+  private async markReturnedAsRead(
+    conversation: { id: string; workspaceId: string; patientId: string },
+    senderType: 'PATIENT' | 'PROFESSIONAL',
+    readField: 'readByProfessionalAt' | 'readByPatientAt',
+    returned: any[],
+  ) {
+    const ids = returned.filter((message) => message.senderType === senderType && !message[readField]).map((message) => message.id);
+    if (!ids.length) return;
+    const { id: conversationId, workspaceId, patientId } = conversation;
+    await this.p().message.updateMany({
+      where: { id: { in: ids }, conversationId, conversation: { workspaceId, patientId }, senderType, [readField]: null },
+      data: { [readField]: new Date() },
+    });
+  }
+
+  async send(workspaceId: string, actor: AuthUser, conversationId: string, dto: SendProfessionalMessageDto) {
     await this.assertClinicalRole(workspaceId, actor);
     this.validateAttachment(dto);
     const conversation = await this.p().conversation.findFirst({ where: { id: conversationId, workspaceId } });
     if (!conversation) throw new NotFoundException('Conversación no encontrada');
     await this.assertTreating(workspaceId, actor, conversation.patientId, 'patient-messages-send');
+    if (dto.patientId !== undefined && dto.patientId !== conversation.patientId) {
+      await this.auditPatientMismatch(workspaceId, actor, conversation, dto.patientId);
+      throw new ConflictException({
+        statusCode: 409, code: CONVERSATION_PATIENT_MISMATCH,
+        message: 'El mensaje no se ha enviado: la conversación abierta ha cambiado. Vuelve a abrirla y revisa a quién escribes.',
+      });
+    }
     if (conversation.status !== 'OPEN') throw new BadRequestException('La conversación está cerrada');
     const body = dto.body.trim();
     if (!body) throw new BadRequestException('El mensaje no puede estar vacío');
@@ -170,6 +200,23 @@ export class MessagesService {
     await this.p().notification.createMany({ data: [{ workspaceId, audience: 'PATIENT', patientId: conversation.patientId, type: 'SYSTEM', title: 'Nuevo mensaje', body: 'Tienes un nuevo mensaje de tu profesional.', actionUrl: '/portal', status: 'SENT', scheduledAt: new Date(), sentAt: new Date(), dedupeKey: `message:${message.id}:patient` }], skipDuplicates: true });
     await this.prisma.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'MESSAGE_SENT', entityType: 'Message', entityId: message.id, metadata: { conversationId, patientId: conversation.patientId, hasAttachment: Boolean(dto.attachmentKey) } } });
     return this.decryptMessage(message);
+  }
+
+  /**
+   * Envío rechazado por no coincidir el paciente. Fuera de cualquier transacción, para que quede
+   * aunque el envío se rechace. Solo ids: nunca el texto del mensaje, y el paciente declarado solo
+   * si es de este espacio. Si la auditoría falla, el envío se rechaza igual.
+   */
+  private async auditPatientMismatch(workspaceId: string, actor: AuthUser, conversation: { id: string; patientId: string }, declaredPatientId: string) {
+    try {
+      const declared = await this.prisma.patient.findFirst({ where: { id: declaredPatientId, workspaceId }, select: { id: true } }).catch(() => null);
+      await this.prisma.auditLog.create({ data: {
+        workspaceId, actorId: actor.sub, action: 'MESSAGE_PATIENT_MISMATCH', entityType: 'Conversation', entityId: conversation.id,
+        metadata: { patientId: conversation.patientId, ...(declared ? { declaredPatientId: declared.id } : {}) },
+      } });
+    } catch {
+      this.logger.warn(`No se pudo auditar un envío rechazado (${CONVERSATION_PATIENT_MISMATCH}, conversación ${conversation.id})`);
+    }
   }
 
   async update(workspaceId: string, actor: AuthUser, conversationId: string, dto: UpdateConversationDto) {
@@ -195,7 +242,7 @@ export class MessagesService {
   async portalThread(portal: any) {
     const conversation = await this.p().conversation.findFirst({ where: { workspaceId: portal.workspaceId, patientId: portal.patientId, status: { not: 'ARCHIVED' } }, include: { messages: { orderBy: { createdAt: 'asc' }, select: { id: true, senderType: true, body: true, attachmentName: true, mimeType: true, createdAt: true, readByPatientAt: true } } } });
     if (!conversation) return null;
-    await this.p().message.updateMany({ where: { conversationId: conversation.id, senderType: 'PROFESSIONAL', readByPatientAt: null }, data: { readByPatientAt: new Date() } });
+    await this.markReturnedAsRead({ id: conversation.id, workspaceId: portal.workspaceId, patientId: portal.patientId }, 'PROFESSIONAL', 'readByPatientAt', conversation.messages);
     return { ...conversation, messages: conversation.messages.map((message: any) => this.decryptMessage(message)) };
   }
 

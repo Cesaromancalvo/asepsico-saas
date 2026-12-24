@@ -84,8 +84,8 @@ export class DashboardService {
     ]);
 
     const checklist = [
-      { key: 'profile', label: 'Perfil profesional configurado', done: Boolean(member.user.firstName && member.user.lastName), href: '/settings' },
-      { key: 'patient', label: 'Primer paciente creado', done: patientCount > 0, href: '/patients?new=true' },
+      { key: 'profile', label: 'Perfil profesional configurado', done: Boolean(member.user.firstName && member.user.lastName), href: '/settings/security' },
+      { key: 'patient', label: 'Primer paciente creado', done: patientCount > 0, href: '/patients' },
       { key: 'session', label: 'Primera cita programada', done: sessions.length > 0 || await this.prisma.session.count({ where: { workspaceId: user.workspaceId, ...therapistFilter } }) > 0, href: '/agenda?new=true' },
     ];
     const inferredStep = checklist.filter((item) => item.done).length;
@@ -105,7 +105,7 @@ export class DashboardService {
       sessions,
       attention: [
         ...submittedTasks.map((task) => ({ id: `task-${task.id}`, type: 'TASK_REVIEW', title: `Revisar tarea de ${task.patient.firstName} ${task.patient.lastName}`, subtitle: decryptField(task.title) ?? '', href: `/patients/${task.patient.id}/tasks` })),
-        ...unreadMessages.map((message) => ({ id: `message-${message.id}`, type: 'MESSAGE', title: `Mensaje de ${message.conversation.patient.firstName} ${message.conversation.patient.lastName}`, subtitle: 'Pendiente de lectura', href: `/messages?patient=${message.conversation.patient.id}` })),
+        ...unreadMessages.map((message) => ({ id: `message-${message.id}`, type: 'MESSAGE', title: `Mensaje de ${message.conversation.patient.firstName} ${message.conversation.patient.lastName}`, subtitle: 'Pendiente de lectura', href: `/messages?patientId=${message.conversation.patient.id}` })),
         ...activeWithoutFuture.map((patient) => ({ id: `followup-${patient.id}`, type: 'FOLLOW_UP', title: `Revisar seguimiento de ${patient.firstName} ${patient.lastName}`, subtitle: 'Sin próxima cita programada', href: `/patients/${patient.id}` })),
       ].slice(0, 8),
       onboarding,
