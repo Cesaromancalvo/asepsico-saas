@@ -12,6 +12,7 @@ import { PANEL_PATH, usePlatformAdmin } from '../lib/platform-waitlist';
 import { useTrialSpace } from '../lib/environment';
 import { PATIENT_REMINDERS_PATH } from '../lib/patient-reminders';
 import Icon, { IconName } from './Icon';
+import MobileAccount from './MobileAccount';
 import { BellButton, NotificationPanel, useNotificationBell } from './NotificationBell';
 import BrandMark from './BrandMark';
 import { useStaffLogout } from './useLogout';
@@ -139,6 +140,7 @@ export default function Sidebar() {
     .map((group) => ({ ...group, items: group.items.filter(canSee) }))
     .filter((group) => group.items.length > 0);
   const displayName = [viewer?.firstName, viewer?.lastName].filter(Boolean).join(' ') || 'Profesional';
+  const roleName = viewer?.role ? ROLE_LABEL[viewer.role] : 'Profesional';
   const initials = displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase();
   function isActive(href: string) {
     if (href === '/') {
@@ -209,11 +211,11 @@ export default function Sidebar() {
             Tienes condiciones nuevas pendientes de aceptar. <Link href="/terms">Revisar y aceptar</Link>
           </p>
         )}
-        <div className="sidebar-profile" title={tip(`${displayName} · ${viewer?.role ? ROLE_LABEL[viewer.role] : 'Profesional'}`)}>
+        <div className="sidebar-profile" title={tip(`${displayName} · ${roleName}`)}>
           <div className="profile-avatar" aria-hidden="true">{initials}</div>
           <div>
             <strong>{displayName}</strong>
-            <small>{viewer?.role ? ROLE_LABEL[viewer.role] : 'Profesional'}</small>
+            <small>{roleName}</small>
           </div>
         </div>
         <button
@@ -227,13 +229,16 @@ export default function Sidebar() {
         </button>
       </div>
     </aside>
-    {/* Móvil: la barra lateral es la barra inferior; marca y campana van en esta barra superior. */}
+    {/* Móvil: la barra lateral es la barra inferior; marca, campana y tu cuenta van en esta barra superior. */}
     <div className="mobile-topbar">
       <Link href="/" className="mobile-topbar-brand">
         <BrandMark />
         <span>{viewer?.workspaceName || 'AsePsico'}</span>
       </Link>
-      {viewer?.role && <BellButton bell={bell} placement="topbar" controlsId={bellPanelId} />}
+      <div className="mobile-topbar-actions">
+        {viewer?.role && <BellButton bell={bell} placement="topbar" controlsId={bellPanelId} />}
+        <MobileAccount name={displayName} role={roleName} initials={initials} pathname={pathname} termsPending={Boolean(terms?.acceptanceRequired)} onLogout={staffLogout.start} />
+      </div>
     </div>
     {staffLogout.notice}
     <NotificationPanel bell={bell} id={bellPanelId} />
