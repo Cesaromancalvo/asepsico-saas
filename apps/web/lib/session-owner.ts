@@ -21,6 +21,9 @@ export function csrfCookie(): string | null {
   return match ? match[1] : null;
 }
 
+/** El equipo y el portal del paciente tienen sesiones distintas en el mismo navegador. */
+type Area = 'staff' | 'portal';
+let area: Area = 'staff';
 let owner: string | null = null;
 /** Valor de `csrf_token` con el que se comprobó por última vez que la sesión es de `owner`. */
 let checkedCsrf: string | null = null;
@@ -42,13 +45,21 @@ export function reloadHidden() {
   window.location.reload();
 }
 
-/** GET /auth/me ha contestado. `csrf` es la cookie que había al pedirlo. */
-export function noteOwner(userId: string | null, csrf: string | null) {
+/** GET /auth/me (o el panel del portal) ha contestado. `csrf` es la cookie que había al pedirlo. */
+export function noteOwner(userId: string | null, csrf: string | null, from: Area = 'staff') {
   if (!userId) return;
-  if (owner && owner !== userId) { reloadHidden(); return; }
-  owner = userId;
+  if (owner && area === from && owner !== userId) { reloadHidden(); return; }
+  owner = userId; area = from;
   if (csrf && csrf === csrfCookie()) checkedCsrf = csrf;
 }
+
+/** De quién es el portal: el paciente y su tutor entran con cuentas distintas y no ven lo mismo. */
+export function portalOwner(dashboard: { patient?: { id?: string } | null; accessorType?: string } | null): string | null {
+  return dashboard?.patient?.id ? `${dashboard.patient.id}/${dashboard.accessorType ?? ''}` : null;
+}
+
+/** Se ha cerrado la sesión sin salir de la página (portal): lo siguiente que cargue puede ser de otra persona. */
+export function forgetOwner() { owner = null; checkedCsrf = null; }
 
 /**
  * `false` si la sesión ya es de otra persona (la página se está recargando). Sin sesión, `true`: no
@@ -59,13 +70,14 @@ export function sameOwner(): Promise<boolean> {
   const csrf = csrfCookie();
   if (!owner || !csrf || csrf === checkedCsrf) return Promise.resolve(true);
   checking ??= (async () => {
-    const response = await fetch(`${API_URL}/auth/me`, { credentials: 'include', cache: 'no-store' });
+    const response = await fetch(`${API_URL}${area === 'portal' ? '/portal/dashboard' : '/auth/me'}`, { credentials: 'include', cache: 'no-store' });
     if (response.status === 401) return true;
     // 403 (falta la verificación en dos pasos) y 428 (condiciones sin aceptar): la API no dice de quién es la
     // sesión. Se recarga y ella lleva a cada cual a su pantalla.
     if (response.ok || response.status === 403 || response.status === 428) {
-      const me = response.ok ? ((await response.json()) as { userId?: string }) : null;
-      if (me?.userId === owner) { checkedCsrf = csrf; return true; }
+      const body = response.ok ? await response.json() : null;
+      const current = area === 'portal' ? portalOwner(body) : ((body as { userId?: string } | null)?.userId ?? null);
+      if (current === owner) { checkedCsrf = csrf; return true; }
       reloadHidden();
       return false;
     }
@@ -84,13 +96,13 @@ let channel: BroadcastChannel | null = null;
 export function listenLogouts() {
   if (channel || typeof BroadcastChannel === 'undefined') return;
   channel = new BroadcastChannel('asepsico:logout');
-  channel.onmessage = () => { if (owner) reloadHidden(); };
+  channel.onmessage = (event) => { if (owner && event.data === area) reloadHidden(); };
 }
 
 /** Se ha pulsado «Cerrar sesión» y la API ya la ha cerrado. */
-export function announceLogout() {
+export function announceLogout(from: Area = 'staff') {
   listenLogouts();
-  channel?.postMessage('logout');
+  channel?.postMessage(from);
 }
 
 /** El navegador devuelve la página tal y como quedó (botón «Atrás»): puede ser de una sesión ya cerrada. */
@@ -109,4 +121,4 @@ export function onVisible() {
 }
 
 /** Solo para tests. */
-export function resetSessionOwnerForTests() { channel?.close(); channel = null; owner = null; checkedCsrf = null; checking = null; leaving = false; }
+export function resetSessionOwnerForTests() { area = 'staff'; channel?.close(); channel = null; owner = null; checkedCsrf = null; checking = null; leaving = false; }

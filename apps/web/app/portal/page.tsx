@@ -6,6 +6,7 @@ import Icon, { EmptyState, IconName } from '@/components/Icon';
 import UpcomingAppointments,{mentionsUpcoming,UPCOMING_APPOINTMENTS_ID} from '@/components/PortalAppointments';
 import PortalBooking from '@/components/PortalBooking';
 import { formatShortDateTime } from '@/lib/date-format';
+import { announceLogout, csrfCookie, forgetOwner, noteOwner, portalOwner, sameOwner } from '@/lib/session-owner';
 
 const TASK_STATUS:Record<PortalTask['status'],{label:string;tone:string}>={PENDING:{label:'Pendiente',tone:'chip-violet'},IN_PROGRESS:{label:'En curso',tone:'chip-blue'},SUBMITTED:{label:'Entregada para revisión',tone:'chip-amber'},CHANGES_REQUESTED:{label:'Tu profesional ha solicitado cambios',tone:'chip-amber'},COMPLETED:{label:'Completada',tone:'chip-green'}};
 function CardTitle({icon,children}:{icon:IconName;children:React.ReactNode}){return <h2 className="portal-card-title"><span className="portal-card-icon"><Icon name={icon} size={18}/></span>{children}</h2>}
@@ -15,10 +16,22 @@ type NotificationItem={id:string;title:string;body:string;status:string;createdA
 type PortalMessage={id:string;senderType:'PROFESSIONAL'|'PATIENT';body:string;createdAt:string};
 type PortalConversation={id:string;status:'OPEN'|'CLOSED'|'ARCHIVED';patientCanReply:boolean;messages:PortalMessage[]}|null;
 type PortalTask={id:string;title:string;instructions?:string;status:'PENDING'|'IN_PROGRESS'|'SUBMITTED'|'CHANGES_REQUESTED'|'COMPLETED';dueDate?:string;patientFeedback?:string;reviewComment?:string;submittedAt?:string;completedAt?:string};
-type Dashboard={patient:{firstName:string;lastName:string};sessions:any[];tasks:PortalTask[];consents:any[];invoices:any[];resources:Array<{id:string;sharedAt:string;resource:{id:string;title:string;description?:string;type:'LINK'|'FILE';category:string;url?:string;fileName?:string}}> ;mustChangePassword:boolean};
+type Dashboard={accessorType?:string;patient:{id?:string;firstName:string;lastName:string};sessions:any[];tasks:PortalTask[];consents:any[];invoices:any[];resources:Array<{id:string;sharedAt:string;resource:{id:string;title:string;description?:string;type:'LINK'|'FILE';category:string;url?:string;fileName?:string}}> ;mustChangePassword:boolean};
 const money=(c:number,cur='EUR')=>new Intl.NumberFormat('es-ES',{style:'currency',currency:cur}).format(c/100);
 function csrf(){return decodeURIComponent(document.cookie.split('; ').find(x=>x.startsWith('csrf_token='))?.split('=')[1]||'')}
 async function readJson(response:Response){return response.json().catch(()=>({}));}
+/**
+ * Todo lo que se envía desde el portal. Si en este navegador ha entrado otro paciente, no sale (la página se
+ * recarga); si no hay respuesta, se dice y lo escrito sigue en pantalla.
+ */
+async function send(path:string,method:'POST'|'PATCH',body?:unknown):Promise<Response>{
+ const failed=(message:string)=>new Response(JSON.stringify({message}),{status:503});
+ let same:boolean;
+ try{same=await sameOwner()}catch(e){return failed(e instanceof Error?e.message:'')}
+ if(!same)return new Promise<never>(()=>undefined);
+ try{return await fetch(`${API}${path}`,{method,credentials:'include',headers:{...(body?{'content-type':'application/json'}:{}),'x-csrf-token':csrf()},...(body?{body:JSON.stringify(body)}:{})})}
+ catch{return failed('No hemos podido confirmar que se haya guardado. Lo que has escrito sigue en pantalla: comprueba tu conexión.')}
+}
 
 const PORTAL_SESSION_TYPE:Record<string,string>={INDIVIDUAL:'Individual',COUPLE:'Pareja',FAMILY:'Familiar',GROUP:'Grupal',FOLLOW_UP:'Seguimiento',ASSESSMENT:'Evaluación'};
 export default function PortalPage(){
@@ -31,10 +44,12 @@ export default function PortalPage(){
  const [busy,setBusy]=useState(false);
 
  async function load(){
+  const asked=csrfCookie();
   const dashboard=await fetch(`${API}/portal/dashboard`,{credentials:'include'});
   if(dashboard.status===401){router.replace('/portal/login');return}
   const body=await readJson(dashboard);
   if(!dashboard.ok)throw new Error(body.message||'No se pudo cargar el portal');
+  noteOwner(portalOwner(body),asked,'portal');
   setData(body);
   if(!body.mustChangePassword){
    const [notifications,messages]=await Promise.all([
@@ -47,18 +62,18 @@ export default function PortalPage(){
  }
  useEffect(()=>{load().catch(e=>setError(e.message))},[]);
 
- async function logout(){await fetch(`${API}/portal/auth/logout`,{method:'POST',credentials:'include',headers:{'x-csrf-token':csrf()}});router.replace('/portal/login')}
+ async function logout(){await fetch(`${API}/portal/auth/logout`,{method:'POST',credentials:'include',headers:{'x-csrf-token':csrf()}});announceLogout('portal');forgetOwner();router.replace('/portal/login')}
  async function changePassword(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError('');
   const form=e.currentTarget;const fd=new FormData(form);const next=String(fd.get('newPassword')||'');
   if(next!==String(fd.get('confirmPassword')||'')){setError('Las nuevas contraseñas no coinciden');setBusy(false);return}
-  const r=await fetch(`${API}/portal/password`,{method:'PATCH',credentials:'include',headers:{'content-type':'application/json','x-csrf-token':csrf()},body:JSON.stringify({currentPassword:fd.get('currentPassword'),newPassword:next})});
+  const r=await send('/portal/password','PATCH',{currentPassword:fd.get('currentPassword'),newPassword:next});
   const body=await readJson(r);setBusy(false);
   if(!r.ok){setError(body.message||'No se pudo cambiar la contraseña');return}
   form.reset();setMessage('Contraseña actualizada correctamente.');await load();
  }
  async function mark(id:string){
-  const r=await fetch(`${API}/portal/notifications/${id}/read`,{method:'PATCH',credentials:'include',headers:{'x-csrf-token':csrf()}});
+  const r=await send(`/portal/notifications/${id}/read`,'PATCH');
   if(r.ok)setItems(x=>x.map(n=>n.id===id?{...n,status:'READ'}:n));
  }
 
@@ -66,7 +81,7 @@ export default function PortalPage(){
   e.preventDefault();setBusy(true);setError('');setMessage('');
   const form=e.currentTarget;const fd=new FormData(form);const body=String(fd.get('body')||'').trim();
   if(!body){setBusy(false);return}
-  const r=await fetch(`${API}/portal/messages`,{method:'POST',credentials:'include',headers:{'content-type':'application/json','x-csrf-token':csrf()},body:JSON.stringify({body})});
+  const r=await send('/portal/messages','POST',{body});
   const result=await readJson(r);setBusy(false);
   if(!r.ok){setError(result.message||'No se pudo enviar el mensaje');return}
   form.reset();setMessage('Mensaje enviado. Tu profesional lo revisará cuando corresponda.');await load();
@@ -75,14 +90,14 @@ export default function PortalPage(){
  async function saveTask(task:PortalTask){
   const el=document.getElementById(`task-response-${task.id}`) as HTMLTextAreaElement|null;
   const patientFeedback=el?.value?.trim()||'';setBusy(true);setError('');setMessage('');
-  const r=await fetch(`${API}/portal/tasks/${task.id}/progress`,{method:'PATCH',credentials:'include',headers:{'content-type':'application/json','x-csrf-token':csrf()},body:JSON.stringify({patientFeedback})});
-  const body=await readJson(r);setBusy(false);if(!r.ok){setError(body.message||'No se pudo guardar el progreso');return}setMessage('Progreso guardado. Puedes continuar más tarde.');await load();
+  const r=await send(`/portal/tasks/${task.id}/progress`,'PATCH',{patientFeedback});
+  const body=await readJson(r);setBusy(false);if(!r.ok){setError(body.message||'No se pudo guardar el progreso');return false}setMessage('Progreso guardado. Puedes continuar más tarde.');await load();return true;
  }
  async function submitTask(task:PortalTask){
   const el=document.getElementById(`task-response-${task.id}`) as HTMLTextAreaElement|null;
-  if(el && el.value.trim()!==String(task.patientFeedback||'').trim()){await saveTask(task)}
+  if(el && el.value.trim()!==String(task.patientFeedback||'').trim()&&!await saveTask(task))return; // sin guardar la respuesta no se entrega
   setBusy(true);setError('');setMessage('');
-  const r=await fetch(`${API}/portal/tasks/${task.id}/submit`,{method:'POST',credentials:'include',headers:{'x-csrf-token':csrf()}});const body=await readJson(r);setBusy(false);
+  const r=await send(`/portal/tasks/${task.id}/submit`,'POST');const body=await readJson(r);setBusy(false);
   if(!r.ok){setError(body.message||'No se pudo entregar la tarea');return}setMessage('Tarea entregada. Tu profesional la revisará.');await load();
  }
 

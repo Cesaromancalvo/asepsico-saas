@@ -95,7 +95,9 @@ describe('«Cerrar sesión» en otra pestaña', () => {
   beforeEach(() => { tabs = []; g.BroadcastChannel = class { onmessage: any; constructor() { tabs.push(this); } close() { /* */ } postMessage(data: unknown) { tabs.filter((t) => t !== this).forEach((t) => t.onmessage?.({ data })); } }; });
   it('esta pestaña se oculta y se recarga, sin preguntar si se sale sin guardar', async () => {
     await fetchViewer(); listenLogouts();
-    new g.BroadcastChannel().postMessage('logout');
+    new g.BroadcastChannel().postMessage('portal'); // el cierre de un paciente no es cosa del equipo
+    expect(reload).not.toHaveBeenCalled();
+    new g.BroadcastChannel().postMessage('staff');
     expect([visibility(), reload.mock.calls.length]).toEqual(['hidden', 1]);
     expect(g.window.addEventListener).toHaveBeenCalledWith('beforeunload', expect.any(Function), { capture: true });
   });
