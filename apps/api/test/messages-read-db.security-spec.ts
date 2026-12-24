@@ -141,13 +141,17 @@ describeDb('Mensajes leídos (PostgreSQL real)', () => {
         ['paciente-inexistente', { patientId: s.portal.patientId }],
         ['x\u0000', { patientId: s.portal.patientId }],
       ];
+      const seen: string[] = [];
       for (const [declared, metadata] of cases) {
         const error = await attempt(s, declared);
         expect(error.getStatus()).toBe(409);
         expect(Object.keys(error.getResponse()).sort()).toEqual(['code', 'message', 'statusCode']);
         expect(error.getResponse().code).toBe('CONVERSATION_PATIENT_MISMATCH');
         expect(JSON.stringify(error.getResponse())).not.toMatch(new RegExp(`${s.portal.patientId}|Paciente Ficticio`));
-        const [audit] = await prisma.auditLog.findMany({ where: { workspaceId: s.ws }, orderBy: { createdAt: 'desc' }, take: 1 });
+        // La anotación nueva, por id y no por fecha: dos pueden caer en el mismo milisegundo.
+        const [audit, ...rest] = await prisma.auditLog.findMany({ where: { workspaceId: s.ws, id: { notIn: seen } } });
+        expect(rest).toEqual([]);
+        seen.push(audit.id);
         expect(audit).toMatchObject({ actorId: s.therapist.sub, action: 'MESSAGE_PATIENT_MISMATCH', entityType: 'Conversation', entityId: s.conversationId });
         expect(audit.metadata).toEqual(metadata);
       }
