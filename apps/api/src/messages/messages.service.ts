@@ -127,14 +127,21 @@ export class MessagesService {
     return out;
   }
 
+  /**
+   * Conversación del paciente; si no existe, la crea abierta. Una existente se devuelve TAL CUAL:
+   * abrirla no la reabre. Para eso está PATCH /messages/:id con `status: 'OPEN'`.
+   */
   async getOrCreate(workspaceId: string, actor: AuthUser, patientId: string) {
     const { scope } = await this.assertTreating(workspaceId, actor, patientId, 'patient-messages-open');
-    const conversation = await this.p().conversation.upsert({
-      where: { workspaceId_patientId: { workspaceId, patientId } },
-      create: { workspaceId, patientId },
-      update: { archivedAt: null, status: 'OPEN' },
-      select: this.conversationSelect(scope),
-    });
+    const find = () => this.p().conversation.findFirst({ where: { workspaceId, patientId }, select: this.conversationSelect(scope) });
+    let conversation = await find();
+    if (!conversation) {
+      // skipDuplicates: dos aperturas a la vez acaban en la misma conversación. No es un upsert, que
+      // tocaría updatedAt (la «última actividad» de la bandeja) en una existente.
+      await this.p().conversation.createMany({ data: [{ workspaceId, patientId }], skipDuplicates: true });
+      conversation = await find();
+    }
+    if (!conversation) throw new NotFoundException('Conversación no encontrada');
     return { ...conversation, messages: conversation.messages.map((message: any) => this.decryptMessage(message)) };
   }
 

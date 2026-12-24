@@ -193,4 +193,38 @@ describeDb('Mensajes leídos (PostgreSQL real)', () => {
       expect(await parse(SendMessageDto, { body: 'x', patientId: 'p' })).toBe(400);
     });
   });
+
+  describe('abrir la conversación desde el paciente', () => {
+    const service = () => new MessagesService(prisma as any);
+    const open = (s: any) => service().getOrCreate(s.ws, s.therapist, s.portal.patientId);
+
+    it.each(['OPEN', 'CLOSED', 'ARCHIVED'] as const)('%s: se devuelve sin cambiar nada', async (status) => {
+      const s = await space();
+      await s.message('PATIENT');
+      const at = new Date(Date.now() - HOUR);
+      const before = await prisma.conversation.update({ where: { id: s.conversationId }, data: { status, closedAt: status === 'CLOSED' ? at : null, archivedAt: status === 'ARCHIVED' ? at : null } });
+      expect(await open(s)).toMatchObject({ id: s.conversationId, status, messages: [{ senderType: 'PATIENT' }] });
+      expect(await prisma.conversation.findUnique({ where: { id: s.conversationId } })).toEqual(before);
+    });
+
+    it('cerrada o archivada solo se reabre con la acción expresa', async () => {
+      const s = await space();
+      for (const status of ['CLOSED', 'ARCHIVED'] as const) {
+        await service().update(s.ws, s.therapist, s.conversationId, { status });
+        await open(s);
+        await expect(service().send(s.ws, s.therapist, s.conversationId, { body: 'Mensaje ficticio' })).rejects.toMatchObject({ status: 400 });
+        await service().update(s.ws, s.therapist, s.conversationId, { status: 'OPEN' });
+        expect(await open(s)).toMatchObject({ status: 'OPEN', closedAt: null, archivedAt: null });
+      }
+    });
+
+    it('si no existe se crea abierta, una sola aunque se pida varias veces a la vez', async () => {
+      const s = await space();
+      await prisma.conversation.delete({ where: { id: s.conversationId } });
+      const opened = await Promise.all([1, 2, 3, 4].map(() => open(s)));
+      expect(new Set(opened.map((c) => c.id)).size).toBe(1);
+      expect(opened[0]).toMatchObject({ status: 'OPEN', messages: [] });
+      expect(await prisma.conversation.count({ where: { workspaceId: s.ws } })).toBe(1);
+    });
+  });
 });
