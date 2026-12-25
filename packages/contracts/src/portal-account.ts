@@ -17,13 +17,15 @@ export type PortalAccountStatus = 'PENDING' | 'ACTIVE' | 'DISABLED';
  * PATIENT_CLOSED: paciente archivado o con los datos bloqueados. ACCESS_MODE: el modo de acceso del paciente
  * no admite esa cuenta. GUARDIAN_NOT_AVAILABLE: las cuentas de tutor aún no se pueden activar, salvo las de
  * pacientes de ejemplo en el entorno de demostración. OTHER_ACCOUNT: está desactivada y el paciente ya usa
- * otra. NOT_TREATING: no lo trata, o su proceso está en pausa o cerrado.
+ * otra. EMAIL_RELEASED: su correo se liberó; antes hay que ponerle uno nuevo. NOT_TREATING: no lo trata, o su
+ * proceso está en pausa o cerrado.
  */
-export type PortalCodeBlockedReason = 'PATIENT_CLOSED' | 'ACCESS_MODE' | 'GUARDIAN_NOT_AVAILABLE' | 'OTHER_ACCOUNT' | 'NOT_TREATING';
+export type PortalCodeBlockedReason = 'PATIENT_CLOSED' | 'ACCESS_MODE' | 'GUARDIAN_NOT_AVAILABLE' | 'OTHER_ACCOUNT' | 'EMAIL_RELEASED' | 'NOT_TREATING';
 
 /**
  * GET /patients/:patientId/portal-accounts → PortalAccountContract[] (OWNER, ADMIN, ASSISTANT, o quien trata;
- * a otro THERAPIST, 403). Es también la respuesta de preparar y de cambiar el correo. Fechas ISO.
+ * a otro THERAPIST, 403). Es también la respuesta de preparar y de cambiar el correo. Fechas ISO. Consultar
+ * la lista no audita denegaciones aunque los permisos salgan en false; un 403 al actuar, sí.
  */
 export interface PortalAccountContract {
   id: string;
@@ -32,7 +34,10 @@ export interface PortalAccountContract {
   guardianName: string | null;
   guardianRelationship: string | null;
   status: PortalAccountStatus;
-  /** Alguna vez se entró con ella o se canjeó un código, aunque ahora esté PENDING: su correo solo lo cambia quien trata. */
+  /**
+   * Alguien ha podido entrar con ella alguna vez, aunque ahora esté PENDING; si no se sabe (p. ej. una cuenta
+   * DISABLED), true. Su correo solo lo cambia quien trata.
+   */
   used: boolean;
   /** Lo que puede hacer QUIEN PREGUNTA. La API lo vuelve a comprobar en cada acción. */
   canIssueCode: boolean;
@@ -74,7 +79,7 @@ export interface PreparePortalAccountBody {
  */
 export interface ChangePortalAccountEmailBody { email: string }
 
-/** ACTIVATE: primera contraseña. REACTIVATE: el acceso estaba desactivado. RESET: contraseña nueva; la anterior vale hasta que se use el código. */
+/** ACTIVATE: primera contraseña. REACTIVATE: el acceso estaba desactivado. RESET: contraseña nueva; la anterior vale hasta que se usa el código, y entonces se cierran las sesiones abiertas. */
 export type PortalCodePurpose = 'ACTIVATE' | 'REACTIVATE' | 'RESET';
 
 /**
@@ -84,10 +89,14 @@ export type PortalCodePurpose = 'ACTIVATE' | 'REACTIVATE' | 'RESET';
 export interface PortalActivationCode { token: string; expiresAt: string; delivery: 'IN_PERSON_ONLY' }
 
 /**
- * POST /patients/:patientId/portal-accounts/:accountId/activation-code (sin cuerpo; solo quien trata).
+ * POST /patients/:patientId/portal-accounts/:accountId/activation-code (solo quien trata). `email` es el correo
+ * que el profesional acaba de comprobar con el paciente: si la cuenta ya tiene otro, 409 PORTAL_ACCOUNT_CHANGED,
+ * sin código y sin anular el anterior. Es la única ruta que da un código a una cuenta ya creada: la anterior,
+ * POST /patients/:patientId/portal-account/activation-link, se retira.
  * Los demás, 403 PORTAL_TREATING_ONLY, también con acceso excepcional o con el proceso en pausa o cerrado.
  * Avisa a los demás profesionales que tratan al paciente. Al usarse, cae cualquier sesión anterior.
  */
+export interface PortalActivationCodeBody { email: string }
 export interface PortalActivationCodeResult {
   portalAccountId: string;
   purpose: PortalCodePurpose;
@@ -97,6 +106,8 @@ export interface PortalActivationCodeResult {
 /**
  * Respuesta de POST /portal-signup-requests/:id/link y /create-patient. Si quien acepta no trata al
  * paciente, `activation` es null: la cuenta queda PENDING y el código lo da su profesional.
+ * Si el paciente ya tiene cuenta propia, también desactivada, /link → 409 PORTAL_ACCOUNT_ALREADY_EXISTS y la
+ * solicitud sigue pendiente: se continúa por la cuenta que existe (dar código o cambiarle el correo).
  */
 export interface PortalSignupDecisionContract {
   patientId: string;
@@ -104,7 +115,12 @@ export interface PortalSignupDecisionContract {
   activation: PortalActivationCode | null;
 }
 
-/** POST /public/portal-signup/activation-info (público): qué cuenta abre el código. No lo gasta. */
+/**
+ * POST /public/portal-signup/activation-info (público): qué cuenta abre el código. No lo gasta.
+ *  - Mismas comprobaciones que /activate y, si algo no cumple, el mismo 400 PORTAL_ACTIVATION_INVALID.
+ *  - Límite de intentos propio por IP, Cache-Control: no-store y Referrer-Policy: no-referrer.
+ *  - No devuelve nombre del paciente ni de la consulta, y nunca se registra el cuerpo.
+ */
 export interface PortalActivationInfoBody { token: string }
 export interface PortalActivationInfoContract {
   /** Correo con el que entrará. Si no es el suyo, la persona no sigue y avisa a la consulta. */
@@ -113,9 +129,12 @@ export interface PortalActivationInfoContract {
   /** Ya tenía contraseña: «elige una contraseña nueva». */
   isReset: boolean;
   /**
-   * Textos de la cuenta preparada en la consulta, que debe leer y aceptar antes de elegir contraseña
-   * (casillas desmarcadas). null si ya constan, si vino del alta por QR o si es de un tutor (sin texto propio
-   * todavía: no se registra ninguna aceptación). Las versiones se devuelven tal cual en PortalActivateAccountBody.
+   * Textos que debe leer y aceptar antes de elegir contraseña (casillas desmarcadas). Solo es null si consta
+   * aceptada la versión vigente por quien usa ahora la cuenta: se vuelven a pedir si aceptó una anterior o si
+   * se cambió el correo. `privacyNoticeVersion` dice qué información mostrar: la del alta por QR
+   * (portal-alta-qr-…) o la de la cuenta preparada en la consulta (portal-alta-consulta-…). Las versiones se
+   * devuelven tal cual en PortalActivateAccountBody. En la cuenta de un tutor también es null: aún no tiene
+   * texto propio, no se registra ninguna aceptación y solo se activa con pacientes de ejemplo.
    */
   notices: { privacyNoticeVersion: string; portalTermsVersion: string } | null;
 }
@@ -137,6 +156,20 @@ export interface PortalActivateAccountBody {
 
 // DELETE /patients/:patientId/portal-account (OWNER, ADMIN, ASSISTANT, o quien trata) → { ok: true }:
 // desactiva todas las cuentas del paciente y anula sus códigos.
+//
+// POST /patients/:patientId/portal-accounts/:accountId/release-email (OWNER, ADMIN) → { ok: true }: libera el
+// correo sin verificar de una cuenta DISABLED. La cuenta sigue existiendo y contando como usada: no se puede
+// preparar otra, y solo quien trata le pone un correo nuevo. Mientras tanto, `email` termina en `.invalid`:
+// no se muestra como un correo.
+
+/**
+ * Aviso en la bandeja (StaffNotification) a los demás profesionales con proceso ACTIVO con el paciente. Lleva
+ * type CLINICAL_ACCESS_NOTICE, este título y actionUrl /patients/<id>; el momento es `createdAt`.
+ * body: «<Nombre y apellidos> (<rol>) <acción> de <iniciales del paciente>. Si no lo esperabas, coméntalo con
+ * esa persona.» Acciones: «ha dado un código para activar | reactivar | poner una contraseña nueva en la
+ * cuenta del portal» y «ha cambiado el correo de acceso al portal».
+ */
+export type PortalAccessNoticeTitle = 'Acceso al portal de un paciente que tratas';
 
 /** `code` del cuerpo del error. El texto de `message` se puede mostrar tal cual. */
 export type PortalAccountErrorCode =

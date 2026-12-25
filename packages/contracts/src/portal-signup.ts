@@ -54,7 +54,11 @@ export interface PortalSignupAcceptedContract {
   activation: { token: string; expiresAt: string; delivery: 'IN_PERSON_ONLY' };
 }
 
-/** Avisos al vincular (409 PORTAL_SIGNUP_CONFIRMATION_REQUIRED con warnings). Se reenvían en confirmWarnings tras comprobar la identidad en persona. */
+/**
+ * Avisos al vincular (409 PORTAL_SIGNUP_CONFIRMATION_REQUIRED con warnings). Se reenvían en confirmWarnings tras
+ * comprobar la identidad en persona. PORTAL_PREVIOUSLY_DISABLED ya no se devuelve: es un 409
+ * PORTAL_ACCOUNT_ALREADY_EXISTS (ver portal-account.ts).
+ */
 export type PortalSignupLinkWarning = 'EMAIL_MISMATCH' | 'PHONE_MISMATCH' | 'PORTAL_PREVIOUSLY_DISABLED';
 export interface PortalSignupLinkBody { patientId: string; confirmWarnings?: PortalSignupLinkWarning[] }
 
