@@ -21,9 +21,11 @@ import { mount } from './mini-render';
 const globals = globalThis as any;
 const saved = { window: globals.window, document: globals.document, FormData: globals.FormData, fetch: globals.fetch };
 const PEOPLE = { a: 'Ana', b: 'Berta', c: 'Carla' } as Record<string, string>;
+/** Id de paciente con la forma de los de verdad. */
+const P = (id: string) => `c${id.repeat(24)}`;
 const row = (id: string, extra = {}) => ({
   id, status: 'OPEN', patientCanReply: true, updatedAt: '2027-01-05T09:00:00.000Z', canReadMessages: true, unreadCount: 0, messages: [],
-  patient: { id: `p-${id}`, firstName: PEOPLE[id], lastName: 'Ficticia' }, ...extra,
+  patient: { id: P(id), firstName: PEOPLE[id], lastName: 'Ficticia' }, ...extra,
 });
 const thread = (id: string, text = `HILO-DE-${PEOPLE[id]}`) => ({ ...row(id), messages: [{ id: `m-${id}`, body: text, senderType: 'PATIENT', createdAt: '2027-01-05T09:00:00.000Z' }] });
 
@@ -62,6 +64,7 @@ async function open(search = '') {
   mockSearch = search;
   view = mount(<MessagesPage />);
   await view.settle();
+  if (!search) await choose('a'); // al entrar no se abre ninguna
 }
 const choose = async (id: string) => { view.find('button', (p, text) => String(p.className).startsWith('conversation-row') && text.includes(PEOPLE[id])).props.onClick(); await view.settle(); };
 const pending = (path: string, method = 'GET') => {
@@ -73,6 +76,7 @@ const header = () => view.find('header', (p) => p.className === 'thread-header')
 const shown = () => view.text();
 const write = async (text: string) => { view.find('textarea').props.onChange?.({ target: { value: text } }); await view.settle(); };
 const submit = async () => { void view.find('form').props.onSubmit({ preventDefault: () => undefined, currentTarget: { reset: () => undefined } }); await view.settle(); };
+const searchFor = async (text: string) => { view.find('input').props.onChange({ target: { value: text } }); await view.settle(); };
 const draft = () => view.find('textarea').props.value;
 
 describe('Mensajes con respuestas desordenadas', () => {
@@ -97,7 +101,7 @@ describe('Mensajes con respuestas desordenadas', () => {
     const visible = shown().includes('HILO-DE-Ana') ? 'a' : 'b';
     await write('Texto escrito');
     await submit();
-    expect(calls.filter((c) => c.method === 'POST').map((c) => [c.path, c.body])).toEqual([[`/messages/${visible}`, { body: 'Texto escrito' }]]);
+    expect(calls.filter((c) => c.method === 'POST').map((c) => [c.path, c.body])).toEqual([[`/messages/${visible}`, { body: 'Texto escrito', patientId: P('b') }]]);
   });
 
   it('un error tardío del paciente anterior no sale en el actual', async () => {
@@ -174,7 +178,7 @@ describe('Mensajes con respuestas desordenadas', () => {
       calls = [];
       rows = [row('a', { canReadMessages: false }), row('b')];
       await open();
-      await pending('/patients/p-a').answer({ summary: {} });
+      await pending(`/patients/${P('a')}`).answer({ summary: {} });
       view.find('button', (_p, text) => text === 'Ver mis mensajes anteriores').props.onClick();
       await view.settle();
       await choose('b');
@@ -229,9 +233,9 @@ describe('Mensajes con respuestas desordenadas', () => {
   });
 
   it('al llegar desde una ficha solo se abre (y se marca como leído) ese paciente', async () => {
-    globals.window.location.search = '?patientId=p-b';
+    globals.window.location.search = `?patientId=${P('b')}`;
     mockTreating = false;
-    await open('?patientId=p-b');
+    await open(`?patientId=${P('b')}`);
     expect(calls.map((c) => c.path)).toEqual(['/messages/b']);
   });
 
@@ -287,9 +291,9 @@ describe('Mensajes con respuestas desordenadas', () => {
 
   it('ya en Mensajes, pulsar el aviso de otra paciente abre la suya; elegir a mano después también manda', async () => {
     mockTreating = false;
-    await open('?patientId=p-a');
+    await open(`?patientId=${P('a')}`);
     await pending('/messages/a').answer(thread('a'));
-    mockSearch = '?patientId=p-b';
+    mockSearch = `?patientId=${P('b')}`;
     view.update(<MessagesPage />);
     await view.settle();
     await pending('/messages/b').answer(thread('b'));
@@ -297,5 +301,156 @@ describe('Mensajes con respuestas desordenadas', () => {
     await choose('c');
     await pending('/messages/c').answer(thread('c'));
     expect(shown()).toContain('HILO-DE-Carla');
+  });
+
+  it.each([
+    ['un envío', async () => { await write('Texto'); await submit(); }, 'POST', 'send'],
+    ['un cambio', async () => { view.find('button', (_p, text) => text === 'Cerrar conversación').props.onClick(); await view.settle(); }, 'PATCH', 'actions'],
+  ])('si falla %s, el aviso sale una sola vez y dentro de la conversación', async (_name, act, method, at) => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await act();
+    await pending('/messages/a', method).answer({ message: 'MOTIVO' }, 400);
+    expect(shown().split('MOTIVO')).toHaveLength(2);
+    const composer = view.find('form');
+    const inside = JSON.stringify(composer.children, (key, value) => (key === 'props' ? { role: value.role } : value));
+    expect(inside.includes('MOTIVO')).toBe(at === 'send');
+    expect(inside.includes('alert')).toBe(at === 'send');
+    await choose('b');
+    expect(shown()).not.toContain('MOTIVO');
+  });
+
+  it('archivar la conversación que se ve no abre otra', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    view.find('button', (_p, text) => text === 'Archivar').props.onClick();
+    await view.settle();
+    rows = [row('b'), row('c')];
+    await pending('/messages/a', 'PATCH').answer();
+    expect(calls.filter((c) => !c.done)).toEqual([]);
+    expect(shown()).toContain('Selecciona una conversación');
+  });
+
+  it.each([['otra paciente', 'a'], ['la misma, por segunda vez', 'b']])('con «Ana» en el buscador, el aviso de Berta limpia la búsqueda y la abre (antes se veía a %s)', async (_n, before) => {
+    mockTreating = false;
+    await open(`?patientId=${P(before)}`);
+    await pending(`/messages/${before}`).answer(thread(before));
+    await searchFor('Ana');
+    await pending('/messages?q=Ana').answer([row('a')]);
+    mockSearch = `?patientId=${P('b')}`;
+    view.update(<MessagesPage />);
+    await view.settle();
+    await pending('/messages/b').answer(thread('b'));
+    expect(view.find('input').props.value).toBe('');
+    expect(shown()).toContain('HILO-DE-Berta');
+  });
+
+  it('buscar antes de que termine de cargar tampoco abre ninguna', async () => {
+    await open(`?patientId=${P('b')}`);
+    await searchFor('Ana');
+    await pending(`/patients/${P('b')}/conversation`, 'POST').answer({ id: 'b', status: 'OPEN' });
+    for (const call of calls.filter((c) => c.path === '/messages?q=Ana')) await call.answer([row('a')]);
+    expect(calls.some((c) => /^\/messages\/./.test(c.path))).toBe(false);
+  });
+
+  it('si el paciente pedido no tiene conversación, no se abre la de otro', async () => {
+    mockTreating = false;
+    rows = [row('b')];
+    await open(`?patientId=${P('a')}`);
+    expect(calls).toEqual([]);
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    mockSearch = `?patientId=${P('c')}`; // tampoco si ya se veía otra
+    view.update(<MessagesPage />);
+    await view.settle();
+    expect(shown()).not.toContain('HILO-DE-Berta');
+  });
+
+  it('un «patientId» manipulado en la dirección no llega a la API', async () => {
+    await open('?patientId=../sessions');
+    expect(calls).toEqual([]);
+  });
+
+  it('al entrar desde el menú no se abre (ni se marca como leída) ninguna conversación', async () => {
+    view = mount(<MessagesPage />);
+    await view.settle();
+    expect(shown()).toContain('Ana Ficticia');
+    expect(shown()).toContain('Selecciona una conversación');
+    expect(calls).toEqual([]);
+  });
+
+  it('si la búsqueda deja fuera la conversación abierta, se cierra y no vuelve sola; su borrador se conserva', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Sin enviar');
+    await searchFor('Ana');
+    await pending('/messages?q=Ana').answer([row('a')]);
+    expect(shown()).toContain('HILO-DE-Ana'); // sigue en la lista: sigue abierta
+    await searchFor('Ber');
+    await pending('/messages?q=Ber').answer([row('b')]);
+    expect(shown()).toContain('Selecciona una conversación');
+    await searchFor('');
+    expect(shown()).toContain('Selecciona una conversación');
+    expect(calls.filter((c) => c.path === '/messages/a')).toHaveLength(1);
+    await choose('a');
+    await pending('/messages/a').answer(thread('a'));
+    expect(draft()).toBe('Sin enviar');
+  });
+
+  describe('la conversación del paciente de la ficha está archivada', () => {
+    beforeEach(async () => {
+      rows = [row('b')];
+      await open(`?patientId=${P('a')}`);
+      await pending(`/patients/${P('a')}/conversation`, 'POST').answer({ id: 'a', status: 'ARCHIVED' });
+    });
+
+    it('lo dice, no abre la de otro paciente y no la reabre sola', () => {
+      expect(shown()).toContain('Conversación archivada');
+      expect(calls.filter((c) => !c.done)).toEqual([]);
+      expect(calls.some((c) => c.method === 'PATCH' || c.path === '/messages/b')).toBe(false);
+    });
+
+    it('«Reabrir» la abre; si falla, lo dice y se puede repetir', async () => {
+      const press = async () => { view.find('button', (_p, text) => text === 'Reabrir').props.onClick(); await view.settle(); };
+      await press();
+      await pending('/messages/a', 'PATCH').answer({ message: 'x' }, 503);
+      expect(shown()).toContain('No hemos podido confirmar que se haya reabierto');
+      await press();
+      rows = [row('a'), row('b')];
+      expect(pending('/messages/a', 'PATCH').body).toEqual({ status: 'OPEN' });
+      await pending('/messages/a', 'PATCH').answer();
+      await pending('/messages/a').answer(thread('a'));
+      expect(shown()).toContain('HILO-DE-Ana');
+      expect(shown()).not.toContain('Conversación archivada');
+    });
+
+    it('buscar no abre ninguna conversación ni quita el aviso', async () => {
+      await searchFor('Ber');
+      await pending('/messages?q=Ber').answer([row('b')]);
+      await searchFor('');
+      expect(calls.some((c) => c.path === '/messages/b')).toBe(false);
+      expect(shown()).toContain('Conversación archivada');
+    });
+
+    it('elegir otra conversación quita el aviso', async () => {
+      await choose('b');
+      await pending('/messages/b').answer(thread('b'));
+      expect(shown()).not.toContain('Conversación archivada');
+    });
+  });
+
+  it('el envío lleva el paciente del hilo que se ve; si la API no lo reconoce, conserva el texto y recarga sin repetir', async () => {
+    await open();
+    await choose('b');
+    await pending('/messages/b').answer(thread('b'));
+    await write('Para Berta');
+    await submit();
+    expect(pending('/messages/b', 'POST').body).toEqual({ body: 'Para Berta', patientId: P('b') });
+    await pending('/messages/b', 'POST').answer({ message: 'MOTIVO-DE-LA-API', code: 'CONVERSATION_PATIENT_MISMATCH' }, 409);
+    await pending('/messages/b').answer(thread('b', 'HILO-RECARGADO'));
+    expect(shown()).toContain('HILO-RECARGADO');
+    expect(shown().split('MOTIVO-DE-LA-API')).toHaveLength(2);
+    expect(draft()).toBe('Para Berta');
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 });

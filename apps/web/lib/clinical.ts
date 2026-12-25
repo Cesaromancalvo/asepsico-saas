@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AuthErrorCode, AuthMeContract, ProcessOpeningReasonCode, StaffRole } from '@asepsico/contracts';
 import { api, ApiError, apiErrorCode } from './api';
+import { csrfCookie, noteOwner } from './session-owner';
 import { CANCEL_PATIENT_NOTICE } from './session-outcome';
 
 /** Código del 403 de la API cuando falta activar la verificación en dos pasos. */
@@ -73,8 +74,9 @@ let viewerCache: Promise<Viewer> | null = null;
  */
 export function fetchViewer(): Promise<Viewer> {
   if (viewerCache) return viewerCache;
+  const csrf = csrfCookie();
   const pending = api<AuthMeContract>('/auth/me')
-    .then(viewerFromMe)
+    .then((me) => { noteOwner(me?.userId ?? null, csrf); return viewerFromMe(me); })
     .catch((err: unknown) => {
       viewerCache = null;
       // MFA pendiente (código estable MFA_SETUP_REQUIRED, no el texto): no se adivina el rol.

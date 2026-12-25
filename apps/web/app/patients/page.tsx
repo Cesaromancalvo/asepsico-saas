@@ -9,6 +9,7 @@ import {
 import Link from 'next/link';
 import { api, apiErrorCode } from '@/lib/api';
 import Sidebar from '@/components/Sidebar';
+import LimitedTextarea from '@/components/LimitedTextarea';
 import NewProcessForm from '@/components/NewProcessForm';
 import { useOpeningReasonPrompt } from '@/components/OpeningReasonPicker';
 import { OpeningCancelled, withOpeningReason } from '@/lib/exceptional-access';
@@ -30,6 +31,7 @@ import {
 } from '@/lib/clinical';
 import { patientHref, processHref } from '@/lib/routes';
 import { useLatestRequest } from '@/lib/latest-request';
+import { NEW_PATIENT_REASON_LIMIT } from '@/lib/text-length';
 
 type PatientStatus =
   | 'ACTIVE'
@@ -1011,9 +1013,10 @@ export default function PatientsPage() {
               {viewer?.isClinician && (
                 <label className="field">
                   Motivo de consulta
-                  <input
+                  <LimitedTextarea
                     name="consultationReason"
-                    maxLength={2000}
+                    rows={2}
+                    limit={NEW_PATIENT_REASON_LIMIT}
                     aria-describedby={demo ? 'new-patient-reason-hint' : undefined}
                   />
                   {demo && <small id="new-patient-reason-hint" className="demo-hint">{DEMO_HINT.clinicalFreeText}</small>}

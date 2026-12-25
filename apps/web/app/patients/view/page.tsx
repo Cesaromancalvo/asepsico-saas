@@ -8,11 +8,14 @@ import Sidebar from '@/components/Sidebar';
 import ExceptionalAccessBanner from '@/components/ExceptionalAccessBanner';
 import ExceptionalAccessDialog from '@/components/ExceptionalAccessDialog';
 import ExceptionalRecordView from '@/components/ExceptionalRecordView';
+import HistoryConflicts from '@/components/HistoryConflicts';
+import LimitedTextarea from '@/components/LimitedTextarea';
 import PatientAccessHistory from '@/components/PatientAccessHistory';
 import { useOpeningReasonPrompt } from '@/components/OpeningReasonPicker';
 import { api, ApiError } from '@/lib/api';
 import { canManageProcess, changeProcessStatus, fetchConsultationReason, isAdminRole, isStaffWithProcessAccess, modalityLabel, processLabel, processTitle, therapistName, usePatientClinicalAccess, useViewer } from '@/lib/clinical';
 import { HISTORY_FIELD_LIMITS, historyChanges, historyFields, historySaveError, isUnconfirmed, withoutFields, type HistoryBase, type HistoryField } from '@/lib/clinical-history';
+import { conflictText, editConflict, fieldNames, isHistoryChanged, mergeHistory, type HistoryConflict, type HistoryConflicts as Conflicts, type MaybeSaved } from '@/lib/clinical-history-merge';
 import { OpeningCancelled, withOpeningReason } from '@/lib/exceptional-access';
 import { appHref, patientHref, prepareSessionHref, processHref, sessionHref, queryId } from '@/lib/routes';
 import SessionOutcomePrompt, { usePendingOutcomeSessions } from '@/components/SessionOutcomePrompt';
@@ -83,6 +86,15 @@ function PatientRecord({patientId}:{patientId:string}){
   // guardado, y solo se envía lo que cambia respecto a ello.
   const [historyState,setHistoryState]=useState<'loading'|'ready'|'error'>('loading');
   const historyBase=useRef<HistoryBase>({});
+  // La versión de `historyBase`, tal cual la dio la API (null si no había historia): se envía al guardar para
+  // que no se pise lo que haya guardado otra persona. `maybeSaved`, lo enviado sin confirmar.
+  const historyVersion=useRef<string|null>(null);
+  const maybeSaved=useRef<MaybeSaved>({});
+  const [historyStale,setHistoryStale]=useState<''|'pending'|'loading'>('');
+  const [conflicts,setConflicts]=useState<Conflicts>({});
+  // Tras cargar la versión actual el botón pulsado desaparece: el foco va al aviso (o a los campos por elegir).
+  const [merges,setMerges]=useState(0); const saveStateRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{ if(merges&&!Object.keys(conflicts).length) saveStateRef.current?.focus(); },[merges]);
   const clinicalRun=useRef(0);
   const [historyError,setHistoryError]=useState('');
   const [goals,setGoals]=useState<Goal[]>([]);
@@ -145,8 +157,12 @@ function PatientRecord({patientId}:{patientId:string}){
     }catch(err){ setError(err instanceof Error?err.message:'No se pudo cargar la ficha del paciente'); }
     finally{ setLoading(false); }
   }
+  function setHistoryVersion(base:HistoryBase,version:string|null){
+    historyBase.current=base; historyVersion.current=version; maybeSaved.current={};
+    setHistoryStale(''); setConflicts({});
+  }
   function clearClinical(){
-    clinicalRun.current+=1; historyBase.current={}; setHistoryState('loading');
+    clinicalRun.current+=1; setHistoryVersion({},null); setHistoryState('loading');
     setHistory(EMPTY_HISTORY); setGoals([]); setTasks([]); setAssessments([]); setDocuments([]); setTimeline([]);
   }
   async function loadClinical(){
@@ -163,7 +179,7 @@ function PatientRecord({patientId}:{patientId:string}){
     if(historyRes.status==='rejected'&&historyRes.reason instanceof ApiError&&[403,404].includes(historyRes.reason.status)){ setClinicalDenied(true); setView('overview'); return; }
     setClinicalDenied(false);
     if(historyRes.status==='fulfilled'){
-      historyBase.current=historyFields(historyRes.value);
+      setHistoryVersion(historyFields(historyRes.value),historyRes.value.updatedAt??null);
       setHistory({...EMPTY_HISTORY,...historyRes.value,patientId}); setHistoryState('ready');
     }else setHistoryState('error');
     setGoals(settledOr(goalRes,[])); setTasks(settledOr(taskRes,[])); setAssessments(settledOr(assessmentRes,[]));
@@ -218,25 +234,61 @@ function PatientRecord({patientId}:{patientId:string}){
         ? { title:'Preparar la próxima sesión', detail:formatDate(patient.summary.nextSession.startsAt,true), href:prepareSessionHref(patient.summary.nextSession.id), cta:'Preparar sesión' }
         : { title:'Programar el siguiente paso', detail:'No hay una cita ni una tarea pendiente.', href:`/agenda?patientId=${patientId}`, cta:'Programar cita' };
 
-  function updateField(field:HistoryField,value:string){ setHistory(current=>({...current,[field]:value})); setSavedMessage('Cambios sin guardar'); }
+  function updateField(field:HistoryField,value:string){
+    setHistory(current=>({...current,[field]:value})); setSavedMessage('Cambios sin guardar');
+    setConflicts(current=>current[field]?{...current,[field]:editConflict(current[field],value)}:current);
+  }
+  function chooseVersion(field:HistoryField,choice:NonNullable<HistoryConflict['choice']>){
+    const conflict=conflicts[field]; if(!conflict) return;
+    const chosen={...conflict,choice};
+    setConflicts(current=>({...current,[field]:chosen})); setHistory(current=>({...current,[field]:conflictText(chosen)}));
+    setHistoryError(''); setSavedMessage('Cambios sin guardar');
+  }
+  /** Solo al pulsar «Cargar la versión actual»: trae lo guardado y lo junta con lo escrito, sin guardar nada. */
+  async function loadCurrentHistory(){
+    if(historyStale!=='pending') return;
+    const run=clinicalRun.current; setHistoryStale('loading');
+    try{
+      // En segundo plano: si la sesión ha caducado avisa, pero no se va a la entrada con lo escrito a medias.
+      const current=await api<ClinicalHistory>(`/patients/${patientId}/history`,{},{background:true});
+      if(run!==clinicalRun.current) return;
+      const theirs=historyFields(current);
+      const result=mergeHistory(historyBase.current,maybeSaved.current,historyFields(historyRef.current),theirs);
+      setHistoryVersion(theirs,current.updatedAt??null);
+      setHistory({...EMPTY_HISTORY,...current,...result.merged}); setHistoryError(''); setConflicts(result.conflicts); setMerges(count=>count+1);
+      const news=result.updated.length?` Se ha actualizado con la versión guardada: ${fieldNames(result.updated)}.`:'';
+      setSavedMessage(result.unsaved?`Lo que has escrito está sin guardar.${news} Revísalo y pulsa «Guardar».`:`Lo que habías escrito ya estaba guardado.${news}`);
+    }catch(err){
+      if(run!==clinicalRun.current) return;
+      setHistoryStale('pending');
+      setHistoryError(`No se ha podido cargar la versión actual. Lo que has escrito sigue en pantalla.${err instanceof ApiError&&err.status===401?' Inicia sesión en otra pestaña y vuelve a intentarlo.':''}`);
+    }
+  }
   async function saveHistory(event?:FormEvent){
     event?.preventDefault();
-    if(historyState!=='ready'||saving) return;
+    if(historyState!=='ready'||saving||historyStale==='loading') return;
+    const undecided=(Object.keys(conflicts) as HistoryField[]).filter(field=>!conflicts[field]?.choice);
+    if(undecided.length){ setHistoryError(`Antes de guardar, elige qué versión se queda en ${fieldNames(undecided)}.`); return; }
     const sent=historyFields(history); const changes=historyChanges(historyBase.current,sent);
     if(!Object.keys(changes).length){ setHistoryError(''); setSavedMessage('No hay cambios que guardar'); return; }
     const run=clinicalRun.current;
     try{
       setSaving(true); setHistoryError('');
-      const saved=await api<ClinicalHistory>(`/patients/${patientId}/history`,{method:'PATCH',body:JSON.stringify(changes)});
+      const saved=await api<ClinicalHistory>(`/patients/${patientId}/history`,{method:'PATCH',body:JSON.stringify({...changes,expectedUpdatedAt:historyVersion.current})});
       if(run!==clinicalRun.current) return;
       const pending=historyChanges(sent,historyRef.current); // escrito mientras se guardaba
-      historyBase.current=historyFields(saved);
+      setHistoryVersion(historyFields(saved),saved.updatedAt??null);
       setHistory({...EMPTY_HISTORY,...saved,...pending});
       if(Object.keys(pending).length){ setSavedMessage('Cambios sin guardar'); return; }
       setSavedMessage('Historia clínica guardada'); window.setTimeout(()=>setSavedMessage(current=>current==='Historia clínica guardada'?'':current),2500);
     }catch(err){
       if(run!==clinicalRun.current) return;
-      if(isUnconfirmed(err)) historyBase.current=withoutFields(historyBase.current,changes);
+      // Ni se repite sola ni se envía sin la versión: se conserva lo escrito y se ofrece cargar la actual.
+      if(isHistoryChanged(err)){ setHistoryStale('pending'); setHistoryError('La historia ha cambiado desde que la abriste y no se ha guardado. Lo que has escrito sigue en pantalla.'); return; }
+      if(isUnconfirmed(err)){
+        for(const field of Object.keys(changes) as HistoryField[]) maybeSaved.current[field]=[...(maybeSaved.current[field]??[historyBase.current[field]??null]),changes[field]??null];
+        historyBase.current=withoutFields(historyBase.current,changes);
+      }
       setHistoryError(historySaveError(err));
     }
     finally{ setSaving(false); }
@@ -258,6 +310,7 @@ function PatientRecord({patientId}:{patientId:string}){
     return <li key={process.id} className="e1-row"><div><strong>{processTitle(process)}</strong><small>{therapistName(process.therapist)} · desde {formatDate(process.startedAt)}</small></div><div><span className={`e1-badge ${process.status==='ACTIVE'?'active':''}`}>{processLabel({status:process.status})}</span>{readOnlyRow&&<span className="e1-badge readonly">Solo lectura</span>}</div><div><Link href={processHref(patient.id, process.id)} className="button secondary" aria-label={`Abrir ${processTitle(process)}`}>Abrir</Link></div></li>;
   })}</ul></section>:null;
 
+  const loadCurrent=historyStale?<div><button type="button" className="button secondary" disabled={historyStale==='loading'} onClick={()=>void loadCurrentHistory()}>{historyStale==='loading'?'Cargando…':'Cargar la versión actual'}</button></div>:null;
   const historyPending=historyState==='error'
     ?<div className="patient-record-card" role="alert"><p>No se ha podido cargar la historia clínica. Hasta que cargue no se puede escribir en ella.</p><button type="button" className="button secondary" onClick={()=>void loadClinical()}>Reintentar</button></div>
     :<div className="patient-record-loading" role="status">Cargando historia clínica…</div>;
@@ -319,12 +372,15 @@ function PatientRecord({patientId}:{patientId:string}){
     </> : historyState!=='ready' ? historyPending : <form className="patient-history-form patient-history-unified" onSubmit={saveHistory}>
       <div className="patient-history-toolbar"><div><span>Contenido profesional privado</span><h2>Historia clínica</h2><p>Esta información no se muestra al paciente.</p></div><button className="button" type="submit" disabled={saving||patient.status==='ARCHIVED'}>{saving?'Guardando…':'Guardar historia'}</button></div>
       {historyError&&<div className="agenda-error" role="alert">{historyError}</div>}
-      {savedMessage&&<div role="status" className={`patient-save-state ${savedMessage.includes('sin')?'is-pending':''}`}>{savedMessage}</div>}
-      <section className="patient-record-card"><div className="patient-card-heading"><div><span>01</span><div><h2>Motivo y situación actual</h2><p>Demanda inicial, problema presentado y contexto actual.</p></div></div></div><div className="patient-form-grid"><label className="patient-field patient-field-full"><span>Motivo de consulta</span><textarea value={history.reasonForConsultation??''} maxLength={HISTORY_FIELD_LIMITS.reasonForConsultation} onChange={e=>updateField('reasonForConsultation',e.target.value)} placeholder={consultationReason||'Describe el motivo principal de consulta…'}/></label><label className="patient-field patient-field-full"><span>Problema actual y evolución</span><textarea className="is-large" value={history.currentProblem??''} maxLength={HISTORY_FIELD_LIMITS.currentProblem} onChange={e=>updateField('currentProblem',e.target.value)} placeholder="Inicio, evolución, desencadenantes, impacto y estrategias utilizadas…"/></label><label className="patient-field patient-field-full"><span>Diagnóstico o hipótesis clínica</span><textarea value={history.primaryDiagnosis??''} maxLength={HISTORY_FIELD_LIMITS.primaryDiagnosis} onChange={e=>updateField('primaryDiagnosis',e.target.value)} placeholder="Diagnóstico principal, hipótesis de trabajo o formulación provisional…"/></label></div></section>
-      <section className="patient-record-card"><div className="patient-card-heading"><div><span>02</span><div><h2>Antecedentes</h2><p>Información relevante para comprender el caso.</p></div></div></div><div className="patient-form-grid patient-form-grid-two"><label className="patient-field"><span>Antecedentes personales</span><textarea className="is-large" value={history.personalHistory??''} maxLength={HISTORY_FIELD_LIMITS.personalHistory} onChange={e=>updateField('personalHistory',e.target.value)}/></label><label className="patient-field"><span>Antecedentes familiares</span><textarea className="is-large" value={history.familyHistory??''} maxLength={HISTORY_FIELD_LIMITS.familyHistory} onChange={e=>updateField('familyHistory',e.target.value)}/></label><label className="patient-field"><span>Antecedentes médicos</span><textarea value={history.medicalHistory??''} maxLength={HISTORY_FIELD_LIMITS.medicalHistory} onChange={e=>updateField('medicalHistory',e.target.value)}/></label><label className="patient-field"><span>Medicación actual</span><textarea value={history.currentMedication??''} maxLength={HISTORY_FIELD_LIMITS.currentMedication} onChange={e=>updateField('currentMedication',e.target.value)}/></label></div></section>
-      <section className="patient-record-card"><div className="patient-card-heading"><div><span>03</span><div><h2>Evaluación clínica</h2><p>Riesgos, recursos y observaciones profesionales.</p></div></div></div><div className="patient-form-grid patient-form-grid-two"><label className="patient-field"><span>Factores de riesgo</span><textarea className="is-large" value={history.riskFactors??''} maxLength={HISTORY_FIELD_LIMITS.riskFactors} onChange={e=>updateField('riskFactors',e.target.value)}/></label><label className="patient-field"><span>Factores protectores</span><textarea className="is-large" value={history.protectiveFactors??''} maxLength={HISTORY_FIELD_LIMITS.protectiveFactors} onChange={e=>updateField('protectiveFactors',e.target.value)}/></label><label className="patient-field patient-field-full"><span>Observaciones clínicas</span><textarea className="is-xlarge" value={history.clinicalObservations??''} maxLength={HISTORY_FIELD_LIMITS.clinicalObservations} onChange={e=>updateField('clinicalObservations',e.target.value)}/></label></div></section>
+      {loadCurrent}
+      {Object.keys(conflicts).length>0&&<HistoryConflicts conflicts={conflicts} onChoose={chooseVersion}/>}
+      {savedMessage&&<div role="status" ref={saveStateRef} tabIndex={-1} className={`patient-save-state ${savedMessage.includes('sin guardar')?'is-pending':''}`}>{savedMessage}</div>}
+      <section className="patient-record-card"><div className="patient-card-heading"><div><span>01</span><div><h2>Motivo y situación actual</h2><p>Demanda inicial, problema presentado y contexto actual.</p></div></div></div><div className="patient-form-grid"><label className="patient-field patient-field-full"><span>Motivo de consulta</span><LimitedTextarea value={history.reasonForConsultation??''} limit={HISTORY_FIELD_LIMITS.reasonForConsultation} onChange={e=>updateField('reasonForConsultation',e.target.value)} placeholder={consultationReason||'Describe el motivo principal de consulta…'}/></label><label className="patient-field patient-field-full"><span>Problema actual y evolución</span><LimitedTextarea className="is-large" value={history.currentProblem??''} limit={HISTORY_FIELD_LIMITS.currentProblem} onChange={e=>updateField('currentProblem',e.target.value)} placeholder="Inicio, evolución, desencadenantes, impacto y estrategias utilizadas…"/></label><label className="patient-field patient-field-full"><span>Diagnóstico o hipótesis clínica</span><LimitedTextarea value={history.primaryDiagnosis??''} limit={HISTORY_FIELD_LIMITS.primaryDiagnosis} onChange={e=>updateField('primaryDiagnosis',e.target.value)} placeholder="Diagnóstico principal, hipótesis de trabajo o formulación provisional…"/></label></div></section>
+      <section className="patient-record-card"><div className="patient-card-heading"><div><span>02</span><div><h2>Antecedentes</h2><p>Información relevante para comprender el caso.</p></div></div></div><div className="patient-form-grid patient-form-grid-two"><label className="patient-field"><span>Antecedentes personales</span><LimitedTextarea className="is-large" value={history.personalHistory??''} limit={HISTORY_FIELD_LIMITS.personalHistory} onChange={e=>updateField('personalHistory',e.target.value)}/></label><label className="patient-field"><span>Antecedentes familiares</span><LimitedTextarea className="is-large" value={history.familyHistory??''} limit={HISTORY_FIELD_LIMITS.familyHistory} onChange={e=>updateField('familyHistory',e.target.value)}/></label><label className="patient-field"><span>Antecedentes médicos</span><LimitedTextarea value={history.medicalHistory??''} limit={HISTORY_FIELD_LIMITS.medicalHistory} onChange={e=>updateField('medicalHistory',e.target.value)}/></label><label className="patient-field"><span>Medicación actual</span><LimitedTextarea value={history.currentMedication??''} limit={HISTORY_FIELD_LIMITS.currentMedication} onChange={e=>updateField('currentMedication',e.target.value)}/></label></div></section>
+      <section className="patient-record-card"><div className="patient-card-heading"><div><span>03</span><div><h2>Evaluación clínica</h2><p>Riesgos, recursos y observaciones profesionales.</p></div></div></div><div className="patient-form-grid patient-form-grid-two"><label className="patient-field"><span>Factores de riesgo</span><LimitedTextarea className="is-large" value={history.riskFactors??''} limit={HISTORY_FIELD_LIMITS.riskFactors} onChange={e=>updateField('riskFactors',e.target.value)}/></label><label className="patient-field"><span>Factores protectores</span><LimitedTextarea className="is-large" value={history.protectiveFactors??''} limit={HISTORY_FIELD_LIMITS.protectiveFactors} onChange={e=>updateField('protectiveFactors',e.target.value)}/></label><label className="patient-field patient-field-full"><span>Observaciones clínicas</span><LimitedTextarea className="is-xlarge" value={history.clinicalObservations??''} limit={HISTORY_FIELD_LIMITS.clinicalObservations} onChange={e=>updateField('clinicalObservations',e.target.value)}/></label></div></section>
       {/* El mismo aviso junto al botón de abajo: el de arriba queda fuera de la vista. Solo se anuncia uno. */}
       {historyError&&<div className="agenda-error" aria-hidden={true}>{historyError}</div>}
+      {loadCurrent}
       <div className="patient-form-footer"><span>{savedMessage?<span aria-hidden={true}>{savedMessage} · </span>:null}Última actualización: {formatDate(history.updatedAt,true)}</span><button className="button" type="submit" disabled={saving||patient.status==='ARCHIVED'}>{saving?'Guardando…':'Guardar cambios'}</button></div>
     </form>}
     {isAuthor&&<PatientAccessHistory patientId={patient.id}/>}

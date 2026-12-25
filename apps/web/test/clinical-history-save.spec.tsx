@@ -33,22 +33,32 @@ const original = { window: g.window, document: g.document, fetch: g.fetch };
 let history: Record<string, unknown>;
 let load: ((id: string) => Promise<Response> | Response) | null;
 let patches: Record<string, unknown>[];
+let versions: unknown[];
+let saves: number;
 let respond: (() => Promise<Response> | Response) | null;
 let view: ReturnType<typeof mount>;
+/** Guarda como la API: textos recortados, vacíos a null y otra fecha. */
+const store = (body: Record<string, unknown>) => {
+  saves += 1;
+  const clean = Object.fromEntries(Object.entries(body).map(([key, value]) => [key, String(value ?? '').trim() || null]));
+  return (history = { ...SAVED, currentProblem: null, ...history, ...clean, updatedAt: `2027-01-06T09:00:00.00${saves}Z` });
+};
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 beforeEach(() => {
-  mockId = ID; load = null; history = NEVER_SAVED; patches = []; respond = null;
+  mockId = ID; load = null; history = NEVER_SAVED; patches = []; versions = []; saves = 0; respond = null;
   g.window = { location: { pathname: '/patients/view/', search: '' }, setTimeout: () => 0, clearTimeout: () => undefined, addEventListener: () => undefined, removeEventListener: () => undefined };
   g.document = { cookie: '' };
   g.fetch = async (url: string, init: RequestInit = {}) => {
     const path = url.replace(/^.*\/v1/, '');
     if (init.method === 'PATCH' && /^\/patients\/\w+\/history$/.test(path)) {
-      const body = JSON.parse(String(init.body)); patches.push(mockId === ID ? body : { para: path.split('/')[2], ...body });
+      const { expectedUpdatedAt, ...body } = JSON.parse(String(init.body)); patches.push(mockId === ID ? body : { para: path.split('/')[2], ...body });
+      versions.push(expectedUpdatedAt);
       if (respond) return respond();
+      if (expectedUpdatedAt !== history.updatedAt) return json({ statusCode: 409, code: 'CLINICAL_HISTORY_CHANGED', message: 'x' }, 409);
       // Igual que el ValidationPipe de la API (forbidNonWhitelisted).
       const unknown = Object.keys(body).filter((key) => !FIELDS.includes(key));
-      return unknown.length ? json({ message: unknown.map((key) => `property ${key} should not exist`) }, 400) : json(history = { ...SAVED, ...history, ...body, updatedAt: SAVED.updatedAt });
+      return unknown.length ? json({ message: unknown.map((key) => `property ${key} should not exist`) }, 400) : json(store(body));
     }
     const id = path.split('/')[2]?.split('?')[0];
     if (path.endsWith('/history')) return load ? load(id) : json(history);
@@ -142,16 +152,6 @@ describe('guardar la historia clínica', () => {
     expect(patches).toEqual([{ para: BEA, reasonForConsultation: 'De Bea' }]);
   });
 
-  it('dos pestañas que cambian campos distintos conservan los dos cambios', async () => {
-    history = SAVED;
-    await openHistory();
-    history = { ...history, medicalHistory: 'De la otra pestaña' };
-    await write('Medicación actual', 'De esta');
-    await view.submit();
-    expect(history).toMatchObject({ medicalHistory: 'De la otra pestaña', currentMedication: 'De esta', currentProblem: 'Texto anterior' });
-    expect(area('Antecedentes médicos').props.value).toBe('De la otra pestaña');
-  });
-
   it('tras un guardado sin confirmar, el campo se vuelve a enviar aunque quede como estaba', async () => {
     history = SAVED;
     await openHistory();
@@ -169,8 +169,9 @@ describe('guardar la historia clínica', () => {
     expect(Object.keys(dto)).toHaveLength(10);
     expect(HISTORY_FIELD_LIMITS).toEqual(dto);
     await openHistory();
-    expect(area('Motivo de consulta').props.maxLength).toBe(dto.reasonForConsultation);
-    expect(area('Observaciones clínicas').props.maxLength).toBe(dto.clinicalObservations);
+    for (const [label, count] of [['Motivo de consulta', '0 de 5.000 caracteres'], ['Observaciones clínicas', '0 de 15.000 caracteres']]) {
+      expect(view.find('label', (_p, text) => text.startsWith(label) && text.includes(count))).toBeTruthy();
+    }
   });
 
   it.each([
@@ -203,5 +204,151 @@ describe('guardar la historia clínica', () => {
     expect(area('Medicación actual').props.value).toBe('Escrito mientras tanto');
     expect(area('Motivo de consulta').props.value).toBe('Primero');
     expect(view.text()).toContain('Cambios sin guardar');
+  });
+});
+
+describe('la historia ha cambiado mientras se escribía (409)', () => {
+  const load409 = async () => { view.find('button', (_p, text) => text === 'Cargar la versión actual').props.onClick(); await view.settle(); };
+  const pick = async (field: string, label: string) => {
+    const option = view.find('label', (_p, text) => text.startsWith(label));
+    const radio = (option.children[0] as any).children[0];
+    expect(radio.props.name).toBe(`conflict-${field}`);
+    radio.props.onChange(); await view.settle();
+  };
+  /** Otra persona (u otra pestaña) guarda antes; aquí se cambia un campo y se intenta guardar. */
+  async function clash(theirs: Record<string, unknown>, label: string, mine: string) {
+    history = SAVED;
+    await openHistory();
+    store(theirs);
+    await write(label, mine);
+    await view.submit();
+  }
+
+  it('envía la fecha tal cual llegó, null si no había historia, y la nueva después de guardar', async () => {
+    await openHistory();
+    await write('Medicación actual', 'Una');
+    await view.submit();
+    const saved = history.updatedAt;
+    await write('Medicación actual', 'Otra');
+    await view.submit();
+    expect(versions).toEqual([null, saved]);
+  });
+
+  it('conserva lo escrito, lo dice y ni repite el envío ni carga nada por su cuenta', async () => {
+    let loads = 0;
+    load = () => { loads += 1; return json(history); };
+    await clash({ medicalHistory: 'De otra persona' }, 'Medicación actual', 'De aquí');
+    expect(view.text()).toContain('no se ha guardado. Lo que has escrito sigue en pantalla');
+    expect(area('Medicación actual').props.value).toBe('De aquí');
+    expect([patches.length, loads, history.currentMedication]).toEqual([1, 1, null]);
+  });
+
+  it('campos distintos: los junta, dice cuál ha cambiado y pide revisar antes de guardar', async () => {
+    await clash({ medicalHistory: 'De otra persona' }, 'Medicación actual', 'De aquí');
+    await load409();
+    expect(area('Antecedentes médicos').props.value).toBe('De otra persona');
+    expect(area('Medicación actual').props.value).toBe('De aquí');
+    expect(view.text()).toContain('sin guardar. Se ha actualizado con la versión guardada: «Antecedentes médicos». Revísalo');
+    expect(patches).toHaveLength(1); // no guarda sola
+    await view.submit();
+    expect(patches[1]).toEqual({ currentMedication: 'De aquí' });
+    expect(history).toMatchObject({ medicalHistory: 'De otra persona', currentMedication: 'De aquí', currentProblem: 'Texto anterior' });
+  });
+
+  it('mismo campo: enseña las dos versiones y no guarda hasta que se elige', async () => {
+    await clash({ currentProblem: 'De otra persona' }, 'Problema actual', 'De aquí');
+    await load409();
+    expect(view.text()).toContain('Hay un campo con dos versiones');
+    expect(view.text()).toContain('De otra persona');
+    expect(area('Problema actual').props.value).toBe('De aquí');
+    await view.submit();
+    expect(patches).toHaveLength(1);
+    expect(view.text()).toContain('elige qué versión se queda en «Problema actual y evolución»');
+    await pick('currentProblem', 'Lo que has escrito tú');
+    await view.submit();
+    expect(history.currentProblem).toBe('De aquí');
+    expect(view.text()).not.toContain('dos versiones');
+  });
+
+  it('elegir la guardada no envía nada y se puede volver atrás sin perder ningún texto', async () => {
+    await clash({ currentProblem: 'De otra persona' }, 'Problema actual', 'De aquí');
+    await load409();
+    await pick('currentProblem', 'Lo que hay guardado ahora');
+    expect(area('Problema actual').props.value).toBe('De otra persona');
+    await write('Problema actual', 'De otra persona y de aquí'); // las junta a mano
+    await pick('currentProblem', 'Lo que has escrito tú');
+    expect(area('Problema actual').props.value).toBe('De aquí');
+    await pick('currentProblem', 'Lo que hay guardado ahora');
+    await view.submit();
+    expect(patches).toHaveLength(1);
+    await pick('currentProblem', 'Tu texto nuevo');
+    await view.submit();
+    expect(history.currentProblem).toBe('De otra persona y de aquí');
+  });
+
+  it('un guardado que llegó sin confirmarse: al cargar se ve que ya estaba y se da por guardado', async () => {
+    history = SAVED;
+    await openHistory();
+    await write('Problema actual', 'De aquí ');
+    respond = () => { store({ currentProblem: 'De aquí ' }); throw new TypeError('Failed to fetch'); };
+    await view.submit();
+    respond = null;
+    await view.submit();
+    expect(view.text()).toContain('no se ha guardado');
+    await load409();
+    expect(view.text()).toContain('Lo que habías escrito ya estaba guardado.');
+    expect(view.text()).not.toContain('dos versiones');
+    await view.submit();
+    expect(patches).toHaveLength(2);
+    expect(view.text()).toContain('No hay cambios que guardar');
+  });
+
+  it('si después se siguió escribiendo, lo propio sin confirmar no cuenta como otra versión', async () => {
+    history = SAVED;
+    await openHistory();
+    await write('Problema actual', 'Primero');
+    respond = () => { store({ currentProblem: 'Primero' }); throw new TypeError('Failed to fetch'); };
+    await view.submit();
+    respond = null;
+    await write('Problema actual', 'Primero y después');
+    await view.submit();
+    await load409();
+    expect(view.text()).not.toContain('dos versiones');
+    await view.submit();
+    expect(history.currentProblem).toBe('Primero y después');
+  });
+
+  it('lo que se escribe mientras carga la versión actual no se pierde', async () => {
+    await clash({ medicalHistory: 'De otra persona' }, 'Medicación actual', 'De aquí');
+    let release: (response: Response) => void = () => undefined;
+    load = () => new Promise<Response>((resolve) => { release = resolve; });
+    await load409();
+    await write('Factores de riesgo', 'Escrito mientras tanto');
+    await view.submit(); // cargando: no se envía nada
+    release(json(history));
+    await view.settle();
+    expect(area('Factores de riesgo').props.value).toBe('Escrito mientras tanto');
+    expect(patches).toHaveLength(1);
+  });
+
+  it('si la versión actual no carga, lo dice, conserva lo escrito y se puede repetir', async () => {
+    await clash({ medicalHistory: 'De otra persona' }, 'Medicación actual', 'De aquí');
+    load = () => json({ message: 'x' }, 503);
+    await load409();
+    expect(view.text()).toContain('No se ha podido cargar la versión actual');
+    expect(area('Medicación actual').props.value).toBe('De aquí');
+    load = null;
+    await load409();
+    expect(area('Antecedentes médicos').props.value).toBe('De otra persona');
+  });
+
+  it('si vuelve a cambiar, se vuelve a ofrecer', async () => {
+    await clash({ medicalHistory: 'Uno' }, 'Medicación actual', 'De aquí');
+    await load409();
+    store({ medicalHistory: 'Dos' });
+    await view.submit();
+    await load409();
+    await view.submit();
+    expect(history).toMatchObject({ medicalHistory: 'Dos', currentMedication: 'De aquí' });
   });
 });

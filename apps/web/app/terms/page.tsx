@@ -4,11 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { LegalDocumentType } from '@asepsico/contracts';
 import TermsChecklist, { missingTermsMessage } from '@/components/TermsChecklist';
-import { api, ApiError, logout } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { invalidateViewer } from '@/lib/clinical';
 import { currentPath, loginHref, nextFromLocation } from '@/lib/login-redirect';
 import { fetchLegalTerms, fetchTermsStatus, invalidateTermsStatus, isLegalTermsDraftError, LEGAL_TERMS_DRAFT_MESSAGE, LegalDocument, TermsStatus, toAcceptedTerm } from '@/lib/legal';
 import BrandMark from '@/components/BrandMark';
+import { useStaffLogout } from '@/components/useLogout';
 
 type State = 'loading' | 'ready' | 'error';
 
@@ -29,6 +30,7 @@ function afterTermsPath(): string {
  */
 export default function TermsPage() {
   const router = useRouter();
+  const staffLogout = useStaffLogout();
   const [state, setState] = useState<State>('loading');
   const [status, setStatus] = useState<TermsStatus | null>(null);
   const [current, setCurrent] = useState<LegalDocument[]>([]);
@@ -96,18 +98,9 @@ export default function TermsPage() {
     }
   }
 
-  async function handleLogout() {
-    try {
-      await logout();
-      invalidateViewer();
-      invalidateTermsStatus();
-    } finally {
-      window.location.href = '/login';
-    }
-  }
-
   return (
     <main className="shell">
+      {staffLogout.notice}
       <div className="card auth-card">
         <div className="brand"><BrandMark />AsePsico</div>
         <h1>Nuevas condiciones</h1>
@@ -139,7 +132,7 @@ export default function TermsPage() {
                 <p>Cierra sesión y vuelve a entrar. Si sigue apareciendo este aviso, escríbenos por email.</p>
               </div>
             </div>
-            <button type="button" className="button" onClick={handleLogout}>Cerrar sesión</button>
+            <button type="button" className="button" onClick={staffLogout.start}>Cerrar sesión</button>
           </>
         )}
 
@@ -163,7 +156,7 @@ export default function TermsPage() {
               <button type="button" className="button" onClick={accept} disabled={busy}>
                 {busy ? 'Guardando…' : 'Aceptar y continuar'}
               </button>
-              <button type="button" className="button secondary" onClick={handleLogout} disabled={busy}>Cerrar sesión</button>
+              <button type="button" className="button secondary" onClick={staffLogout.start} disabled={busy}>Cerrar sesión</button>
             </div>
           </>
         )}

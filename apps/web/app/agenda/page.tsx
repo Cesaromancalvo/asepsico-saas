@@ -9,6 +9,8 @@ import {
 } from 'react';
 import Link from 'next/link';
 import type { CreateSessionSeriesRequest } from '@asepsico/contracts';
+import LimitedTextarea from '@/components/LimitedTextarea';
+import { NEW_SESSION_NOTE_LIMIT } from '@/lib/text-length';
 import Sidebar from '../../components/Sidebar';
 import Icon, { IconName } from '../../components/Icon';
 import { api } from '@/lib/api';
@@ -305,7 +307,13 @@ export default function AgendaPage() {
   // Citas que se repiten: opciones, vista previa de las fechas y resultado de la última operación.
   const [repeat, setRepeat] = useState(false);
   const [repeatForm, setRepeatForm] = useState<RepeatForm>(DEFAULT_REPEAT);
-  const [note, setNote] = useState('');
+  // Lo escrito para cada paciente en el formulario de cita nueva: ni la nota ni el enlace pasan de uno a
+  // otro. Solo en memoria; se borra al crear la cita, cancelar o cerrar.
+  const [drafts, setDrafts] = useState<Record<string, { note?: string; videoCallUrl?: string }>>({});
+  const draft = drafts[selectedPatientId] ?? {};
+  function writeDraft(change: { note?: string; videoCallUrl?: string }) {
+    setDrafts((current) => ({ ...current, [selectedPatientId]: { ...current[selectedPatientId], ...change } }));
+  }
   const [preview, setPreview] = useState<SessionSeriesPreview | null>(null);
   const [previewStale, setPreviewStale] = useState(false);
   const [seriesError, setSeriesError] = useState('');
@@ -360,10 +368,7 @@ export default function AgendaPage() {
       activeProcess.therapist?.id === viewer.userId,
   );
 
-  // Una nota escrita no pasa a otro paciente que no la admite (el campo desaparece, como siempre).
-  useEffect(() => {
-    if (!canWriteNotes) setNote('');
-  }, [canWriteNotes]);
+  const note = canWriteNotes ? draft.note ?? '' : '';
 
   useEffect(() => {
     if (preview) previewHeading.current?.focus();
@@ -528,7 +533,7 @@ export default function AgendaPage() {
     dropPreview(false);
     setRepeat(false);
     setRepeatForm(DEFAULT_REPEAT);
-    setNote('');
+    setDrafts({});
   }
 
   function failSeries(message: string, field: RepeatField | null) {
@@ -1208,9 +1213,10 @@ export default function AgendaPage() {
                   autoFocus
                   value={selectedPatientId}
                   onChange={(event) => {
-                    setSelectedPatientId(
-                      event.target.value,
-                    );
+                    const chosen = event.target.value;
+                    // El enlace escrito antes de elegir paciente es para el primero que se elija.
+                    if (!selectedPatientId && drafts['']) setDrafts({ [chosen]: drafts[''] });
+                    setSelectedPatientId(chosen);
                     setError('');
                     setSuccessMessage('');
                   }}
@@ -1415,6 +1421,8 @@ export default function AgendaPage() {
                 <input
                   name="videoCallUrl"
                   type="url"
+                  value={draft.videoCallUrl ?? ''}
+                  onChange={(event) => writeDraft({ videoCallUrl: event.target.value })}
                   placeholder="https://..."
                 />
               </label>
@@ -1426,7 +1434,7 @@ export default function AgendaPage() {
               {canWriteNotes && repeat && note.trim() !== '' && (
                 <div className="agenda-form-notes cp-warning" role="status">
                   <p>Las citas que se repiten se crean sin nota, así que esta no se guardaría. Cópiala si la necesitas y quítala para continuar, o desmarca «Repetir».</p>
-                  <button type="button" className="small-secondary" onClick={() => { setNote(''); setSeriesError(''); }}>Quitar la nota</button>
+                  <button type="button" className="small-secondary" onClick={() => { writeDraft({ note: '' }); setSeriesError(''); }}>Quitar la nota</button>
                 </div>
               )}
 
@@ -1434,11 +1442,12 @@ export default function AgendaPage() {
                 <label className="agenda-form-notes">
                   <span>Notas</span>
 
-                  <textarea
+                  <LimitedTextarea
+                    limit={NEW_SESSION_NOTE_LIMIT}
                     name="notes"
                     rows={3}
                     value={note}
-                    onChange={(event) => setNote(event.target.value)}
+                    onChange={(event) => writeDraft({ note: event.target.value })}
                     placeholder="Ej.: traer el justificante; llega 10 min tarde"
                   />
                 </label>
