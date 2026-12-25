@@ -85,6 +85,8 @@
 .ps-qr-empty p{margin:0;color:var(--text);font-size:var(--fs-md)}
 
 /* ---------- Portal (páginas públicas) ---------- */
+/* Columna acotada: un texto que no parte no ensancha la página en el móvil. */
+.ps-public{grid-template-columns:minmax(0,1fr)}
 .ps-public section{width:min(520px,100%)}
 .ps-public h1:focus{outline:none}
 .ps-public-form{gap:14px}
@@ -105,7 +107,26 @@
 .ps-block{display:flex;justify-content:center;margin-top:12px}
 
 /* ---------- Cuenta pendiente (portal del paciente en la ficha) ---------- */
-.ps-pending-account{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
+/* Cuentas del portal en la ficha y código para elegir contraseña (pa-). */
+.pa-list{display:grid;gap:12px;margin:0;padding:0;list-style:none}
+.pa-account{display:grid;gap:10px;min-width:0;padding:16px 18px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-soft)}
+.pa-account-head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:flex-start;justify-content:space-between}
+.pa-account-head>div{display:grid;flex:1 1 200px;gap:2px;min-width:0}
+.pa-account-head strong{color:var(--ink);font-size:var(--fs-md);font-weight:600;overflow-wrap:anywhere}
+.pa-account-meta{margin:0;color:var(--text-soft);font-size:var(--fs-sm);line-height:1.5}
+.pa-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.pa-actions>*,.pa-dialog-actions>*{min-height:44px}
+.pa-dialog-actions{flex-wrap:wrap}
+.pa-dialog-email{margin:0 0 14px;color:var(--text-soft);font-size:var(--fs-sm)}
+.pa-dialog-email strong{color:var(--ink)}
+.pa-stack{display:grid;gap:10px;margin-top:20px}
+.pa-stack .button{min-height:48px}
+.pa-form{max-width:560px}
+.patient-card .document-form.pa-form{padding:0;border:0;border-radius:0;background:none;box-shadow:none}
+.ps-dialog-wide .agenda-modal-header>button{flex:none;width:44px;height:44px}
+.pa-email{margin:4px 0;color:var(--ink);font-size:var(--fs-lg);font-weight:600;line-height:1.35}
+.portal-login .pa-email{padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-soft);color:var(--ink)}
+.pa-pending{margin-bottom:16px}
 
 /* ---------- Baja de miembros ---------- */
 .mr-row{grid-template-columns:minmax(0,1.5fr) minmax(0,.7fr) minmax(0,1fr) minmax(120px,auto)}
@@ -125,6 +146,7 @@
 .mr-summary{display:grid;gap:8px;margin:0 0 14px;padding-left:20px;color:var(--ink);font-size:var(--fs-md)}
 
 @media(max-width:760px){
+  .pa-actions .button,.pa-dialog-actions>*{flex:1 1 100%;white-space:normal}
   .ps-handoff{grid-template-columns:1fr;justify-items:center}
   .ps-handoff-copy{justify-items:stretch;width:100%}
   .ps-qr-body{grid-template-columns:1fr}
@@ -155,7 +177,7 @@
 .ps-draft{margin:12px 0 4px;padding:10px 12px;border:1px solid #ecd9a3;border-radius:var(--r-sm);background:var(--warning-soft);color:#5c3d00;font-size:var(--fs-sm);font-weight:500}
 .portal-login .ps-public-title{font-size:var(--fs-2xl);line-height:1.25}
 .ps-var{padding:0 2px;border-radius:var(--radius-xs);background:var(--warning-soft);color:#5c3d00;font-weight:600;white-space:normal}
-.ps-notice-link{width:max-content;max-width:100%;color:var(--violet-ink);font-size:var(--fs-sm);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.ps-notice-link{justify-self:start;color:var(--violet-ink);font-size:var(--fs-sm);font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .ps-emergency{margin:0;padding:12px 14px;border-radius:var(--r-sm);background:var(--danger-soft);color:#7a2530;font-size:var(--fs-sm);line-height:1.5}
 .ps-check a{color:var(--violet-ink);font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .portal-login .ps-check label{display:inline;font-size:inherit;font-weight:inherit;cursor:pointer}

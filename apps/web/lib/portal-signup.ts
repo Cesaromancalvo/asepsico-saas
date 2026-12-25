@@ -1,7 +1,8 @@
 import type {
-  PortalActivationBody,
+  PortalActivateAccountBody,
+  PortalActivationInfoContract,
   PortalIntakeLinkContract,
-  PortalSignupAcceptedContract,
+  PortalSignupDecisionContract,
   PortalSignupAcceptedResponse,
   PortalSignupBulkRejectResult,
   PortalSignupLinkWarning,
@@ -28,9 +29,11 @@ export const MIN_SIGNUP_AGE = 18;
  * comprueba test/portal-signup.spec.tsx). Cambiar un texto obliga a subir su versión en los dos.
  */
 export const PORTAL_SIGNUP_NOTICE_VERSIONS = {
-  privacyNotice: 'portal-alta-qr-art13-v1.0-borrador-2026-10-20',
+  privacyNotice: 'portal-alta-qr-art13-v1.1-borrador-2026-12-25',
   portalTerms: 'portal-normas-uso-v1.0-borrador-2026-10-20',
 } as const;
+/** Información de la cuenta que prepara la consulta (PREPARED_*); las normas son las mismas. */
+export const PREPARED_NOTICE_VERSION = 'portal-alta-consulta-art13-v1.1-borrador-2026-12-25';
 
 /** Formato de los tokens emitidos por la API (256 bits en base64url). */
 export const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -68,6 +71,10 @@ export function intakeUrl(origin: string, token: string): string {
 export function activationUrl(origin: string, token: string): string {
   return `${origin}/portal/activar/#t=${token}`;
 }
+
+/** El mismo, para que el paciente lo use en el equipo de la consulta. La marca también va en el fragmento. */
+export const sameDeviceUrl = (origin: string, token: string) => `${activationUrl(origin, token)}&equipo=consulta`;
+export const isSameDevice = (hash: string) => new URLSearchParams(hash.replace(/^#/, '')).get('equipo') === 'consulta';
 
 /** Edad cumplida hoy para una fecha AAAA-MM-DD (mismo cálculo que la API, en UTC). */
 export function ageInYears(birthDate: string, now: Date = new Date()): number {
@@ -109,10 +116,10 @@ export const listSignupRequests = (professionalId?: string) =>
   api<SignupRequest[]>(`/portal-signup-requests${professionalId ? `?professionalId=${seg(professionalId)}` : ''}`);
 
 export const acceptCreatingPatient = (requestId: string) =>
-  api<PortalSignupAcceptedContract>(`/portal-signup-requests/${seg(requestId)}/create-patient`, { method: 'POST' });
+  api<PortalSignupDecisionContract>(`/portal-signup-requests/${seg(requestId)}/create-patient`, { method: 'POST' });
 
 export const acceptLinkingPatient = (requestId: string, patientId: string, confirmWarnings?: PortalSignupLinkWarning[]) =>
-  api<PortalSignupAcceptedContract>(`/portal-signup-requests/${seg(requestId)}/link`, {
+  api<PortalSignupDecisionContract>(`/portal-signup-requests/${seg(requestId)}/link`, {
     method: 'POST',
     body: JSON.stringify({ patientId, ...(confirmWarnings?.length ? { confirmWarnings } : {}) }),
   });
@@ -122,9 +129,6 @@ export const rejectSignupRequest = (requestId: string) =>
 
 export const rejectSignupRequests = (requestIds: string[]) =>
   api<PortalSignupBulkRejectResult>('/portal-signup-requests/bulk-reject', { method: 'POST', body: JSON.stringify({ requestIds }) });
-
-export const reissueActivation = (patientId: string) =>
-  api<PortalSignupAcceptedContract>(`/patients/${seg(patientId)}/portal-account/activation-link`, { method: 'POST' });
 
 /* ----------------------------- Público (sin sesión) ----------------------------- */
 
@@ -166,7 +170,11 @@ async function publicPost<T>(path: string, body: unknown): Promise<T> {
 export const submitSignupRequest = (body: PortalSignupRequestBody) =>
   publicPost<PortalSignupAcceptedResponse>('/public/portal-signup/requests', body);
 
-export const activatePortalAccount = (body: PortalActivationBody) =>
+/** Qué cuenta abre el código. No lo gasta. El código va en el cuerpo, nunca en la dirección. */
+export const portalActivationInfo = (token: string) =>
+  publicPost<PortalActivationInfoContract>('/public/portal-signup/activation-info', { token });
+
+export const activatePortalAccount = (body: PortalActivateAccountBody) =>
   publicPost<{ ok: true }>('/public/portal-signup/activate', body);
 
 export type SignupFormInput = { firstName: string; lastName: string; email: string; phone: string; birthDate: string };
@@ -206,6 +214,10 @@ export async function sendSignupRequest(token: string, input: SignupFormInput, s
 export function formatDay(value: string): string {
   const [y, m, d] = value.slice(0, 10).split('-').map(Number);
   return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+
+export function formatTime(value: string | Date): string {
+  return new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 }
 
 export function formatDateTime(value: string | Date): string {

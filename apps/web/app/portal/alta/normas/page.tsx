@@ -1,5 +1,5 @@
 import NoticeText from '@/components/NoticeText';
-import { DRAFT_NOTICE, NOTICE_VERSION_LABEL, PORTAL_TERMS } from '@/lib/portal-signup-texts';
+import { DRAFT_NOTICE, PORTAL_TERMS, TERMS_VERSION_LABEL } from '@/lib/portal-signup-texts';
 
 /** Normas de uso del portal (texto completo, pública y sin datos). */
 export default function PortalTermsPage() {
@@ -14,7 +14,7 @@ export default function PortalTermsPage() {
             <li key={item.term}><strong>{item.term}</strong> <NoticeText text={item.text} /></li>
           ))}
         </ol>
-        <small>Versión {NOTICE_VERSION_LABEL}</small>
+        <small>Versión {TERMS_VERSION_LABEL}</small>
       </section>
     </main>
   );

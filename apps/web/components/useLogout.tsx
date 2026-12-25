@@ -23,7 +23,7 @@ const TEXT: Record<Exclude<Step, 'open'>, { title: string; body: string }> = {
  * «Cerrar sesión». `close` debe lanzar si la API no la ha cerrado; `leave` solo se llama cuando sí. Desde que
  * se pulsa se ocultan los datos, y si falla se dice: nada de ir a la entrada como si se hubiera cerrado.
  */
-export function useLogout(close: () => Promise<void>, leave: (stay: () => void) => void) {
+export function useLogout(close: () => Promise<void>, leave: (stay: () => void) => void, next = 'Ir al inicio de sesión') {
   const [step, setStep] = useState<Step>('open');
   const running = useRef(false);
   const goLogin = () => leave(() => setStep('open'));
@@ -45,10 +45,10 @@ export function useLogout(close: () => Promise<void>, leave: (stay: () => void) 
     setStep('closed');
     goLogin();
   }
-  return { start, notice: step === 'open' ? null : <LogoutNotice step={step} retry={start} goLogin={goLogin} /> };
+  return { start, notice: step === 'open' ? null : <LogoutNotice step={step} retry={start} goLogin={goLogin} next={next} /> };
 }
 
-function LogoutNotice({ step, retry, goLogin }: { step: Exclude<Step, 'open'>; retry: () => void; goLogin: () => void }) {
+function LogoutNotice({ step, retry, goLogin, next }: { step: Exclude<Step, 'open'>; retry: () => void; goLogin: () => void; next: string }) {
   const card = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -63,7 +63,7 @@ function LogoutNotice({ step, retry, goLogin }: { step: Exclude<Step, 'open'>; r
         <p id="logout-notice-text">{TEXT[step].body}</p>
         {step !== 'closing' && (
           <button ref={button} type="button" className="button" onClick={step === 'closed' ? goLogin : retry}>
-            {step === 'closed' ? 'Ir al inicio de sesión' : 'Reintentar'}
+            {step === 'closed' ? next : 'Reintentar'}
           </button>
         )}
       </div>
@@ -77,8 +77,10 @@ function LogoutNotice({ step, retry, goLogin }: { step: Exclude<Step, 'open'>; r
  * OJO: si se cancela «¿Salir sin guardar?», la pantalla vuelve a verse con la sesión ya cerrada. Hoy solo
  * pregunta Disponibilidad, que no tiene datos de pacientes. Si una pantalla con datos de pacientes añade el
  * aviso de cambios sin guardar, hay que preguntar ANTES de cerrar y no volver a mostrar nada después.
+ *
+ * `go` cambia a dónde se va, siempre con la sesión ya cerrada.
  */
-export function useStaffLogout() {
+export function useStaffLogout(go = () => { window.location.href = '/login'; }, next?: string) {
   return useLogout(logout, (stay) => {
     announceLogout();
     invalidateViewer();
@@ -89,6 +91,6 @@ export function useStaffLogout() {
     // Una pantalla con cambios pregunta «¿Salir sin guardar?». Si se cancela, vuelve a verse lo escrito: los
     // relojes se paran durante la pregunta, así que esto solo llega a ejecutarse si se queda.
     window.addEventListener('beforeunload', (event) => { if (event.defaultPrevented) setTimeout(stay, 500); }, { once: true });
-    window.location.href = '/login';
-  });
+    go();
+  }, next);
 }

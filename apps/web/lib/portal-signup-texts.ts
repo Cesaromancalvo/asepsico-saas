@@ -1,7 +1,7 @@
 /*
  * Textos legales del alta en el portal con el QR fijo del profesional: capa 1 (pantalla de la
- * solicitud), capa 2 (información completa) y normas de uso. Versión 1.0-BORRADOR de Lex Psi
- * (20/10/2026), PENDIENTE DE REVISIÓN POR UN ABOGADO: no usar con pacientes reales.
+ * solicitud), capa 2 (información completa) y normas de uso; y los de la cuenta que prepara la consulta
+ * (PREPARED_*). Información 1.1-BORRADOR (25/12/2026) y normas 1.0-BORRADOR (20/10/2026), PENDIENTE DE REVISIÓN POR UN ABOGADO: no usar con pacientes reales.
  *
  * Las versiones deben coincidir con PORTAL_SIGNUP_NOTICE_VERSIONS de la API (lo comprueba
  * test/portal-signup.spec.tsx). Cambiar un texto obliga a subir su versión en los dos sitios.
@@ -11,7 +11,8 @@
  * como marcador visible. NUNCA se nombra al profesional del QR: el responsable es la consulta.
  */
 
-export const NOTICE_VERSION_LABEL = 'v1.0-borrador · 20/10/2026';
+export const INFO_VERSION_LABEL = 'v1.1-borrador · 25/12/2026';
+export const TERMS_VERSION_LABEL = 'v1.0-borrador · 20/10/2026';
 
 /** Marcador visible para los datos del responsable que aún no sirve la API. */
 export const PENDING_PRACTICE_DATA = '[Datos de la consulta pendientes]';
@@ -43,7 +44,7 @@ export const LAYER1 = {
     'Con este formulario pides a ', v('nombreConsulta'), ' que te dé acceso a su portal de pacientes. ',
   ] as RichText,
   introStrong: 'Todavía no se crea ninguna cuenta.',
-  introEnd: ' La consulta revisará tu solicitud y, si la acepta, te dará en persona un enlace para que elijas tu contraseña. El enlace caduca a las 72 horas.',
+  introEnd: ' La consulta revisará tu solicitud y, si la acepta, te dará en persona un enlace para que elijas tu contraseña. El enlace caduca 1 hora después de generarse.',
   heading: 'Información básica sobre protección de datos',
   items: [
     { term: 'Responsable', text: [v('titularResponsable'), ' (', v('nombreConsulta'), '). Contacto: ', v('emailPrivacidad'), '.'] as RichText },
@@ -81,10 +82,52 @@ export const LAYER2: { title: string; rows: { term: string; text: RichText }[] }
     { term: 'Edad', text: ['El alta por este código es para mayores de 18 años. Si tienes menos, la consulta te dará de alta en persona.'] },
     { term: 'Destinatarios', text: ['Ninguna cesión a terceros salvo obligación legal. Tratan los datos, por cuenta de la consulta, AsePsico y los proveedores que alojan el servicio, como subencargados, en las condiciones del contrato de encargo. Lista y ubicación: [pendiente de publicar].'] },
     { term: 'Transferencias fuera del Espacio Económico Europeo', text: ['[Pendiente de confirmar].'] },
-    { term: 'Cuánto tiempo', text: ['Solicitud no resuelta: se borra a los 14 días de enviarla. Solicitud rechazada: se borra al rechazarla. Solicitud aceptada: los datos pasan a tu ficha y la consulta los conserva el tiempo que exige la normativa sobre documentación clínica. Enlace de activación no usado: deja de valer a las 72 horas. Cuenta del portal: mientras esté activa; después, bloqueada el tiempo necesario para atender posibles responsabilidades. Registros de seguridad: [plazo pendiente].'] },
+    { term: 'Cuánto tiempo', text: ['Solicitud no resuelta: se borra a los 14 días de enviarla. Solicitud rechazada: se borra al rechazarla. Solicitud aceptada: los datos pasan a tu ficha y la consulta los conserva el tiempo que exige la normativa sobre documentación clínica. Enlace de activación no usado: deja de valer 1 hora después de generarse. Cuenta del portal: mientras esté activa; después, bloqueada el tiempo necesario para atender posibles responsabilidades. Registros de seguridad: [plazo pendiente].'] },
     { term: 'Tus derechos', text: ['Acceso, rectificación, supresión, limitación, oposición y portabilidad (arts. 15 a 22 RGPD). Escribe a ', v('emailPrivacidad'), ' con una copia de tu documento de identidad o con otro medio que permita identificarte. La consulta te responderá en el plazo de un mes. Si una solicitud aún pendiente contiene un error, puedes pedir que se corrija o se borre.'] },
     { term: 'Reclamación', text: ['Puedes presentar una reclamación ante la Agencia Española de Protección de Datos (www.aepd.es).'] },
     { term: 'Decisiones automatizadas', text: ['No hay. Una persona de la consulta revisa cada solicitud.'] },
+  ],
+};
+
+/**
+ * Cuenta que prepara la consulta, para el propio paciente: se lee al abrir el código, antes de elegir la
+ * contraseña. No viene de una petición suya, así que aquí no se habla de ninguna. No vale para tutores.
+ */
+const layer1 = (term: string) => LAYER1.items.find((item) => item.term === term)!;
+export const PREPARED_LAYER1 = {
+  title: ['Activa tu acceso al portal de pacientes de ', v('nombreConsulta')] as RichText,
+  intro: [v('nombreConsulta'), ' ha preparado una cuenta para ti en su portal de pacientes. Entrarás con este correo: '] as RichText,
+  introEnd: ' Si no es el tuyo, no sigas y avisa a la consulta. El enlace caduca 1 hora después de generarse.',
+  items: [
+    layer1('Responsable'),
+    { term: 'Para qué', text: ['activar tu cuenta del portal, relacionarla con tu ficha en la consulta y protegerla.'] as RichText },
+    { term: 'Base jurídica', text: ['la relación de atención con la consulta. No es un consentimiento.'] as RichText },
+    layer1('Quién más trata tus datos'),
+    { term: 'Cuánto tiempo', text: ['mientras tu cuenta esté activa; después, bloqueada el tiempo necesario para atender posibles responsabilidades. Tu ficha se conserva como los demás datos de tu atención.'] as RichText },
+    layer1('Tus derechos'),
+  ],
+};
+
+const layer2 = (term: string) => LAYER2.rows.find((row) => row.term === term)!;
+export const PREPARED_LAYER2: typeof LAYER2 = {
+  title: 'Información sobre protección de datos: cuenta del portal de pacientes',
+  rows: [
+    layer2('Responsable del tratamiento'),
+    { term: 'Quién prepara tu cuenta', text: ['La prepara el personal autorizado de ', v('nombreConsulta'), '. El enlace para activarla solo te lo da un profesional que te atiende. El responsable es siempre la consulta, no un profesional concreto.'] },
+    layer2('Encargado del tratamiento'),
+    { term: 'Qué datos tratamos', text: ['Para la cuenta: tu correo electrónico y su relación con tu ficha. También la constancia de que leíste esta información y aceptaste las normas de uso, con su versión y fecha. Cuando la activas: tu contraseña (no la guardamos tal cual, solo una huella que no se puede revertir) y datos técnicos de acceso para proteger tu cuenta (fecha y hora de los accesos e intentos fallidos). Por seguridad: para limitar abusos, el sistema usa durante un tiempo breve la dirección IP desde la que se abre el enlace.'] },
+    { term: 'De dónde salen', text: ['El correo se lo diste tú a la consulta o constaba en tu ficha.'] },
+    { term: 'Por qué es un dato sensible', text: ['Tener cuenta en el portal de una consulta de psicología permite deducir que eres paciente. Por eso lo tratamos como un dato relativo a la salud y lo protegemos como tal.'] },
+    { term: 'Para qué', text: ['1) Preparar tu cuenta y relacionarla con tu ficha. 2) Darte un enlace para que elijas tu contraseña. 3) Proteger la cuenta y llevar un registro de seguridad de estas acciones.'] },
+    { term: 'Base jurídica', text: ['La relación de atención con la consulta: art. 6.1.b RGPD (prestación del servicio). Para los datos relativos a la salud: art. 9.2.h RGPD (asistencia sanitaria o social), por profesionales sujetos a secreto profesional (art. 9.3 RGPD). Los registros de seguridad se basan además en la obligación de proteger los datos (art. 6.1.c y art. 32 RGPD). No pedimos tu consentimiento para esto y las casillas no lo son: una confirma que has leído esta información y la otra que aceptas las normas de uso.'] },
+    { term: '¿Es obligatorio?', text: ['El portal es voluntario: si no lo usas, tu atención en la consulta no cambia. Si quieres usarlo, necesitamos un correo tuyo.'] },
+    { term: 'Edad', text: ['Si eres menor de edad, tu profesional decide contigo y, cuando corresponda, con quien te representa, quién puede tener cuenta. [Pendiente de revisión legal].'] },
+    layer2('Destinatarios'),
+    layer2('Transferencias fuera del Espacio Económico Europeo'),
+    { term: 'Cuánto tiempo', text: ['Enlace de activación no usado: deja de valer 1 hora después de generarse. Cuenta preparada y no activada: [plazo pendiente]. Cuenta del portal: mientras esté activa; después, bloqueada el tiempo necesario para atender posibles responsabilidades. Tu ficha: el tiempo que exige la normativa sobre documentación clínica. Registros de seguridad: [plazo pendiente].'] },
+    { term: 'Tus derechos', text: ['Acceso, rectificación, supresión, limitación, oposición y portabilidad (arts. 15 a 22 RGPD). Escribe a ', v('emailPrivacidad'), ' con una copia de tu documento de identidad o con otro medio que permita identificarte. La consulta te responderá en el plazo de un mes.'] },
+    layer2('Reclamación'),
+    { term: 'Decisiones automatizadas', text: ['No hay.'] },
   ],
 };
 
