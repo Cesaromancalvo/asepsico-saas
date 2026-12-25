@@ -6,6 +6,7 @@ import Icon, { EmptyState, IconName } from '@/components/Icon';
 import UpcomingAppointments,{mentionsUpcoming,UPCOMING_APPOINTMENTS_ID} from '@/components/PortalAppointments';
 import { useLogout } from '@/components/useLogout';
 import PortalBooking from '@/components/PortalBooking';
+import { PORTAL_SESSION_EVENT } from '@/lib/booking-client';
 import { formatShortDateTime } from '@/lib/date-format';
 import { announceLogout, csrfCookie, forgetOwner, noteOwner, portalOwner, sameOwner } from '@/lib/session-owner';
 
@@ -51,11 +52,14 @@ export default function PortalPage(){
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
  const [busy,setBusy]=useState(false);
+ /** La sesión ha dejado de valer con la página abierta (p. ej., otra contraseña): lo escrito sigue en pantalla, sin guardarse en el navegador. */
+ const [expired,setExpired]=useState(false);
+ const fail=(r:Response,text:string)=>r.status===401?setExpired(true):setError(text);
 
  async function load(){
   const asked=csrfCookie('portal');
   const dashboard=await fetch(`${API}/portal/dashboard`,{credentials:'include'});
-  if(dashboard.status===401){router.replace('/portal/login');return}
+  if(dashboard.status===401){if(data)setExpired(true);else router.replace('/portal/login');return}
   const body=await readJson(dashboard);
   if(!dashboard.ok)throw new Error(body.message||'No se pudo cargar el portal');
   noteOwner(portalOwner(body),asked,'portal');
@@ -70,6 +74,7 @@ export default function PortalPage(){
   }
  }
  useEffect(()=>{load().catch(e=>setError(e.message))},[]);
+ useEffect(()=>{const on=()=>setExpired(true);window.addEventListener(PORTAL_SESSION_EVENT,on);return()=>window.removeEventListener(PORTAL_SESSION_EVENT,on)},[]);
 
  const portalLogout=useLogout(closePortal,()=>{announceLogout('portal');forgetOwner();router.replace('/portal/login')});
  async function changePassword(e:FormEvent<HTMLFormElement>){
@@ -78,11 +83,12 @@ export default function PortalPage(){
   if(next!==String(fd.get('confirmPassword')||'')){setError('Las nuevas contraseñas no coinciden');setBusy(false);return}
   const r=await send('/portal/password','PATCH',{currentPassword:fd.get('currentPassword'),newPassword:next});
   const body=await readJson(r);setBusy(false);
-  if(!r.ok){setError(body.message||'No se pudo cambiar la contraseña');return}
+  if(!r.ok){fail(r,body.message||'No se pudo cambiar la contraseña');return}
   form.reset();setMessage('Contraseña actualizada correctamente.');await load();
  }
  async function mark(id:string){
   const r=await send(`/portal/notifications/${id}/read`,'PATCH');
+  if(r.status===401)setExpired(true);
   if(r.ok)setItems(x=>x.map(n=>n.id===id?{...n,status:'READ'}:n));
  }
 
@@ -92,7 +98,7 @@ export default function PortalPage(){
   if(!body){setBusy(false);return}
   const r=await send('/portal/messages','POST',{body});
   const result=await readJson(r);setBusy(false);
-  if(!r.ok){setError(result.message||'No se pudo enviar el mensaje');return}
+  if(!r.ok){fail(r,result.message||'No se pudo enviar el mensaje');return}
   form.reset();setMessage('Mensaje enviado. Tu profesional lo revisará cuando corresponda.');await load();
  }
 
@@ -100,22 +106,24 @@ export default function PortalPage(){
   const el=document.getElementById(`task-response-${task.id}`) as HTMLTextAreaElement|null;
   const patientFeedback=el?.value?.trim()||'';setBusy(true);setError('');setMessage('');
   const r=await send(`/portal/tasks/${task.id}/progress`,'PATCH',{patientFeedback});
-  const body=await readJson(r);setBusy(false);if(!r.ok){setError(body.message||'No se pudo guardar el progreso');return false}setMessage('Progreso guardado. Puedes continuar más tarde.');await load();return true;
+  const body=await readJson(r);setBusy(false);if(!r.ok){fail(r,body.message||'No se pudo guardar el progreso');return false}setMessage('Progreso guardado. Puedes continuar más tarde.');await load();return true;
  }
  async function submitTask(task:PortalTask){
   const el=document.getElementById(`task-response-${task.id}`) as HTMLTextAreaElement|null;
   if(el && el.value.trim()!==String(task.patientFeedback||'').trim()&&!await saveTask(task))return; // sin guardar la respuesta no se entrega
   setBusy(true);setError('');setMessage('');
   const r=await send(`/portal/tasks/${task.id}/submit`,'POST');const body=await readJson(r);setBusy(false);
-  if(!r.ok){setError(body.message||'No se pudo entregar la tarea');return}setMessage('Tarea entregada. Tu profesional la revisará.');await load();
+  if(!r.ok){fail(r,body.message||'No se pudo entregar la tarea');return}setMessage('Tarea entregada. Tu profesional la revisará.');await load();
  }
+
+ const again=expired&&<div className="session-expired-banner" role="alert"><p><strong>Tienes que volver a entrar.</strong> Tu sesión se ha cerrado, pero lo que has escrito sigue en esta pantalla. Entra en otra pestaña y vuelve aquí para enviarlo.</p><div className="session-expired-actions"><a className="primary-action" href="/portal/login/" target="_blank" rel="noopener noreferrer">Volver a entrar<span className="sr-only"> (se abre en otra pestaña)</span></a><button type="button" className="search-action" onClick={()=>setExpired(false)}>Ya he entrado</button></div></div>;
 
  if(error&&!data)return <main className="portal-shell"><div className="agenda-error">{error}</div></main>;
  if(!data)return <main className="portal-shell"><p className="portal-loading" role="status">Cargando tu espacio…</p></main>;
- if(data.mustChangePassword)return <main className="portal-login">{portalLogout.notice}<section><span className="eyebrow">Seguridad de la cuenta</span><h1>Cambia tu contraseña temporal</h1><p>Para continuar, crea una contraseña personal que solo tú conozcas.</p>{error&&<div className="agenda-error">{error}</div>}<form onSubmit={changePassword}><label>Contraseña temporal<input name="currentPassword" type="password" autoComplete="current-password" required/></label><label>Nueva contraseña<input name="newPassword" type="password" minLength={12} autoComplete="new-password" required/></label><label>Repite la nueva contraseña<input name="confirmPassword" type="password" minLength={12} autoComplete="new-password" required/></label><button className="button primary" disabled={busy}>{busy?'Guardando…':'Cambiar contraseña y continuar'}</button></form><button className="button secondary" onClick={portalLogout.start}>Cerrar sesión</button></section></main>;
+ if(data.mustChangePassword)return <main className="portal-login">{portalLogout.notice}{again}<section><span className="eyebrow">Seguridad de la cuenta</span><h1>Cambia tu contraseña temporal</h1><p>Para continuar, crea una contraseña personal que solo tú conozcas.</p>{error&&<div className="agenda-error">{error}</div>}<form onSubmit={changePassword}><label>Contraseña temporal<input name="currentPassword" type="password" autoComplete="current-password" required/></label><label>Nueva contraseña<input name="newPassword" type="password" minLength={12} autoComplete="new-password" required/></label><label>Repite la nueva contraseña<input name="confirmPassword" type="password" minLength={12} autoComplete="new-password" required/></label><button className="button primary" disabled={busy}>{busy?'Guardando…':'Cambiar contraseña y continuar'}</button></form><button className="button secondary" onClick={portalLogout.start}>Cerrar sesión</button></section></main>;
 
  const unreadPortal=items.filter(n=>n.status!=='READ');
- return <main className="portal-shell">{portalLogout.notice}<header className="portal-header"><div><span className="eyebrow">Portal del paciente</span><h1>Hola, {data.patient.firstName}</h1><p>Información práctica de tu proceso, sin notas clínicas internas.</p></div><button onClick={portalLogout.start} className="portal-logout"><Icon name="logout" size={18}/>Cerrar sesión</button></header>
+ return <main className="portal-shell">{portalLogout.notice}{again}<header className="portal-header"><div><span className="eyebrow">Portal del paciente</span><h1>Hola, {data.patient.firstName}</h1><p>Información práctica de tu proceso, sin notas clínicas internas.</p></div><button onClick={portalLogout.start} className="portal-logout"><Icon name="logout" size={18}/>Cerrar sesión</button></header>
  {error&&<div className="agenda-error">{error}</div>}{message&&<div className="patient-save-state">{message}</div>}
  {/* Avisos sin leer (p. ej. «Tu cita ha cambiado») arriba: en el móvil la tarjeta de notificaciones queda al final. */}
  {unreadPortal.length>0&&<a href="#notificaciones" className="portal-unread-notice" aria-label={`${unreadPortal.length===1?'Tienes 1 aviso nuevo':`Tienes ${unreadPortal.length} avisos nuevos`}: ${unreadPortal[0].title}. Ver notificaciones`}><span className="portal-unread-icon" aria-hidden="true"><Icon name="bell" size={18}/></span><span><strong>{unreadPortal[0].title}</strong><small>{unreadPortal[0].body}</small>{unreadPortal.length>1&&<small>y {unreadPortal.length-1} {unreadPortal.length===2?'aviso más':'avisos más'}</small>}</span><Icon name="chevronRight" size={18}/></a>}

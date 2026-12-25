@@ -14,8 +14,9 @@ import { mount } from './mini-render';
 
 const g = globalThis as any;
 const saved = { window: g.window, document: g.document, fetch: g.fetch, FormData: g.FormData };
-let session: { id: string; type: string; csrf: string; down?: boolean };
+let session: { id: string; type: string; csrf: string; down?: boolean; gone?: boolean };
 let sent: string[];
+let listeners: Record<string, () => void>;
 let reload: jest.Mock;
 let view: ReturnType<typeof mount>;
 const task = { id: 't1', title: 'Registro ficticio', status: 'PENDING', patientFeedback: '' };
@@ -23,12 +24,13 @@ const task = { id: 't1', title: 'Registro ficticio', status: 'PENDING', patientF
 beforeEach(async () => {
   resetSessionOwnerForTests();
   session = { id: 'ana', type: 'PATIENT', csrf: 'c1' }; sent = []; reload = jest.fn();
-  g.window = { location: { pathname: '/portal/', reload }, addEventListener: () => undefined };
+  g.window = { location: { pathname: '/portal/', reload }, addEventListener: (type: string, fn: () => void) => { listeners[type] = fn; }, removeEventListener: () => undefined, dispatchEvent: (event: Event) => { listeners[event.type]?.(); return true; } };
+  listeners = {};
   g.document = { documentElement: { style: {} }, get cookie() { return `csrf_token=${session.csrf}`; }, getElementById: () => ({ value: 'Escrito por Ana' }) };
   g.FormData = class { get() { return 'Escrito por Ana'; } };
   g.fetch = async (url: string, init: RequestInit = {}) => {
     const path = url.replace(/^.*\/v1/, '');
-    if (init.method) { sent.push(`${init.method} ${path}`); if (session.down) throw new TypeError('Failed to fetch'); return new Response('{}', { status: 201 }); }
+    if (init.method) { sent.push(`${init.method} ${path}`); if (session.down) throw new TypeError('Failed to fetch'); if (session.gone) return new Response('{"message":"Unauthorized","statusCode":401}', { status: 401 }); return new Response('{}', { status: 201 }); }
     if (path === '/portal/dashboard') return new Response(JSON.stringify({ patient: { id: session.id, firstName: 'P', lastName: 'F' }, accessorType: session.type, sessions: [], tasks: [task], consents: [], invoices: [], resources: [], mustChangePassword: false }));
     return new Response(JSON.stringify(path === '/portal/messages' ? { id: 'c1', status: 'OPEN', patientCanReply: true, messages: [] } : []));
   };
@@ -64,4 +66,28 @@ it('sin conexión se dice, y una tarea no se entrega si su respuesta no se ha gu
   await press('Entregar para revisión');
   expect(sent).toEqual(['PATCH /portal/tasks/t1/progress']);
   expect(view.text()).toContain('Lo que has escrito sigue en pantalla');
+});
+
+it.each<[string, () => Promise<void>]>([
+  ['mensaje', () => sendMessage()],
+  ['tarea', () => press('Guardar progreso')],
+  ['cita', async () => { portalCreate('prof', '2027-01-05T09:00:00.000Z').catch(() => undefined); await view.settle(); await view.settle(); }],
+])('sesión anulada con la página abierta (%s): pide volver a entrar sin perder lo escrito', async (_name, act) => {
+  const reset = jest.fn();
+  session.gone = true;
+  await act();
+  void view.find('form').props.onSubmit({ preventDefault: () => undefined, currentTarget: { reset } });
+  await view.settle(); await view.settle();
+  expect(view.text()).toContain('Tienes que volver a entrar');
+  expect(view.text()).not.toContain('Unauthorized');
+  expect(view.find('a', (_p, text) => text.startsWith('Volver a entrar')).props).toMatchObject({ href: '/portal/login/', target: '_blank' });
+  expect(reset).not.toHaveBeenCalled(); // la caja conserva el texto
+  expect(view.find('textarea', (p) => p.name === 'body')).toBeTruthy();
+  session = { ...session, gone: false, csrf: 'c2' }; // la misma persona ha vuelto a entrar
+  await press('Ya he entrado');
+  sent = [];
+  await sendMessage();
+  expect(sent).toEqual(['POST /portal/messages']);
+  expect(view.text()).toContain('Mensaje enviado');
+  expect(reload).not.toHaveBeenCalled();
 });
