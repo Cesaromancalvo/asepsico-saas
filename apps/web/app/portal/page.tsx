@@ -7,6 +7,7 @@ import UpcomingAppointments,{mentionsUpcoming,UPCOMING_APPOINTMENTS_ID} from '@/
 import { useLogout } from '@/components/useLogout';
 import PortalBooking from '@/components/PortalBooking';
 import { PORTAL_SESSION_EVENT } from '@/lib/booking-client';
+import { logoutPortal } from '@/lib/portal-logout';
 import { formatShortDateTime } from '@/lib/date-format';
 import { announceLogout, csrfCookie, forgetOwner, noteOwner, portalOwner, sameOwner } from '@/lib/session-owner';
 
@@ -33,14 +34,6 @@ async function send(path:string,method:'POST'|'PATCH',body?:unknown):Promise<Res
  if(!same)return new Promise<never>(()=>undefined);
  try{return await fetch(`${API}${path}`,{method,credentials:'include',headers:{...(body?{'content-type':'application/json'}:{}),'x-csrf-token':csrf()},...(body?{body:JSON.stringify(body)}:{})})}
  catch{return failed('No hemos podido confirmar que se haya guardado. Lo que has escrito sigue en pantalla: comprueba tu conexión.')}
-}
-
-/** Lanza si la sesión no ha quedado cerrada. Un rechazo con la sesión ya caducada no es un fallo: no queda nada que cerrar. */
-async function closePortal(){
- const r=await fetch(`${API}/portal/auth/logout`,{method:'POST',credentials:'include',headers:{'x-csrf-token':csrf()}});
- if(r.ok)return;
- const check=await fetch(`${API}/portal/dashboard`,{credentials:'include',cache:'no-store'});
- if(check.status!==401)throw new Error('No se ha podido cerrar la sesión.');
 }
 
 const PORTAL_SESSION_TYPE:Record<string,string>={INDIVIDUAL:'Individual',COUPLE:'Pareja',FAMILY:'Familiar',GROUP:'Grupal',FOLLOW_UP:'Seguimiento',ASSESSMENT:'Evaluación'};
@@ -76,7 +69,7 @@ export default function PortalPage(){
  useEffect(()=>{load().catch(e=>setError(e.message))},[]);
  useEffect(()=>{const on=()=>setExpired(true);window.addEventListener(PORTAL_SESSION_EVENT,on);return()=>window.removeEventListener(PORTAL_SESSION_EVENT,on)},[]);
 
- const portalLogout=useLogout(closePortal,()=>{announceLogout('portal');forgetOwner();router.replace('/portal/login')});
+ const portalLogout=useLogout(logoutPortal,()=>{announceLogout('portal');forgetOwner();router.replace('/portal/login')});
  async function changePassword(e:FormEvent<HTMLFormElement>){
   e.preventDefault();setBusy(true);setError('');
   const form=e.currentTarget;const fd=new FormData(form);const next=String(fd.get('newPassword')||'');

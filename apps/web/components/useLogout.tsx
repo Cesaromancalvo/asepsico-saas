@@ -78,10 +78,11 @@ function LogoutNotice({ step, retry, goLogin, next }: { step: Exclude<Step, 'ope
  * pregunta Disponibilidad, que no tiene datos de pacientes. Si una pantalla con datos de pacientes añade el
  * aviso de cambios sin guardar, hay que preguntar ANTES de cerrar y no volver a mostrar nada después.
  *
- * `go` cambia a dónde se va, siempre con la sesión ya cerrada.
+ * `go` cambia a dónde se va, siempre con la sesión ya cerrada. `before` se hace antes de cerrarla: si lanza,
+ * no se cierra ni se va a ningún sitio.
  */
-export function useStaffLogout(go = () => { window.location.href = '/login'; }, next?: string) {
-  return useLogout(logout, (stay) => {
+export function useStaffLogout(go = () => { window.location.href = '/login'; }, next?: string, before?: () => Promise<void>) {
+  return useLogout(async () => { await before?.(); await logout(); }, (stay) => {
     announceLogout();
     invalidateViewer();
     invalidateTermsStatus();

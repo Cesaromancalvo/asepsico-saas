@@ -7,7 +7,9 @@ import ActivationHandoff from './ActivationHandoff';
 import { useStaffLogout } from './useLogout';
 import { isAccountChanged, issueActivationCode, portalAccountError } from '@/lib/portal-accounts';
 import { sameDeviceUrl } from '@/lib/portal-signup';
+import { logoutPortal } from '@/lib/portal-logout';
 import { patientHref } from '@/lib/routes';
+import { announceLogout } from '@/lib/session-owner';
 
 /** Código recién dado. Solo vive en memoria mientras la ventana está abierta. */
 export type IssuedCode = Pick<PortalActivationCodeResult, 'portalAccountId' | 'activation'> & Partial<Pick<PortalActivationCodeResult, 'purpose'>> & {
@@ -31,7 +33,7 @@ type Props = {
 /**
  * Ventana con el código para que el paciente elija su contraseña. Se muestra una sola vez: si caduca o se
  * cierra, se da otro y el anterior deja de valer. «Abrir en este equipo» cierra ANTES la sesión del
- * profesional; si no se confirma el cierre, no se abre nada.
+ * profesional y la del portal que hubiera; si no se confirma el cierre, no se abre nada.
  */
 export default function ActivationDialog({ code, personName, context, linkToRecord, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -52,7 +54,11 @@ export default function ActivationDialog({ code, personName, context, linkToReco
   const staffLogout = useStaffLogout(() => {
     // `replace`: la ficha no se queda en el botón «Atrás» del equipo que usa el paciente.
     if (shown) window.location.replace(sameDeviceUrl(window.location.origin, shown.activation.token));
-  }, 'Continuar');
+  }, 'Continuar', async () => {
+    // Otro paciente pudo entrar en su portal en este equipo y no cerrar.
+    await logoutPortal();
+    announceLogout('portal');
+  });
   const leaving = staffLogout.notice !== null;
 
   useEffect(() => setOrigin(window.location.origin), []);
@@ -126,7 +132,7 @@ export default function ActivationDialog({ code, personName, context, linkToReco
             <div className="ps-confirm" role="group" aria-labelledby={`${id}-here`}>
               <h3 id={`${id}-here`} ref={confirmRef} tabIndex={-1}>Que lo haga en este equipo</h3>
               <ul className="ps-warning-list">
-                <li>Antes se cerrará tu sesión de AsePsico, también en otras pestañas.</li>
+                <li>Antes se cerrará tu sesión de AsePsico, también en otras pestañas, y la del portal si alguien la dejó abierta aquí.</li>
                 <li>Quédate delante mientras elige su contraseña, sin mirar lo que escribe.</li>
                 <li>Si el navegador ofrece guardar la contraseña, que diga que no.</li>
               </ul>

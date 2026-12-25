@@ -172,6 +172,21 @@ it('«Abrir en este equipo» cierra antes la sesión, y si no se confirma no abr
   expect(replaced).toEqual([`https://app.example.test/portal/activar/#t=${TOKEN}&equipo=consulta`]);
 });
 
+it('«Abrir en este equipo» cierra también el portal que otro dejó abierto; si no se confirma, no abre ni cierra lo tuyo', async () => {
+  answers['POST /portal/auth/logout'] = () => json({}, 503);
+  answers['GET /portal/dashboard'] = () => json({ patient: { id: 'otro' } });
+  const view = await open(<ActivationDialog code={dialogCode()} onClose={() => undefined} />);
+  await press(view, 'Abrir en este equipo');
+  await press(view, 'Cerrar mi sesión y abrir');
+  expect(view.text()).toContain('No se ha podido cerrar la sesión');
+  expect(replaced).toEqual([]);
+  expect(calls.map((c) => c.path)).toEqual(['/portal/auth/logout', '/portal/dashboard']);
+  answers['GET /portal/dashboard'] = () => json({}, 401); // ya no queda sesión del portal
+  await press(view, 'Reintentar');
+  expect(calls.map((c) => c.path).slice(2)).toEqual(['/portal/auth/logout', '/portal/dashboard', '/auth/logout']);
+  expect(replaced).toHaveLength(1);
+});
+
 const request = { id: 'r1', firstName: 'Ana', lastName: 'Ejemplo', email: 'ana@example.test', phone: null, birthDate: '1990-05-04', createdAt: '2026-12-20T09:00:00.000Z', expiresAt: '2027-01-03T09:00:00.000Z', professionalId: 'p1' };
 
 it.each<[string, boolean, string]>([['sin código', false, 'queda pendiente'], ['con código', true, 'Entrará con']])('al aceptar un alta %s', async (_name, given, text) => {
