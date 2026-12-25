@@ -31,7 +31,7 @@ export const MIN_SIGNUP_AGE_YEARS = 18;
  * que el frontend debe mostrar y devolver. Cambiar el texto obliga a subir la versión.
  */
 export const PORTAL_SIGNUP_NOTICE_VERSIONS = {
-  privacyNotice: 'portal-alta-qr-art13-v1.0-borrador-2026-10-20',
+  privacyNotice: 'portal-alta-qr-art13-v1.1-borrador-2026-12-25',
   portalTerms: 'portal-normas-uso-v1.0-borrador-2026-10-20',
 } as const;
 
