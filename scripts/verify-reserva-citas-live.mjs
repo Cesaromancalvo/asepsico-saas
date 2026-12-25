@@ -98,7 +98,7 @@ async function createPatient(owner, label, therapist, portalAdmin) {
   const patient = await ok(owner.jar, '/patients', { method: 'POST', body: { firstName: `Paciente${label}`, lastName: 'Ficticio', email: `paciente-${label}-${stamp}@example.test`, consultationReason: CONSULTATION_MARKER, portalAccessMode: 'PATIENT_ONLY' } });
   await ok(owner.jar, '/clinical-processes', { method: 'POST', body: { patientId: patient.id, therapistId: therapist.id, title: PROCESS_MARKER } });
   const password = strong();
-  const email = `portal-${label}-${stamp}@example.test`;
+  const email = `portal-${label.toLowerCase()}-${stamp}@example.test`;
   const account = await ok(portalAdmin.jar, `/patients/${patient.id}/portal-account`, { method: 'POST', body: { email, accessorType: 'PATIENT' } });
   const { activation } = await ok(therapist.jar, `/patients/${patient.id}/portal-accounts/${account.id}/activation-code`, { method: 'POST', body: { email } });
   const info = await ok(newJar(), '/public/portal-signup/activation-info', { method: 'POST', body: { token: activation.token } });
