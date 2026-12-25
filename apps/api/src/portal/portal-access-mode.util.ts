@@ -6,7 +6,7 @@ import { withdrawPendingRequestsOfPatient } from '../scheduling/appointment-requ
 //   PATIENT_ONLY  → solo el propio paciente.
 //   GUARDIAN_ONLY → solo su(s) tutor(es).
 //   SHARED        → ambos.
-// Se centraliza aquí para que el alta de cuentas (PortalService.enable) y el cambio de modo
+// Se centraliza aquí para que el alta de cuentas (PortalAccountsService) y el cambio de modo
 // (PatientCoreService.update) apliquen exactamente la misma regla.
 
 export type PortalAccessModeValue = 'PATIENT_ONLY' | 'GUARDIAN_ONLY' | 'SHARED';
@@ -35,7 +35,7 @@ export function incompatibleAccessorTypes(mode: string | null | undefined): Port
   return ALL_ACCESSORS.filter((type) => !isAccessorAllowed(mode, type));
 }
 
-type PortalModeTx = Pick<Prisma.TransactionClient, 'patientPortalAccount' | 'auditLog' | 'appointmentRequest' | 'notification'>;
+type PortalModeTx = Pick<Prisma.TransactionClient, 'patientPortalAccount' | 'portalActivationToken' | 'auditLog' | 'appointmentRequest' | 'notification'>;
 
 // Estados del paciente en los que el portal queda cerrado (art. 32 LOPDGDD para BLOCKED).
 export const PORTAL_CLOSED_PATIENT_STATUSES = ['ARCHIVED', 'BLOCKED'] as const;
@@ -84,6 +84,11 @@ export async function applyPortalAccessModeChange(
 ): Promise<{ revokedAccountIds: string[] }> {
   const { workspaceId, actorId, patientId, previousMode, newMode } = params;
   const incompatible = incompatibleAccessorTypes(newMode);
+
+  // Un cambio de modo anula los códigos sin usar, también los de cuentas pendientes.
+  if (previousMode !== newMode) {
+    await tx.portalActivationToken.updateMany({ where: { workspaceId, patientId, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
+  }
 
   let revokedAccountIds: string[] = [];
   if (incompatible.length > 0) {

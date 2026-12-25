@@ -486,16 +486,21 @@ async function main() {
   // del DTO (mayúscula, minúscula y número). Pase lo que pase, el finally desactiva las cuentas y
   // archiva el paciente: el smoke no deja accesos vivos.
   const portalPassword = 'Aa1' + randomBytes(18).toString('base64url');
+  const portalEmail = `smoke-portal-${stamp}@example.test`;
   let cleanupError = null;
   try {
-    console.log('10/11 Habilitar portal del paciente y de un tutor (modo SHARED, dos cuentas)');
+    console.log('10/11 Preparar el portal del paciente y de un tutor (modo SHARED, dos cuentas) y activar la del paciente con su código');
     await req(`/patients/${patient.id}`, { method: 'PATCH', body: { portalAccessMode: 'SHARED' } });
-    const ownAccount = await req(`/patients/${patient.id}/portal-account`, { method: 'POST', body: { email: `smoke-portal-${stamp}@example.test`, temporaryPassword: portalPassword, accessorType: 'PATIENT' } });
-    const guardianAccount = await req(`/patients/${patient.id}/portal-account`, { method: 'POST', body: { email: `smoke-tutor-${stamp}@example.test`, temporaryPassword: portalPassword, accessorType: 'GUARDIAN', guardianName: 'Tutor Ficticio', guardianRelationship: 'padre' } });
+    const ownAccount = await req(`/patients/${patient.id}/portal-account`, { method: 'POST', body: { email: portalEmail, accessorType: 'PATIENT' } });
+    const guardianAccount = await req(`/patients/${patient.id}/portal-account`, { method: 'POST', body: { email: `smoke-tutor-${stamp}@example.test`, accessorType: 'GUARDIAN', guardianName: 'Tutor Ficticio', guardianRelationship: 'padre' } });
     assert(ownAccount.id && guardianAccount.id && ownAccount.id !== guardianAccount.id, 'No se crearon dos cuentas de portal distintas');
     const portalAccounts = await req(`/patients/${patient.id}/portal-accounts`);
     assert(portalAccounts.length === 2, `Se esperaban 2 cuentas de portal y hay ${portalAccounts.length}`);
     assert(portalAccounts.some(x => x.accessorType === 'PATIENT') && portalAccounts.some(x => x.accessorType === 'GUARDIAN'), 'Faltan la cuenta del paciente o la del tutor');
+    const { activation } = await req(`/patients/${patient.id}/portal-accounts/${ownAccount.id}/activation-code`, { method: 'POST', body: { email: portalEmail } });
+    const info = await req('/public/portal-signup/activation-info', { method: 'POST', body: { token: activation.token } });
+    assert(info.email === portalEmail && info.isReset === false && info.notices, 'activation-info no devolvió la cuenta y sus textos');
+    await req('/public/portal-signup/activate', { method: 'POST', body: { token: activation.token, password: portalPassword, privacyNoticeAcknowledged: true, portalTermsAccepted: true, ...info.notices } });
 
     console.log('11/11 Pasar a PATIENT_ONLY (revoca al tutor), revocar portal y archivar paciente de prueba');
     await req(`/patients/${patient.id}`, { method: 'PATCH', body: { portalAccessMode: 'PATIENT_ONLY' } });
@@ -507,7 +512,7 @@ async function main() {
     try { await req(`/patients/${patient.id}/portal-account`, { method: 'DELETE' }); } catch (error) { if (!/: 404 /.test(String(error.message))) cleanupError = error; }
     try {
       const left = await req(`/patients/${patient.id}/portal-accounts`);
-      if (left.some(x => x.isActive !== false)) cleanupError ??= new Error('Quedan cuentas de portal activas tras desactivarlas');
+      if (left.some(x => x.status !== 'DISABLED')) cleanupError ??= new Error('Quedan cuentas de portal activas tras desactivarlas');
     } catch (error) { cleanupError ??= error; }
     try { await req(`/patients/${patient.id}`, { method: 'DELETE' }); } catch (error) { cleanupError ??= error; }
     if (cleanupError) console.error(`   limpieza del portal: ${cleanupError.message}`);

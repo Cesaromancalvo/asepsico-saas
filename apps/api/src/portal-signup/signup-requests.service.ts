@@ -1,15 +1,14 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import * as bcrypt from 'bcryptjs';
-import { randomBytes } from 'crypto';
 import { PrismaService } from '../database/prisma.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { assertStaffRole } from '../common/auth/assert-staff-role';
 import { decryptModel, encryptModelData } from '../common/crypto/clinical-crypto';
-import { isClinicalProfile } from '../clinical-access/clinical-access.service';
+import { ClinicalAccessService, isClinicalProfile } from '../clinical-access/clinical-access.service';
 import { assertNoActiveDemoMembers } from '../patients/demo-workspace.util';
 import { accessModesAllowing, isAccessorAllowed, isPatientPortalOpen, PORTAL_CLOSED_PATIENT_STATUSES } from '../portal/portal-access-mode.util';
 import { BulkRejectSignupRequestsDto, LinkSignupRequestDto, LinkWarning, SubmitSignupRequestDto } from './dto/portal-signup.dto';
+import { accountAlreadyExists, emailUnavailable, errorCode, pendingAccountData } from './portal-account.rules';
 import { PortalActivationService } from './portal-activation.service';
 import {
   ageInYears, hashToken, isoDay, MAX_PENDING_REQUESTS_PER_PROFESSIONAL, MAX_REQUESTS_PER_LINK_PER_HOUR, MIN_SIGNUP_AGE_YEARS,
@@ -23,12 +22,9 @@ type DecryptedRequest = {
   privacyNoticeVersion: string; portalTermsVersion: string; acknowledgedAt: Date; createdAt: Date; expiresAt: Date;
 };
 
-/** Mismo texto que la activación manual: no revela que el correo es de otro paciente u otra consulta. */
 /** Solo dígitos, sin prefijo de España, para comparar teléfonos escritos de distinta forma. */
 const digits = (value: string | null | undefined) => (value ?? '').replace(/\D/g, '').replace(/^0034|^34(?=\d{9}$)/, '');
 const sameEmail = (a: string | null | undefined, b: string | null | undefined) => Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
-
-const EMAIL_UNAVAILABLE = 'Ese correo no puede usarse para esta cuenta de portal; indica otro correo';
 
 /** Motivos de rechazo al vincular (lista cerrada, van a la auditoría sin datos personales). */
 type LinkRejection = 'CONFIRMATION_REQUIRED' | 'PATIENT_CLOSED' | 'ACCESS_MODE_NOT_ALLOWED' | 'PATIENT_UNDER_MIN_AGE_OR_NO_BIRTHDATE' | 'IDENTITY_MISMATCH' | 'PATIENT_ALREADY_HAS_ACCOUNT' | 'EMAIL_UNAVAILABLE';
@@ -47,7 +43,7 @@ type LinkRejection = 'CONFIRMATION_REQUIRED' | 'PATIENT_CLOSED' | 'ACCESS_MODE_N
  */
 @Injectable()
 export class SignupRequestsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly access: ClinicalAccessService) {}
 
   // ------------------------------------------------------------------ público
   async submit(dto: SubmitSignupRequestDto) {
@@ -226,53 +222,43 @@ export class SignupRequestsService {
         message: 'El nombre, los apellidos o la fecha de nacimiento de la solicitud no coinciden con la ficha. Revísalos con el paciente o crea un paciente nuevo.',
       }));
     }
-    const liveAccount = await this.prisma.patientPortalAccount.findFirst({
-      where: { workspaceId, patientId: patient.id, accessorType: 'PATIENT', OR: [{ isActive: true }, { pendingActivation: true }] },
-      select: { id: true },
-    });
-    if (liveAccount) {
-      return reject('PATIENT_ALREADY_HAS_ACCOUNT', new ConflictException({
-        statusCode: 409, code: 'PORTAL_ACCOUNT_ALREADY_EXISTS', message: 'Este paciente ya tiene cuenta de portal (o una pendiente de activar). Rechaza la solicitud.',
-      }));
-    }
+    // También si está desactivada: se sigue por la cuenta que existe, nunca con una segunda.
+    if (await this.ownAccount(this.prisma, workspaceId, patient.id)) return reject('PATIENT_ALREADY_HAS_ACCOUNT', accountAlreadyExists());
 
-    // Condición de Argos (suplantación): diferencias con la ficha y un portal desactivado antes
-    // exigen confirmación explícita, que queda auditada. Sin confirmarlas → 409 con la lista.
+    // Condición de Argos (suplantación): diferencias con la ficha exigen confirmación
+    // explícita, que queda auditada. Sin confirmarlas → 409 con la lista.
     const warnings: LinkWarning[] = [];
     if (!sameEmail(patient.email, request.email)) warnings.push('EMAIL_MISMATCH');
     if (request.phone && digits(patient.phone) !== digits(request.phone)) warnings.push('PHONE_MISMATCH');
-    const disabledBefore = await this.prisma.patientPortalAccount.findFirst({
-      where: { workspaceId, patientId: patient.id, accessorType: 'PATIENT', isActive: false, pendingActivation: false },
-      select: { id: true },
-    });
-    if (disabledBefore) warnings.push('PORTAL_PREVIOUSLY_DISABLED');
     const confirmed = new Set(dto.confirmWarnings ?? []);
     if (warnings.some((w) => !confirmed.has(w))) {
       return reject('CONFIRMATION_REQUIRED', new ConflictException({
         statusCode: 409, code: 'PORTAL_SIGNUP_CONFIRMATION_REQUIRED', warnings,
-        message: 'Comprueba en persona la identidad del paciente: hay diferencias con la ficha o tuvo el portal desactivado. Confírmalo para continuar.',
+        message: 'Comprueba en persona la identidad del paciente: hay diferencias con la ficha. Confírmalo para continuar.',
       }), { warnings });
     }
 
-    if (await this.emailTaken(request.email)) return reject('EMAIL_UNAVAILABLE', new BadRequestException(EMAIL_UNAVAILABLE));
+    if (await this.emailTaken(request.email)) return reject('EMAIL_UNAVAILABLE', emailUnavailable());
 
-    return this.withEmailRace(() => this.prisma.$transaction(async (tx) => {
+    const decision = this.withEmailRace(() => this.prisma.$transaction(async (tx) => {
       if (warnings.length) {
         await tx.auditLog.create({
           data: {
             workspaceId, actorId: actor.sub, action: 'PORTAL_SIGNUP_WARNINGS_CONFIRMED', entityType: 'PortalSignupRequest', entityId: request.id,
-            metadata: { patientId: patient.id, warnings, previousAccountId: disabledBefore?.id ?? null },
+            metadata: { patientId: patient.id, warnings },
           },
         });
       }
       return this.finalize(tx, actor, request, patient.id, 'LINKED');
     }));
+    // Otra persona le abrió una cuenta entre la comprobación y la transacción: mismo rechazo, auditado.
+    return decision.catch((error) => (errorCode(error) === 'PORTAL_ACCOUNT_ALREADY_EXISTS' ? reject('PATIENT_ALREADY_HAS_ACCOUNT', error) : Promise.reject(error)));
   }
 
   /** Aceptar creando un paciente nuevo con los datos de la solicitud. */
   async acceptCreatingPatient(workspaceId: string, actor: AuthUser, requestId: string) {
     const request = await this.loadForDecision(workspaceId, actor, requestId);
-    if (await this.emailTaken(request.email)) throw new BadRequestException(EMAIL_UNAVAILABLE);
+    if (await this.emailTaken(request.email)) throw emailUnavailable();
 
     return this.withEmailRace(() => this.prisma.$transaction(async (tx) => {
       await assertNoActiveDemoMembers(tx, workspaceId);
@@ -359,6 +345,11 @@ export class SignupRequestsService {
     return request;
   }
 
+  /** Cuenta del propio paciente, en cualquier estado. */
+  private ownAccount(db: Pick<Tx, 'patientPortalAccount'>, workspaceId: string, patientId: string) {
+    return db.patientPortalAccount.findFirst({ where: { workspaceId, patientId, accessorType: 'PATIENT' }, select: { id: true } });
+  }
+
   private async emailTaken(email: string) {
     return Boolean(await this.prisma.patientPortalAccount.findFirst({ where: { email: email.toLowerCase().trim() }, select: { id: true } }));
   }
@@ -367,38 +358,41 @@ export class SignupRequestsService {
     try {
       return await fn();
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new BadRequestException(EMAIL_UNAVAILABLE);
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw emailUnavailable();
       throw error;
     }
   }
 
-  /** Dentro de la transacción: consume la solicitud, crea la cuenta pendiente y el enlace de activación, y audita. */
+  /**
+   * Dentro de la transacción: consume la solicitud, crea la cuenta pendiente y audita. El código solo se emite
+   * si quien acepta trata al paciente; si no, `activation` es null y lo dará su profesional.
+   */
   private async finalize(tx: Tx, actor: AuthUser, request: DecryptedRequest, patientId: string, mode: 'LINKED' | 'CREATED') {
     const { workspaceId } = request;
     const now = new Date();
-    // Compare-and-set sobre el paciente, como la activación manual.
+    // Compare-and-set sobre el paciente, y fila bloqueada hasta el final: sus cuentas no cambian mientras tanto.
     const { count: patientOk } = await tx.patient.updateMany({
       where: { id: patientId, workspaceId, deletedAt: null, status: { notIn: [...PORTAL_CLOSED_PATIENT_STATUSES] }, portalAccessMode: { in: accessModesAllowing('PATIENT') } },
       data: { updatedAt: now },
     });
     if (!patientOk) throw new ConflictException('El estado del paciente ha cambiado; recarga y vuelve a intentarlo');
 
+    const treats = await this.access.lockTreating(tx, workspaceId, actor, patientId);
+    if (await this.ownAccount(tx, workspaceId, patientId)) throw accountAlreadyExists();
+
     // Consumo de la solicitud: si otra persona la resolvió a la vez, count 0 → 409 y nada se confirma.
     const { count: consumed } = await tx.portalSignupRequest.deleteMany({ where: { id: request.id, workspaceId, expiresAt: { gt: now } } });
     if (!consumed) throw new ConflictException('La solicitud ya se ha resuelto o ha caducado');
 
-    // Contraseña aleatoria que nadie conoce: la cuenta no sirve hasta canjear el enlace de activación.
-    const unusableHash = await bcrypt.hash(randomBytes(32).toString('base64url'), 10);
     const account = await tx.patientPortalAccount.create({
       data: {
-        workspaceId, patientId, email: request.email.toLowerCase().trim(), passwordHash: unusableHash, accessorType: 'PATIENT',
-        isActive: false, pendingActivation: true, mustChangePassword: false,
+        workspaceId, patientId, email: request.email.toLowerCase().trim(), accessorType: 'PATIENT', ...(await pendingAccountData(false)),
         privacyNoticeVersion: request.privacyNoticeVersion, privacyNoticeAcknowledgedAt: request.acknowledgedAt,
         portalTermsVersion: request.portalTermsVersion, portalTermsAcceptedAt: request.acknowledgedAt,
       },
       select: { id: true },
     });
-    const activation = await PortalActivationService.issue(tx, { workspaceId, patientId, portalAccountId: account.id, actorId: actor.sub });
+    const issued = treats ? await PortalActivationService.issue(tx, { workspaceId, patientId, portalAccountId: account.id, actorId: actor.sub, purposeLabel: 'activar' }) : null;
 
     await tx.auditLog.create({
       data: {
@@ -409,11 +403,11 @@ export class SignupRequestsService {
     await tx.auditLog.create({
       data: {
         workspaceId, actorId: actor.sub, action: 'PORTAL_SIGNUP_REQUEST_ACCEPTED', entityType: 'PortalSignupRequest', entityId: request.id,
-        metadata: { mode, patientId, professionalId: request.professionalId, intakeLinkId: request.intakeLinkId, activationTokenId: activation.activationTokenId },
+        metadata: { mode, patientId, professionalId: request.professionalId, intakeLinkId: request.intakeLinkId, activationTokenId: issued?.activationTokenId ?? null },
       },
     });
     // Condición de Argos: el enlace se entrega SOLO en persona (QR o código en la pantalla de la
     // consulta). Nunca se envía al correo ni al teléfono de la solicitud: aquí no hay envío alguno.
-    return { patientId, portalAccountId: account.id, activation: { token: activation.token, expiresAt: activation.expiresAt, delivery: 'IN_PERSON_ONLY' as const } };
+    return { patientId, portalAccountId: account.id, activation: issued?.activation ?? null };
   }
 }

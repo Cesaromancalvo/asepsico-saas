@@ -1,9 +1,8 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { Response } from 'express';
 import { randomBytes } from 'crypto';
-import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
-import { CsrfGuard, PortalCsrfGuard } from '../common/guards/csrf.guard';
-import { ChangePortalPasswordDto, EnablePortalDto, PortalLoginDto } from './dto/portal.dto';
+import { PortalCsrfGuard } from '../common/guards/csrf.guard';
+import { ChangePortalPasswordDto, PortalLoginDto } from './dto/portal.dto';
 import { SaveTaskProgressDto } from './dto/task-response.dto';
 import { RequestDeletionDto } from './dto/request-deletion.dto';
 import { CSRF_COOKIE, PORTAL_CSRF_COOKIE } from '../auth/cookie.util';
@@ -64,13 +63,4 @@ export class PortalController {
     this.setSessionCookies(res, accessToken);
     return { ok:true };
   }
-
-  @Get('patients/:patientId/portal-accounts') @UseGuards(JwtAuthGuard)
-  listAccounts(@Req() req:any, @Param('patientId') patientId:string) { return this.service.listAccounts(req.user.workspaceId, req.user, patientId); }
-
-  @Post('patients/:patientId/portal-account') @UseGuards(JwtAuthGuard, CsrfGuard)
-  enable(@Req() req:any,@Param('patientId') patientId:string,@Body() dto:EnablePortalDto){ return this.service.enable(req.user.workspaceId,req.user,patientId,dto); }
-
-  @Delete('patients/:patientId/portal-account') @UseGuards(JwtAuthGuard, CsrfGuard)
-  disable(@Req() req:any,@Param('patientId') patientId:string){ return this.service.disable(req.user.workspaceId,req.user,patientId); }
 }

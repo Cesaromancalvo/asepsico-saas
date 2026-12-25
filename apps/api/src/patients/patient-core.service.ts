@@ -9,6 +9,7 @@ import { UpdatePatientDto } from './dto/update-patient.dto';
 import { ListPatientsQueryDto } from './dto/list-patients-query.dto';
 import { PATIENT_VIEW_SELECT, assertCanWriteConsultationReason, projectSelect, toPatientView } from './patient-view.util';
 import { NON_MODIFIABLE_STATUSES, updatePatientScoped } from './patient-write.util';
+import { errorCode, treatingOnly } from '../portal-signup/portal-account.rules';
 import { applyPortalAccessModeChange } from '../portal/portal-access-mode.util';
 import { ClinicalAccessService } from '../clinical-access/clinical-access.service';
 import { assertNoActiveDemoMembers } from './demo-workspace.util';
@@ -421,6 +422,11 @@ export class PatientCoreService {
   ) {
     assertStaffRole(actor);
     await this.assertConsultationReasonWrite(workspaceId, actor, dto);
+    // En el alta aún no lo trata nadie: queda el modo por defecto y después lo cambia quien trate.
+    if (dto.portalAccessMode && dto.portalAccessMode !== 'PATIENT_ONLY') {
+      await this.clinicalAccess.auditDenied(workspaceId, actor, 'portal-access-mode', actor.role === 'ASSISTANT' ? 'ROLE' : 'NO_PROCESS');
+      throw treatingOnly();
+    }
     return this.prisma.$transaction(async (tx) => {
       // Fuera del entorno demo, nada de pacientes reales con cuentas demo activas (409).
       await assertNoActiveDemoMembers(tx, workspaceId);
@@ -473,7 +479,7 @@ export class PatientCoreService {
     // Escritura y auditoría en la misma transacción: si falla la auditoría no se confirma
     // la modificación (mismo patrón que create()). Si cambia portalAccessMode, la revocación
     // de cuentas de portal incompatibles y su auditoría van también aquí dentro.
-    await this.prisma.$transaction(async (tx) => {
+    const updated = this.prisma.$transaction(async (tx) => {
       let previousMode: string | undefined;
       if (dto.portalAccessMode !== undefined) {
         // Primero se bloquea la fila del paciente (UPDATE sin cambio de negocio) y después se lee
@@ -482,6 +488,8 @@ export class PatientCoreService {
         await tx.patient.updateMany({ where: { id, workspaceId }, data: { updatedAt: new Date() } });
         const locked = await tx.patient.findFirst({ where: { id, workspaceId }, select: { portalAccessMode: true } });
         previousMode = locked?.portalAccessMode;
+        // Decide quién puede tener cuenta: solo lo cambia quien trata al paciente.
+        if (previousMode !== dto.portalAccessMode && !(await this.clinicalAccess.lockTreating(tx, workspaceId, actor, id))) throw treatingOnly();
       }
 
       // Guard de estado en el propio UPDATE: si entre assertActive y la escritura el paciente
@@ -521,6 +529,10 @@ export class PatientCoreService {
           newMode: dto.portalAccessMode,
         });
       }
+    });
+    await updated.catch(async (error) => {
+      if (errorCode(error) === 'PORTAL_TREATING_ONLY') await this.clinicalAccess.auditDenied(workspaceId, actor, 'portal-access-mode', actor.role === 'ASSISTANT' ? 'ROLE' : 'NO_PROCESS', id);
+      throw error;
     });
 
     return this.get(workspaceId, actor, id);

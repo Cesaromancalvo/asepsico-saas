@@ -5,6 +5,8 @@ import { validate } from 'class-validator';
 import * as bcrypt from 'bcryptjs';
 import { fakeClinicalDb } from './support/fake-clinical-db';
 import { IntakeLinksService } from '../src/portal-signup/intake-links.service';
+import { ClinicalAccessService } from '../src/clinical-access/clinical-access.service';
+import { PortalAccountsService } from '../src/portal-signup/portal-accounts.service';
 import { SignupRequestsService } from '../src/portal-signup/signup-requests.service';
 import { PortalActivationService } from '../src/portal-signup/portal-activation.service';
 import { PortalSignupController, PublicPortalSignupController } from '../src/portal-signup/portal-signup.controller';
@@ -70,8 +72,9 @@ const rows = (prisma: any, model: string) => prisma.__store[model] as any[];
 const audits = (prisma: any, action?: string) => rows(prisma, 'auditLog').filter((a) => !action || a.action === action);
 const services = (prisma: any) => ({
   links: new IntakeLinksService(prisma),
-  requests: new SignupRequestsService(prisma),
+  requests: new SignupRequestsService(prisma, new ClinicalAccessService(prisma)),
   activation: new PortalActivationService(prisma),
+  accounts: new PortalAccountsService(prisma, new ClinicalAccessService(prisma)),
 });
 
 const body = (token: string, extra: Record<string, unknown> = {}) => ({
@@ -246,10 +249,10 @@ describe('Antiabuso: spam de solicitudes', () => {
     expect(audits(prisma, 'PORTAL_SIGNUP_REQUEST_DROPPED')[0].metadata.reason).toBe('PENDING_LIMIT');
   });
 
-  it('límite por IP en los dos endpoints públicos (ThrottlerGuard)', () => {
+  it('límite por IP en los tres endpoints públicos (ThrottlerGuard)', () => {
     const proto = PublicPortalSignupController.prototype as any;
-    for (const handler of [proto.submit, proto.activate]) {
-      expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBeLessThanOrEqual(10);
+    for (const [handler, limit] of [[proto.submit, 10], [proto.activate, 10], [proto.activationInfo, 30]]) {
+      expect(Reflect.getMetadata('THROTTLER:LIMITdefault', handler)).toBeLessThanOrEqual(limit);
       expect(Reflect.getMetadata('THROTTLER:TTLdefault', handler)).toBeGreaterThanOrEqual(60 * 60_000);
     }
   });
@@ -257,7 +260,7 @@ describe('Antiabuso: spam de solicitudes', () => {
   it('los endpoints de personal llevan JwtAuthGuard; los públicos no exponen nada más', () => {
     const guards = Reflect.getMetadata('__guards__', PortalSignupController) ?? [];
     expect(guards.map((g: any) => g.name)).toContain('JwtAuthGuard');
-    expect(Object.getOwnPropertyNames(PublicPortalSignupController.prototype).filter((n) => n !== 'constructor').sort()).toEqual(['activate', 'submit']);
+    expect(Object.getOwnPropertyNames(PublicPortalSignupController.prototype).filter((n) => n !== 'constructor').sort()).toEqual(['activate', 'activationInfo', 'submit']);
   });
 });
 
@@ -392,12 +395,12 @@ describe('Aceptar vinculando a un paciente existente', () => {
       privacyNoticeVersion: PORTAL_SIGNUP_NOTICE_VERSIONS.privacyNotice, portalTermsVersion: PORTAL_SIGNUP_NOTICE_VERSIONS.portalTerms,
     });
     const [activation] = rows(prisma, 'portalActivationToken');
-    expect(activation.tokenHash).toBe(hashToken(result.activation.token));
-    expect(JSON.stringify(rows(prisma, 'portalActivationToken'))).not.toContain(result.activation.token);
-    expect(activation.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(72 * 3_600_000);
+    expect(activation.tokenHash).toBe(hashToken(result.activation!.token));
+    expect(JSON.stringify(rows(prisma, 'portalActivationToken'))).not.toContain(result.activation!.token);
+    expect(activation.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(3_600_000);
     expect(audits(prisma, 'PORTAL_ACCOUNT_ENABLED')[0].metadata).toMatchObject({ patientId: 'p1', origin: 'QR_SIGNUP', professionalId: 't-a' });
     expect(audits(prisma, 'PORTAL_SIGNUP_REQUEST_ACCEPTED')[0].metadata).toMatchObject({ mode: 'LINKED', patientId: 'p1' });
-    expect(JSON.stringify(audits(prisma))).not.toContain(result.activation.token);
+    expect(JSON.stringify(audits(prisma))).not.toContain(result.activation!.token);
     // No puede entrar todavía: la cuenta pendiente no inicia sesión.
     await expect(new PortalService(prisma, { signAsync: jest.fn() } as any).login({ email: 'lucia.ficticia@example.com', password: 'Cualquiera1234' })).rejects.toThrow();
   });
@@ -421,6 +424,9 @@ describe('Aceptar creando un paciente nuevo', () => {
     expect(patient.birthDate.toISOString().slice(0, 10)).toBe(ADULT_BIRTH);
     expect(audits(prisma, 'PATIENT_CREATED')[0].metadata).toMatchObject({ origin: 'QR_SIGNUP' });
     expect(rows(prisma, 'patientPortalAccount')[0]).toMatchObject({ patientId: result.patientId, pendingActivation: true, isActive: false });
+    // No trata al paciente: la cuenta queda pendiente y el código lo da su profesional.
+    expect(result.activation).toBeNull();
+    expect(rows(prisma, 'portalActivationToken')).toHaveLength(0);
   });
 });
 
@@ -429,8 +435,9 @@ describe('Enlace de activación: un solo uso, caducidad, revocación', () => {
   async function accepted() {
     const prisma = seed();
     const { requestId } = await pendingRequest(prisma);
-    const result = await services(prisma).requests.acceptLinkingPatient(WS, owner, requestId, { patientId: 'p1' });
-    return { prisma, token: result.activation.token };
+    const result = await services(prisma).requests.acceptLinkingPatient(WS, therapistA, requestId, { patientId: 'p1' });
+    const issue = () => services(prisma).accounts.issueCode(WS, therapistA, 'p1', result.portalAccountId, { email: 'lucia.ficticia@example.com' });
+    return { prisma, token: result.activation!.token, issue };
   }
   const PASSWORD = 'NuevaClave2026x';
   const invalidCode = async (promise: Promise<unknown>) => codeOf(await promise.catch((e) => e));
@@ -447,13 +454,13 @@ describe('Enlace de activación: un solo uso, caducidad, revocación', () => {
   });
 
   it('reutilizado, caducado, inexistente y anterior a un reenvío → el mismo 400 genérico', async () => {
-    const { prisma, token } = await accepted();
+    const { prisma, token, issue } = await accepted();
     expect(await invalidCode(services(prisma).activation.redeem({ token: 'Q'.repeat(43), password: PASSWORD }))).toBe('PORTAL_ACTIVATION_INVALID');
 
     rows(prisma, 'portalActivationToken')[0].expiresAt = new Date(Date.now() - 1000);
     expect(await invalidCode(services(prisma).activation.redeem({ token, password: PASSWORD }))).toBe('PORTAL_ACTIVATION_INVALID');
 
-    const reissued = await services(prisma).activation.reissue(WS, therapistA, 'p1');
+    const reissued = await issue();
     rows(prisma, 'portalActivationToken')[0].expiresAt = new Date(Date.now() + 3_600_000); // aunque no hubiera caducado: revocado
     expect(await invalidCode(services(prisma).activation.redeem({ token, password: PASSWORD }))).toBe('PORTAL_ACTIVATION_INVALID');
 
@@ -464,7 +471,7 @@ describe('Enlace de activación: un solo uso, caducidad, revocación', () => {
 
   it('desactivar el portal o bloquear al paciente invalida el enlace', async () => {
     const first = await accepted();
-    await new PortalService(first.prisma, {} as any).disable(WS, owner, 'p1');
+    await services(first.prisma).accounts.disable(WS, owner, 'p1');
     expect(await invalidCode(services(first.prisma).activation.redeem({ token: first.token, password: PASSWORD }))).toBe('PORTAL_ACTIVATION_INVALID');
 
     const second = await accepted();
@@ -472,13 +479,6 @@ describe('Enlace de activación: un solo uso, caducidad, revocación', () => {
     expect(await invalidCode(services(second.prisma).activation.redeem({ token: second.token, password: PASSWORD }))).toBe('PORTAL_ACTIVATION_INVALID');
     expect(rows(second.prisma, 'patientPortalAccount')[0].isActive).toBe(false);
     expect(rows(second.prisma, 'portalActivationToken')[0].usedAt ?? null).toBeNull();
-  });
-
-  it('reenviar el enlace: THERAPIST solo de pacientes que trata; otro espacio 404', async () => {
-    const { prisma } = await accepted();
-    await expect(services(prisma).activation.reissue(WS, therapistB, 'p1')).rejects.toBeInstanceOf(NotFoundException);
-    await expect(services(prisma).activation.reissue('ws-2', ownerWs2, 'p1')).rejects.toBeInstanceOf(NotFoundException);
-    await expect(services(prisma).activation.reissue(WS, assistant, 'p1')).resolves.toMatchObject({ activation: { token: expect.any(String) } });
   });
 
   it('DTO de activación: misma política de contraseña que el cambio de contraseña', async () => {
