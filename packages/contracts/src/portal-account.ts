@@ -13,6 +13,15 @@ export type PortalAccessorType = 'PATIENT' | 'GUARDIAN';
 export type PortalAccountStatus = 'PENDING' | 'ACTIVE' | 'DISABLED';
 
 /**
+ * Por qué quien pregunta no puede dar el código. Si hay varios motivos, el primero de esta lista.
+ * PATIENT_CLOSED: paciente archivado o con los datos bloqueados. ACCESS_MODE: el modo de acceso del paciente
+ * no admite esa cuenta. GUARDIAN_NOT_AVAILABLE: las cuentas de tutor aún no se pueden activar, salvo las de
+ * pacientes de ejemplo en el entorno de demostración. OTHER_ACCOUNT: está desactivada y el paciente ya usa
+ * otra. NOT_TREATING: no lo trata, o su proceso está en pausa o cerrado.
+ */
+export type PortalCodeBlockedReason = 'PATIENT_CLOSED' | 'ACCESS_MODE' | 'GUARDIAN_NOT_AVAILABLE' | 'OTHER_ACCOUNT' | 'NOT_TREATING';
+
+/**
  * GET /patients/:patientId/portal-accounts → PortalAccountContract[] (OWNER, ADMIN, ASSISTANT, o quien trata;
  * a otro THERAPIST, 403). Es también la respuesta de preparar y de cambiar el correo. Fechas ISO.
  */
@@ -23,10 +32,12 @@ export interface PortalAccountContract {
   guardianName: string | null;
   guardianRelationship: string | null;
   status: PortalAccountStatus;
-  /** Alguien ha podido entrar alguna vez con ella: su correo ya solo lo cambia quien trata. */
+  /** Alguna vez se entró con ella o se canjeó un código, aunque ahora esté PENDING: su correo solo lo cambia quien trata. */
   used: boolean;
   /** Lo que puede hacer QUIEN PREGUNTA. La API lo vuelve a comprobar en cada acción. */
   canIssueCode: boolean;
+  /** null si, y solo si, canIssueCode es true. */
+  codeBlockedReason: PortalCodeBlockedReason | null;
   canChangeEmail: boolean;
   /** Caducidad del código vigente sin usar; null si no hay ninguno. Nunca se devuelve el código. */
   codeExpiresAt: string | null;
@@ -59,7 +70,7 @@ export interface PreparePortalAccountBody {
  * PATCH /patients/:patientId/portal-accounts/:accountId/email → PortalAccountContract.
  * Sin usar: OWNER, ADMIN, ASSISTANT, o quien trata. Ya usada: solo quien trata (403 PORTAL_TREATING_ONLY).
  * Cierra la cuenta al momento, también en sesiones abiertas: queda PENDING, sin contraseña ni códigos
- * vigentes. Con el mismo correo no cambia nada.
+ * vigentes. Con el mismo correo no cambia nada. Avisa a los demás profesionales que tratan al paciente.
  */
 export interface ChangePortalAccountEmailBody { email: string }
 
@@ -75,6 +86,7 @@ export interface PortalActivationCode { token: string; expiresAt: string; delive
 /**
  * POST /patients/:patientId/portal-accounts/:accountId/activation-code (sin cuerpo; solo quien trata).
  * Los demás, 403 PORTAL_TREATING_ONLY, también con acceso excepcional o con el proceso en pausa o cerrado.
+ * Avisa a los demás profesionales que tratan al paciente. Al usarse, cae cualquier sesión anterior.
  */
 export interface PortalActivationCodeResult {
   portalAccountId: string;
@@ -101,8 +113,9 @@ export interface PortalActivationInfoContract {
   /** Ya tenía contraseña: «elige una contraseña nueva». */
   isReset: boolean;
   /**
-   * Textos que debe leer y aceptar antes de elegir contraseña (casillas desmarcadas); null si ya constan.
-   * Las versiones se devuelven tal cual en PortalActivateAccountBody.
+   * Textos de la cuenta preparada en la consulta, que debe leer y aceptar antes de elegir contraseña
+   * (casillas desmarcadas). null si ya constan, si vino del alta por QR o si es de un tutor (sin texto propio
+   * todavía: no se registra ninguna aceptación). Las versiones se devuelven tal cual en PortalActivateAccountBody.
    */
   notices: { privacyNoticeVersion: string; portalTermsVersion: string } | null;
 }
@@ -127,7 +140,7 @@ export interface PortalActivateAccountBody {
 
 /** `code` del cuerpo del error. El texto de `message` se puede mostrar tal cual. */
 export type PortalAccountErrorCode =
-  /** 403: solo quien trata al paciente. */
+  /** 403: solo quien trata al paciente. También al cambiar `portalAccessMode` en PATCH /patients/:id. */
   | 'PORTAL_TREATING_ONLY'
   /** 409: el paciente ya tiene su cuenta. */
   | 'PORTAL_ACCOUNT_ALREADY_EXISTS'
@@ -135,6 +148,8 @@ export type PortalAccountErrorCode =
   | 'PORTAL_EMAIL_UNAVAILABLE'
   /** 400: el modo de acceso del paciente no admite ese tipo de cuenta. */
   | 'PORTAL_ACCESS_MODE_NOT_ALLOWED'
+  /** 409: las cuentas de tutor todavía no se pueden activar. */
+  | 'PORTAL_GUARDIAN_NOT_AVAILABLE'
   /** 400: paciente archivado o con los datos bloqueados. */
   | 'PORTAL_PATIENT_CLOSED'
   /** 409: algo cambió mientras se guardaba; recargar. */
