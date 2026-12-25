@@ -50,6 +50,9 @@ export default function PortalSignupsPage() {
   const [linking, setLinking] = useState<SignupRequest | null>(null);
   const [accepted, setAccepted] = useState<Accepted | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  const pendingRef = useRef<HTMLHeadingElement>(null);
+  // La lista se acorta al aceptar: se lleva a la explicación, que si no queda fuera de la vista en el móvil.
+  useEffect(() => { if (pending) pendingRef.current?.focus(); }, [pending]);
   const [confirmBulk, setConfirmBulk] = useState(false);
 
   const isAdmin = isAdminRole(viewer?.role);
@@ -195,7 +198,7 @@ export default function PortalSignupsPage() {
         <p className={status ? 'patient-save-state' : 'bk-live'} role="status" aria-live="polite">{status}</p>
         {pending && (
           <section className="patient-card pa-pending" aria-labelledby="pa-pending-title">
-            <h2 id="pa-pending-title">La cuenta de {pending.name} queda pendiente</h2>
+            <h2 id="pa-pending-title" ref={pendingRef} tabIndex={-1}>La cuenta de {pending.name} queda pendiente</h2>
             <p>El código para que elija su contraseña se lo da el profesional que le atiende, desde «Portal del paciente» en su ficha. Hace falta que tenga un proceso activo.</p>
             <div className="pa-actions">
               <Link className="button secondary" href={patientHref(pending.patientId, 'portal')}>Ver su acceso al portal</Link>

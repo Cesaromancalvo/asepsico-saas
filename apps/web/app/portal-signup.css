@@ -127,6 +127,8 @@
 .pa-email{margin:4px 0;color:var(--ink);font-size:var(--fs-lg);font-weight:600;line-height:1.35}
 .portal-login .pa-email{padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-soft);color:var(--ink)}
 .pa-pending{margin-bottom:16px}
+.pa-pending h2{scroll-margin-top:190px}
+.pa-pending h2:focus{outline:none}
 
 /* ---------- Baja de miembros ---------- */
 .mr-row{grid-template-columns:minmax(0,1.5fr) minmax(0,.7fr) minmax(0,1fr) minmax(120px,auto)}
