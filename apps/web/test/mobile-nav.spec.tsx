@@ -150,3 +150,15 @@ it('se cierra al elegir, con «Cerrar», tocando fuera, con Escape y al pasar de
   }
   expect(mockClose).toHaveBeenCalledWith(false);
 });
+
+it('al cerrar, el foco vuelve a «Más» aunque el navegador no lo enfoque al pulsarlo (Safari)', async () => {
+  const focus = jest.fn();
+  mockViewer = { userId: 'u', role: 'OWNER', firstName: 'Marta', lastName: 'Ficticia' };
+  view = mount(<Sidebar />, (type) => (type === 'button' ? { focus } : type === 'dialog' ? { open: false, showModal: () => undefined, close: () => undefined } : { focus: () => undefined }));
+  await view.settle();
+  await press(more());
+  expect(focus).not.toHaveBeenCalled();
+  part('dialog', 'mobile-more').props.onClose({});
+  await view.settle();
+  expect(focus).toHaveBeenCalledTimes(1);
+});

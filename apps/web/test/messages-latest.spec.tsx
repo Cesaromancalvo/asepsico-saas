@@ -414,6 +414,44 @@ describe('Mensajes con respuestas desordenadas', () => {
     expect(draft()).toBe('Sin enviar');
   });
 
+  it('si la búsqueda cierra la conversación cuyo envío ha fallado, el aviso sigue a la vista y dice de quién es', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    await write('Para Ana');
+    await submit();
+    await searchFor('Ber');
+    await pending('/messages/a', 'POST').answer({ message: 'La conversación está cerrada' }, 400);
+    expect(shown()).not.toContain('Ana Ficticia. La conversación está cerrada'); // aún se ve su hilo: ahí
+    expect(shown()).toContain('La conversación está cerrada');
+    await pending('/messages?q=Ber').answer([row('b')]);
+    expect(shown()).toContain('No se ha enviado tu mensaje a Ana Ficticia. La conversación está cerrada');
+    await choose('b');
+    expect(shown()).not.toContain('Ana Ficticia');
+  });
+
+  it('archivar mientras se busca: se cierra, y la lista es la de la última búsqueda', async () => {
+    await open();
+    await pending('/messages/a').answer(thread('a'));
+    view.find('button', (_p, text) => text === 'Archivar').props.onClick();
+    await view.settle();
+    await searchFor('Ana');
+    const early = pending('/messages?q=Ana');
+    await pending('/messages/a', 'PATCH').answer();
+    await pending('/messages?q=Ana').answer([row('a')]); // la búsqueda, de antes de archivarla, llega primero
+    expect(early.done).toBe(true);
+    await pending('/messages?q=Ana').answer([]);
+    expect(shown()).toContain('Selecciona una conversación');
+    expect(shown()).not.toContain('Ana Ficticia');
+  });
+
+  it.each([['quien la trata', false, false], ['quien solo conserva la lectura', true, true]])('al abrirla deja de contar los mensajes sin leer: %s', async (_name, readOnly, counted) => {
+    rows = [row('a', { unreadCount: 1 }), row('b')];
+    await open();
+    expect(shown()).toContain('1 sin leer');
+    await pending('/messages/a').answer({ ...thread('a'), readOnly });
+    expect(shown().includes('1 sin leer')).toBe(counted);
+  });
+
   describe('la conversación del paciente de la ficha está archivada', () => {
     beforeEach(async () => {
       rows = [row('b')];
