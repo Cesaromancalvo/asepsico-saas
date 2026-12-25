@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req, Use
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
-import { CsrfGuard } from '../common/guards/csrf.guard';
+import { CsrfGuard, PortalCsrfGuard } from '../common/guards/csrf.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PortalGuard } from '../portal/portal.guard';
 import { AppointmentRequestsService } from './appointment-requests.service';
@@ -103,22 +103,22 @@ export class PortalBookingController {
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   listRequests(@Req() req: any) { return this.booking.listRequests(req.portalUser); }
 
-  @Post('requests') @UseGuards(PortalGuard, CsrfGuard, PortalRateLimitGuard)
+  @Post('requests') @UseGuards(PortalGuard, PortalCsrfGuard, PortalRateLimitGuard)
   @PortalRateLimit(WRITES_PER_HOUR)
   @Throttle({ default: { limit: 20, ttl: 3_600_000 } })
   create(@Req() req: any, @Body() dto: PortalCreateRequestDto) { return this.booking.createRequest(req.portalUser, dto); }
 
-  @Post('requests/reschedule') @UseGuards(PortalGuard, CsrfGuard, PortalRateLimitGuard)
+  @Post('requests/reschedule') @UseGuards(PortalGuard, PortalCsrfGuard, PortalRateLimitGuard)
   @PortalRateLimit(WRITES_PER_HOUR)
   @Throttle({ default: { limit: 20, ttl: 3_600_000 } })
   reschedule(@Req() req: any, @Body() dto: PortalRescheduleRequestDto) { return this.booking.rescheduleRequest(req.portalUser, dto); }
 
-  @Post('requests/cancel') @UseGuards(PortalGuard, CsrfGuard, PortalRateLimitGuard)
+  @Post('requests/cancel') @UseGuards(PortalGuard, PortalCsrfGuard, PortalRateLimitGuard)
   @PortalRateLimit(WRITES_PER_HOUR)
   @Throttle({ default: { limit: 20, ttl: 3_600_000 } })
   cancel(@Req() req: any, @Body() dto: PortalCancelRequestDto) { return this.booking.cancelRequest(req.portalUser, dto); }
 
-  @Post('requests/:id/withdraw') @UseGuards(PortalGuard, CsrfGuard)
+  @Post('requests/:id/withdraw') @UseGuards(PortalGuard, PortalCsrfGuard)
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   withdraw(@Req() req: any, @Param('id') id: string) { return this.booking.withdraw(req.portalUser, id); }
 }

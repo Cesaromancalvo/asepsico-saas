@@ -4,6 +4,8 @@ import { randomBytes } from 'crypto';
 export const ACCESS_COOKIE = 'access_token';
 export const REFRESH_COOKIE = 'refresh_token';
 export const CSRF_COOKIE = 'csrf_token';
+/** CSRF propio del portal del paciente (lo emite PortalController). */
+export const PORTAL_CSRF_COOKIE = 'portal_csrf_token';
 
 const isProd = process.env.NODE_ENV === 'production';
 

@@ -426,11 +426,22 @@ describe('Portal cookies with the web on another subdomain (salida de Vercel)',(
     expect(access.o).toMatchObject({ httpOnly:true, path:'/api/v1/portal' });
   });
 
-  it('logout clears csrf_token on the same domain it was set (otherwise the browser keeps it)',()=>{
+  it('portal_csrf_token has the same scope and a different value',async()=>{
+    process.env.COOKIE_DOMAIN='.example.test';
+    const {cookies,res}=fakeRes();
+    await new PortalController(service).login({email:'p@example.com',password:'Password1234'} as any,res);
+    const [shared,own]=['csrf_token','portal_csrf_token'].map(name=>cookies.find(c=>c.n===name));
+    expect(own.o).toEqual(shared.o);
+    expect(own.v).toHaveLength(43);
+    expect(own.v).not.toBe(shared.v);
+  });
+
+  it('logout clears portal_csrf_token on the same domain it was set, and leaves the shared csrf_token',()=>{
     process.env.COOKIE_DOMAIN='.example.test';
     const {cleared,res}=fakeRes();
     new PortalController(service).logout(res);
-    expect(cleared.find(c=>c.n==='csrf_token').o).toMatchObject({ domain:'.example.test', path:'/' });
+    expect(cleared.find(c=>c.n==='portal_csrf_token').o).toMatchObject({ domain:'.example.test', path:'/' });
+    expect(cleared.some(c=>c.n==='csrf_token')).toBe(false);
   });
 
   it('without COOKIE_DOMAIN (local) csrf_token stays host-only',async()=>{

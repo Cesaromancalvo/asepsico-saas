@@ -113,13 +113,13 @@ describe('Portal con contraseña temporal', () => {
   const changeIt = () => call('PATCH /portal/password', { currentPassword: TEMPORARY, newPassword: OWN });
   /** Cookies que deja una respuesta, como las guardaría el navegador. */
   const jar = (res: any) => (res.headers['set-cookie'] as unknown as string[]).filter((c) => !/Expires=Thu, 01 Jan 1970/.test(c));
-  const useCookies = (res: any) => { cookie = jar(res).map((c) => c.split(';')[0]).join('; ').replace(/csrf_token=[^;]*/, `csrf_token=${CSRF}`); };
+  const useCookies = (res: any) => { cookie = jar(res).map((c) => c.split(';')[0]).join('; ').replace(/(?<![\w])csrf_token=[^;]*/, `csrf_token=${CSRF}`); };
   const login = (password: string) => request(app.getHttpServer()).post('/api/v1/portal/auth/login').send({ email: 'p@example.test', password });
 
   it('al cambiarla, el token anterior deja de valer en todas las rutas y no se devuelve en el cuerpo', async () => {
     const res = await changeIt();
     expect(res.body).toEqual({ ok: true });
-    expect(jar(res).map((c) => c.split('=')[0]).sort()).toEqual(['csrf_token', 'portal_access_token']);
+    expect(jar(res).map((c) => c.split('=')[0]).sort()).toEqual(['csrf_token', 'portal_access_token', 'portal_csrf_token']);
     for (const { route } of portalRoutes) expect({ route, status: (await call(route)).status }).toEqual({ route, status: 401 });
   });
 

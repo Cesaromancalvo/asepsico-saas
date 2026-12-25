@@ -243,7 +243,8 @@ describeDb('Cierre de sesión (PostgreSQL real)', () => {
       const staff = await signIn();
       const res = await portalLogout(CSRF);
       expect(res.status).toBeLessThan(300);
-      expect(cleared(res)).toEqual(['csrf_token', 'portal_access_token']);
+      // csrf_token puede ser la de la sesión profesional: no se toca.
+      expect(cleared(res)).toEqual(['portal_access_token', 'portal_csrf_token']);
       expect(await works(staff.refreshToken)).toBe(true);
     });
 
