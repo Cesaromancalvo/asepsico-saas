@@ -16,6 +16,7 @@ import { treatingAccessStub } from './support/clinical-access-fixture';
 import { WaitlistService } from '../src/waitlist/waitlist.service';
 import { ExceptionalAccessService } from '../src/exceptional-access/exceptional-access.service';
 import { issueFormToken } from '../src/waitlist/waitlist-crypto';
+import { ClinicalAccessService } from '../src/clinical-access/clinical-access.service';
 import { SignupRequestsService } from '../src/portal-signup/signup-requests.service';
 import { IntakeLinksService } from '../src/portal-signup/intake-links.service';
 import { PORTAL_SIGNUP_NOTICE_VERSIONS } from '../src/portal-signup/portal-signup.config';
@@ -135,7 +136,7 @@ const CASES: Case[] = [
   { name: 'Waitlist.submit', writes: { waitlistEntry: ['name', 'email', 'tools', 'phone'] },
     run: (p) => new WaitlistService(p).submit({ name: 'Profesional Ficticia', email: 'ficticia@example.com', phone: '+34 600 000 001', situation: 'SELF_EMPLOYED', tools: text('herramientas'), source: 'INSTAGRAM', privacyAccepted: true, privacyPolicyVersion: 'lista-espera-v8', formToken: issueFormToken(Date.now() - 10_000) } as any) },
   { name: 'PortalSignup.submit', writes: { portalSignupRequest: ['firstName', 'lastName', 'email', 'phone', 'birthDate'] },
-    run: (p) => new SignupRequestsService(p).submit({ token: 'A'.repeat(43), firstName: 'Nombre', lastName: 'Ficticio', email: 'alta@example.com', phone: '600000000', birthDate: '1990-01-01', privacyNoticeAcknowledged: true, portalTermsAccepted: true, privacyNoticeVersion: PORTAL_SIGNUP_NOTICE_VERSIONS.privacyNotice, portalTermsVersion: PORTAL_SIGNUP_NOTICE_VERSIONS.portalTerms } as any) },
+    run: (p) => new SignupRequestsService(p, new ClinicalAccessService(p)).submit({ token: 'A'.repeat(43), firstName: 'Nombre', lastName: 'Ficticio', email: 'alta@example.com', phone: '600000000', birthDate: '1990-01-01', privacyNoticeAcknowledged: true, portalTermsAccepted: true, privacyNoticeVersion: PORTAL_SIGNUP_NOTICE_VERSIONS.privacyNotice, portalTermsVersion: PORTAL_SIGNUP_NOTICE_VERSIONS.portalTerms } as any) },
   { name: 'PortalIntakeLinks.rotate', writes: { portalIntakeLink: ['tokenEncrypted'] },
     run: (p) => new IntakeLinksService(p).rotate('ws-1', owner, 'me') },
 ];

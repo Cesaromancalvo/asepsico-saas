@@ -3,6 +3,7 @@ import {
   PortalSignupCleanupService, SIGNUP_CLEANUP_INTERVAL_MS, SIGNUP_CLEANUP_STARTUP_DELAY_MS,
 } from '../src/portal-signup/portal-signup-cleanup.service';
 import { PortalSignupModule } from '../src/portal-signup/portal-signup.module';
+import { ClinicalAccessService } from '../src/clinical-access/clinical-access.service';
 import { SignupRequestsService } from '../src/portal-signup/signup-requests.service';
 import { audits, pendingRequest, rows, seed } from './support/portal-signup-fixture';
 
@@ -81,7 +82,7 @@ describe('PortalSignupCleanupService', () => {
     await pendingRequest(prisma);
     await pendingRequest(prisma, undefined, { email: 'otra@example.com' });
     rows(prisma, 'portalSignupRequest')[0].expiresAt = new Date(Date.now() - 1000);
-    service = new PortalSignupCleanupService(new SignupRequestsService(prisma));
+    service = new PortalSignupCleanupService(new SignupRequestsService(prisma, new ClinicalAccessService(prisma)));
     await service.runOnce();
     await service.runOnce();
     expect(rows(prisma, 'portalSignupRequest')).toHaveLength(1);

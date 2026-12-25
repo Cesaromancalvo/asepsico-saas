@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, INestApplication, UnauthorizedException, ValidationPipe } from '@nestjs/common';
+import { ForbiddenException, INestApplication, UnauthorizedException, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import * as cookieParser from 'cookie-parser';
@@ -20,11 +20,6 @@ function prismaMock(){const p:any={
 const jwt:any={signAsync:jest.fn().mockResolvedValue('portal-token')};
 
 describe('Patient portal security',()=>{
-  it('blocks therapists from provisioning portal accounts',async()=>{
-    const service=new PortalService(prismaMock(),jwt);
-    await expect(service.enable('ws-1',{sub:'t1',role:'THERAPIST'},'p1',{email:'p@example.com',temporaryPassword:'Password1234'} as any)).rejects.toBeInstanceOf(ForbiddenException);
-  });
-
   it('uses a generic error for unknown credentials',async()=>{
     const prisma=prismaMock(); prisma.patientPortalAccount.findFirst.mockResolvedValue(null);
     const service=new PortalService(prisma,jwt);
@@ -78,109 +73,13 @@ describe('Patient portal usability persistence',()=>{
 });
 
 // ---------------------------------------------------------------------------------------------
-// A1 / B2: enable() respeta Patient.portalAccessMode y no cambia el tipo de una cuenta existente.
-// Datos ficticios.
-// ---------------------------------------------------------------------------------------------
-describe('Portal enable() respects portalAccessMode',()=>{
-  const staff={sub:'u-admin',role:'ADMIN'};
-  function enablePrisma(portalAccessMode:string, existing:any=null){
-    const prisma=prismaMock();
-    prisma.patient.findFirst.mockResolvedValue({id:'p1',workspaceId:'ws-1',portalAccessMode});
-    prisma.patientPortalAccount.findUnique.mockResolvedValue(existing);
-    prisma.patientPortalAccount.create.mockImplementation(async({data}:any)=>({id:'acc-new',patientId:data.patientId,accessorType:data.accessorType,isActive:true}));
-    prisma.patientPortalAccount.updateMany.mockResolvedValue({count:1});
-    prisma.patientPortalAccount.findFirst.mockResolvedValue({id:existing?.id,patientId:'p1',accessorType:existing?.accessorType,isActive:true});
-    return prisma;
-  }
-  const dto=(accessorType:'PATIENT'|'GUARDIAN',email='ficticio@example.com')=>({email,temporaryPassword:'Password1234',accessorType,guardianName:accessorType==='GUARDIAN'?'Tutor Ficticio':undefined} as any);
-
-  it('PATIENT_ONLY rejects a GUARDIAN account with 400, creates nothing and audits the rejection without the email',async()=>{
-    const prisma=enablePrisma('PATIENT_ONLY');
-    await expect(new PortalService(prisma,jwt).enable('ws-1',staff,'p1',dto('GUARDIAN','tutor.ficticio@example.com'))).rejects.toBeInstanceOf(BadRequestException);
-    expect(prisma.patientPortalAccount.create).not.toHaveBeenCalled();
-    expect(prisma.patientPortalAccount.updateMany).not.toHaveBeenCalled();
-    expect(prisma.auditLog.create).toHaveBeenCalledWith({data:expect.objectContaining({workspaceId:'ws-1',action:'PORTAL_ACCOUNT_ENABLE_REJECTED',entityId:'p1',metadata:expect.objectContaining({accessorType:'GUARDIAN',portalAccessMode:'PATIENT_ONLY'})})});
-    expect(JSON.stringify(prisma.auditLog.create.mock.calls)).not.toContain('example.com');
-    expect(JSON.stringify(prisma.auditLog.create.mock.calls)).not.toContain('Tutor Ficticio');
-  });
-
-  it('GUARDIAN_ONLY rejects a PATIENT account with 400',async()=>{
-    const prisma=enablePrisma('GUARDIAN_ONLY');
-    await expect(new PortalService(prisma,jwt).enable('ws-1',staff,'p1',dto('PATIENT'))).rejects.toBeInstanceOf(BadRequestException);
-    expect(prisma.patientPortalAccount.create).not.toHaveBeenCalled();
-  });
-
-  it('SHARED allows both PATIENT and GUARDIAN accounts',async()=>{
-    const prisma=enablePrisma('SHARED');
-    const service=new PortalService(prisma,jwt);
-    await expect(service.enable('ws-1',staff,'p1',dto('PATIENT','paciente.ficticio@example.com'))).resolves.toEqual(expect.objectContaining({accessorType:'PATIENT'}));
-    await expect(service.enable('ws-1',staff,'p1',dto('GUARDIAN','tutor.ficticio@example.com'))).resolves.toEqual(expect.objectContaining({accessorType:'GUARDIAN'}));
-    expect(prisma.patientPortalAccount.create).toHaveBeenCalledTimes(2);
-  });
-
-  it('rejects reactivating the email of a PATIENT account as GUARDIAN (and vice versa)',async()=>{
-    const existingPatient={id:'acc-1',patientId:'p1',workspaceId:'ws-1',accessorType:'PATIENT',isActive:false};
-    let prisma=enablePrisma('SHARED',existingPatient);
-    await expect(new PortalService(prisma,jwt).enable('ws-1',staff,'p1',dto('GUARDIAN'))).rejects.toBeInstanceOf(BadRequestException);
-    expect(prisma.patientPortalAccount.updateMany).not.toHaveBeenCalled();
-    expect(prisma.patientPortalAccount.update).not.toHaveBeenCalled();
-    expect(prisma.auditLog.create).toHaveBeenCalledWith({data:expect.objectContaining({action:'PORTAL_ACCOUNT_ENABLE_REJECTED',metadata:expect.objectContaining({reason:'ACCESSOR_TYPE_MISMATCH'})})});
-
-    prisma=enablePrisma('SHARED',{...existingPatient,accessorType:'GUARDIAN'});
-    await expect(new PortalService(prisma,jwt).enable('ws-1',staff,'p1',dto('PATIENT'))).rejects.toBeInstanceOf(BadRequestException);
-    expect(prisma.patientPortalAccount.updateMany).not.toHaveBeenCalled();
-    expect(prisma.patientPortalAccount.update).not.toHaveBeenCalled();
-  });
-
-  it('C1: if the access mode changes between the read and the transaction, enable(GUARDIAN) -> 409 with no account and no audit',async()=>{
-    const prisma=enablePrisma('SHARED');
-    // El compare-and-set sobre el paciente no encuentra fila: el modo ya no admite tutores.
-    prisma.patient.updateMany.mockResolvedValue({count:0});
-    await expect(new PortalService(prisma,jwt).enable('ws-1',staff,'p1',dto('GUARDIAN'))).rejects.toBeInstanceOf(ConflictException);
-    expect(prisma.patient.updateMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({id:'p1',workspaceId:'ws-1',deletedAt:null,portalAccessMode:{in:['GUARDIAN_ONLY','SHARED']}})}));
-    expect(prisma.patientPortalAccount.create).not.toHaveBeenCalled();
-    expect(prisma.patientPortalAccount.updateMany).not.toHaveBeenCalled();
-    expect(prisma.auditLog.create).not.toHaveBeenCalled();
-  });
-
-  it.each(['BLOCKED','ARCHIVED'])('H2: enable() on a %s patient is rejected without creating an account',async(status)=>{
-    const prisma=enablePrisma('SHARED');
-    prisma.patient.findFirst.mockResolvedValue({id:'p1',workspaceId:'ws-1',portalAccessMode:'SHARED',status});
-    await expect(new PortalService(prisma,jwt).enable('ws-1',staff,'p1',dto('PATIENT'))).rejects.toBeInstanceOf(BadRequestException);
-    expect(prisma.patientPortalAccount.create).not.toHaveBeenCalled();
-    expect(prisma.patientPortalAccount.updateMany).not.toHaveBeenCalled();
-  });
-
-  it('H2: the compare-and-set of enable() also requires a patient that is neither archived nor blocked',async()=>{
-    const prisma=enablePrisma('SHARED');
-    await new PortalService(prisma,jwt).enable('ws-1',staff,'p1',dto('PATIENT'));
-    expect(prisma.patient.updateMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({deletedAt:null,status:{notIn:['ARCHIVED','BLOCKED']}})}));
-  });
-
-  it('uses a generic message when the email belongs to another patient or workspace',async()=>{
-    const prisma=enablePrisma('SHARED',{id:'acc-x',patientId:'p-otro',workspaceId:'ws-otro',accessorType:'PATIENT',isActive:true});
-    const error:any=await new PortalService(prisma,jwt).enable('ws-1',staff,'p1',dto('PATIENT')).catch(e=>e);
-    expect(error).toBeInstanceOf(BadRequestException);
-    expect(String(error.message)).not.toMatch(/otro paciente|workspace|consulta/i);
-    expect(prisma.patientPortalAccount.create).not.toHaveBeenCalled();
-  });
-
-  it('reactivating an existing account of the same type is scoped by id, workspaceId and patientId',async()=>{
-    const prisma=enablePrisma('SHARED',{id:'acc-1',patientId:'p1',workspaceId:'ws-1',accessorType:'GUARDIAN',isActive:false});
-    await new PortalService(prisma,jwt).enable('ws-1',staff,'p1',dto('GUARDIAN'));
-    expect(prisma.patientPortalAccount.update).not.toHaveBeenCalled();
-    expect(prisma.patientPortalAccount.updateMany).toHaveBeenCalledWith(expect.objectContaining({where:{id:'acc-1',workspaceId:'ws-1',patientId:'p1'},data:expect.objectContaining({isActive:true,accessorType:'GUARDIAN'})}));
-  });
-});
-
-// ---------------------------------------------------------------------------------------------
 // A2: cambiar portalAccessMode (PATCH /patients/:id) revoca las cuentas incompatibles en la
 // MISMA transacción que el cambio de modo, y lo audita. El doble de Prisma simula la
 // transacción: las escrituras hechas vía `tx` solo se confirman si el callback termina bien;
 // las hechas directamente sobre `prisma` (fuera de transacción) se confirman al momento.
 // ---------------------------------------------------------------------------------------------
 type Account={id:string;workspaceId:string;patientId:string;accessorType:'PATIENT'|'GUARDIAN';isActive:boolean};
-function transactionalPrisma(initialMode:string, accounts:Account[], opts:{failAuditAction?:string}={}){
+function transactionalPrisma(initialMode:string, accounts:Account[], opts:{failAuditAction?:string;treats?:boolean}={}){
   let state={patient:{id:'p1',workspaceId:'ws-1',status:'ACTIVE',portalAccessMode:initialMode,firstName:'Paciente',lastName:'Ficticio',consultationReason:null as any},accounts:accounts.map(a=>({...a})),audit:[] as any[]};
   const clone=(s:typeof state)=>({patient:{...s.patient},accounts:s.accounts.map(a=>({...a})),audit:[...s.audit]});
   const matches=(a:Account,where:any)=>Object.entries(where).every(([k,v]:any)=>{
@@ -202,6 +101,10 @@ function transactionalPrisma(initialMode:string, accounts:Account[], opts:{failA
         return {count:1};
       }),
     },
+    // Quien cambia el modo trata al paciente (proceso ACTIVO); sin él, 403.
+    workspaceMember:{findFirst:jest.fn(async()=>({role:'ADMIN',isClinician:opts.treats!==false}))},
+    $queryRaw:jest.fn(async()=>(opts.treats===false?[]:[{id:'proc-1'}])),
+    portalActivationToken:{updateMany:jest.fn().mockResolvedValue({count:0})},
     patientPortalAccount:{
       findMany:jest.fn(async({where}:any)=>get().accounts.filter(a=>matches(a,where)).map(a=>({id:a.id}))),
       updateMany:jest.fn(async({where,data}:any)=>{const hit=get().accounts.filter(a=>matches(a,where)); hit.forEach(a=>Object.assign(a,data)); return {count:hit.length};}),
@@ -277,6 +180,26 @@ describe('Changing portalAccessMode revokes incompatible portal accounts',()=>{
     expect(s.audit).toHaveLength(0);
   });
 
+  it('quien no trata al paciente no cambia el modo: 403 auditado y nada cambia; con el mismo modo no se bloquea',async()=>{
+    const {prisma,state}=transactionalPrisma('SHARED',accountsShared(),{treats:false});
+    const service=new PatientCoreService(prisma);
+    const error:any=await service.update('ws-1',admin,'p1',{portalAccessMode:'PATIENT_ONLY',phone:'611111111'} as any).catch(e=>e);
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect(error.getResponse().code).toBe('PORTAL_TREATING_ONLY');
+    expect(state().patient).toMatchObject({portalAccessMode:'SHARED'});
+    expect((state().patient as any).phone).toBeUndefined();
+    expect(state().accounts.every(a=>a.isActive)).toBe(true);
+    expect(state().audit).toEqual([expect.objectContaining({action:'CLINICAL_ACCESS_DENIED',entityId:'p1',metadata:{resource:'portal-access-mode',reason:'NO_PROCESS',role:'ADMIN'}})]);
+    await service.update('ws-1',admin,'p1',{portalAccessMode:'SHARED',phone:'611111111'} as any);
+    expect((state().patient as any).phone).toBe('611111111');
+  });
+
+  it('el cambio de modo anula los códigos sin usar del paciente en la misma transacción',async()=>{
+    const {prisma}=transactionalPrisma('SHARED',accountsShared());
+    await new PatientCoreService(prisma).update('ws-1',admin,'p1',{portalAccessMode:'PATIENT_ONLY'} as any);
+    expect(prisma.lastTx.portalActivationToken.updateMany).toHaveBeenCalledWith({where:{workspaceId:'ws-1',patientId:'p1',usedAt:null,revokedAt:null},data:{revokedAt:expect.any(Date)}});
+  });
+
   it('an update without portalAccessMode does not touch portal accounts',async()=>{
     const {prisma,state}=transactionalPrisma('SHARED',accountsShared());
     await new PatientCoreService(prisma).update('ws-1',admin,'p1',{phone:'600000000'} as any);
@@ -295,12 +218,20 @@ describe('POST /patients persists portalAccessMode',()=>{
     return {tx,prisma:{$transaction:jest.fn(async(cb:any)=>cb(tx))} as any};
   }
 
-  it('stores the requested mode and audits only the mode name, in the same transaction',async()=>{
+  it('al crear la ficha solo se admite el modo por defecto: otro modo → 403 auditado y sin paciente',async()=>{
     const {tx,prisma}=createPrisma();
-    const created:any=await new PatientCoreService(prisma).create('ws-1',admin,{firstName:'Paciente',lastName:'Ficticio',email:'paciente.ficticio@example.com',portalAccessMode:'SHARED'} as any);
-    expect(tx.patient.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({workspaceId:'ws-1',portalAccessMode:'SHARED'})}));
-    expect(created.portalAccessMode).toBe('SHARED');
-    expect(tx.auditLog.create).toHaveBeenCalledWith({data:expect.objectContaining({action:'PATIENT_CREATED',entityId:'p-new',metadata:{portalAccessMode:'SHARED'}})});
+    prisma.auditLog={create:jest.fn()};
+    const error:any=await new PatientCoreService(prisma).create('ws-1',admin,{firstName:'Paciente',lastName:'Ficticio',portalAccessMode:'SHARED'} as any).catch(e=>e);
+    expect(error.getResponse().code).toBe('PORTAL_TREATING_ONLY');
+    expect(tx.patient.create).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({data:expect.objectContaining({action:'CLINICAL_ACCESS_DENIED',metadata:expect.objectContaining({resource:'portal-access-mode'})})});
+  });
+
+  it('PATIENT_ONLY explícito se guarda y se audita solo el nombre del modo',async()=>{
+    const {tx,prisma}=createPrisma();
+    await new PatientCoreService(prisma).create('ws-1',admin,{firstName:'Paciente',lastName:'Ficticio',email:'paciente.ficticio@example.com',portalAccessMode:'PATIENT_ONLY'} as any);
+    expect(tx.patient.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({workspaceId:'ws-1',portalAccessMode:'PATIENT_ONLY'})}));
+    expect(tx.auditLog.create).toHaveBeenCalledWith({data:expect.objectContaining({action:'PATIENT_CREATED',entityId:'p-new',metadata:{portalAccessMode:'PATIENT_ONLY'}})});
     expect(JSON.stringify(tx.auditLog.create.mock.calls)).not.toContain('example.com');
   });
 
@@ -350,7 +281,8 @@ describe('PortalGuard rejects revoked or no-longer-allowed accounts with a still
     app.setGlobalPrefix('api/v1');
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));
-    await app.init();
+    // Un solo puerto para toda la suite (con init(), supertest abre uno por petición).
+    await app.listen(0,'127.0.0.1');
   });
   afterAll(()=>app.close());
   beforeEach(()=>{ Object.values(service).forEach((fn:any)=>fn.mockClear()); });

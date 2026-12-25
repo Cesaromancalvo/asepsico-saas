@@ -185,6 +185,20 @@ export class ClinicalAccessService {
   }
 
   /**
+   * ¿Trata el actor al paciente AHORA? Dentro de la transacción de quien llama y con sus procesos
+   * bloqueados: si otro cambio los está pausando, cerrando o reasignando, espera a su resultado, y hasta el
+   * fin de esta transacción no pueden cambiar. Misma regla que TREATING (el acceso excepcional no cuenta).
+   * No audita: la denegación la decide y la audita quien llama.
+   */
+  async lockTreating(tx: Pick<Prisma.TransactionClient, 'workspaceMember' | '$queryRaw'>, workspaceId: string, actor: AuthUser, patientId: string): Promise<boolean> {
+    if (!actor?.sub || !workspaceId || !patientId || NON_CLINICAL_ROLES.has(actor.role)) return false;
+    const member = await tx.workspaceMember.findFirst({ where: { workspaceId, userId: actor.sub, status: 'ACTIVE' }, select: { role: true, isClinician: true } });
+    if (!member || !isClinicalProfile({ role: member.role, isClinician: member.isClinician === true })) return false;
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "ClinicalProcess" WHERE "workspaceId" = ${workspaceId} AND "patientId" = ${patientId} AND "therapistId" = ${actor.sub} AND "status" = 'ACTIVE' ORDER BY "id" FOR SHARE`;
+    return rows.length > 0;
+  }
+
+  /**
    * Exige acceso de LECTURA: TREATING, o FORMER_AUTHOR (el llamador DEBE filtrar entonces por
    * autor con `scope`). Solo para endpoints que saben acotar a lo propio.
    */

@@ -1,6 +1,8 @@
 import { fakeClinicalDb } from './fake-clinical-db';
 import { IntakeLinksService } from '../../src/portal-signup/intake-links.service';
 import { SignupRequestsService } from '../../src/portal-signup/signup-requests.service';
+import { ClinicalAccessService } from '../../src/clinical-access/clinical-access.service';
+import { PortalAccountsService } from '../../src/portal-signup/portal-accounts.service';
 import { PortalActivationService } from '../../src/portal-signup/portal-activation.service';
 import { PORTAL_SIGNUP_NOTICE_VERSIONS } from '../../src/portal-signup/portal-signup.config';
 
@@ -43,8 +45,9 @@ export const rows = (prisma: any, model: string) => (prisma.__store[model] ?? []
 export const audits = (prisma: any, action?: string) => rows(prisma, 'auditLog').filter((a) => !action || a.action === action);
 export const services = (prisma: any) => ({
   links: new IntakeLinksService(prisma),
-  requests: new SignupRequestsService(prisma),
+  requests: new SignupRequestsService(prisma, new ClinicalAccessService(prisma)),
   activation: new PortalActivationService(prisma),
+  accounts: new PortalAccountsService(prisma, new ClinicalAccessService(prisma)),
 });
 
 export const body = (token: string, extra: Record<string, unknown> = {}) => ({

@@ -164,6 +164,9 @@ export function fakeClinicalDb(seed: Partial<Store>) {
     if (values.length) prisma.__locks.push(String(values[0]));
     return 1;
   });
+  // ClinicalAccessService.lockTreating: procesos ACTIVOS del profesional, en el orden de sus parámetros.
+  prisma.$queryRaw = jest.fn(async (_sql: TemplateStringsArray, workspaceId: string, patientId: string, therapistId: string) =>
+    find('clinicalProcess', { workspaceId, patientId, therapistId, status: 'ACTIVE' }).map(({ id }) => ({ id })));
   prisma.__store = store;
   return prisma;
 }

@@ -98,7 +98,7 @@ describeDb('Activación del E1 (PostgreSQL real)', () => {
     app.setGlobalPrefix('api/v1');
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     jwt = new JwtService({ secret: getJwtSecret(), signOptions: { expiresIn: '15m' } });
   });
 

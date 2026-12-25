@@ -1,6 +1,8 @@
 import { BadRequestException, ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { PatientsService } from '../src/patients/patients.service';
+import { ClinicalAccessService } from '../src/clinical-access/clinical-access.service';
+import { PortalAccountsService } from '../src/portal-signup/portal-accounts.service';
 import { PortalService } from '../src/portal/portal.service';
 import { decryptField } from '../src/common/crypto/field-encryption';
 
@@ -615,29 +617,11 @@ describe('Portal: lecturas y escrituras acotadas por workspace, auditoría trans
     });
   });
 
-  describe('enable / disable (personal de la consulta)', () => {
-    it('reactivar una cuenta existente escribe acotado por workspace y paciente y audita en la transacción', async () => {
-      const prisma = prismaMock({ patientPortalAccount: [account({ isActive: false })] });
-      await new PortalService(prisma, jwt).enable('ws-1', owner, 'patient-1', { email: 'paciente@example.com', temporaryPassword: 'Temporal12345' } as any);
-      expect(prisma.patientPortalAccount.update).not.toHaveBeenCalled();
-      expect(prisma.patientPortalAccount.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: expect.objectContaining({ id: 'pa-1', workspaceId: 'ws-1', patientId: 'patient-1' }),
-      }));
-      expect(prisma.__rows('patientPortalAccount')[0].isActive).toBe(true);
-      expect(prisma.__rows('auditLog')).toEqual([expect.objectContaining({ action: 'PORTAL_ACCOUNT_ENABLED' })]);
-    });
-
-    it('enable: si auditLog.create falla, la cuenta no queda creada', async () => {
-      const prisma = prismaMock();
-      prisma.auditLog.create.mockRejectedValueOnce(new Error('auditoría caída'));
-      await expect(new PortalService(prisma, jwt).enable('ws-1', owner, 'patient-1', { email: 'nuevo@example.com', temporaryPassword: 'Temporal12345' } as any)).rejects.toThrow('auditoría caída');
-      expect(prisma.__rows('patientPortalAccount')).toHaveLength(0);
-    });
-
+  describe('disable (personal de la consulta)', () => {
     it('disable: si auditLog.create falla, la cuenta sigue activa', async () => {
       const prisma = prismaMock({ patientPortalAccount: [account()] });
       prisma.auditLog.create.mockRejectedValueOnce(new Error('auditoría caída'));
-      await expect(new PortalService(prisma, jwt).disable('ws-1', owner, 'patient-1')).rejects.toThrow('auditoría caída');
+      await expect(new PortalAccountsService(prisma, new ClinicalAccessService(prisma)).disable('ws-1', owner, 'patient-1')).rejects.toThrow('auditoría caída');
       expect(prisma.__rows('patientPortalAccount')[0].isActive).toBe(true);
     });
   });

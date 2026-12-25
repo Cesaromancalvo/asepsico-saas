@@ -16,8 +16,8 @@ export const SIGNUP_REQUEST_TTL_MS = 14 * 24 * 60 * 60_000;
 export const MAX_PENDING_REQUESTS_PER_PROFESSIONAL = 20;
 /** Solicitudes como máximo por QR y hora (las siguientes se descartan en silencio). */
 export const MAX_REQUESTS_PER_LINK_PER_HOUR = 10;
-/** Vida del enlace de activación (poner contraseña) que se entrega al aceptar la solicitud. */
-export const ACTIVATION_TTL_MS = 72 * 60 * 60_000;
+/** Vida del código con el que el paciente elige su contraseña. */
+export const ACTIVATION_TTL_MS = 60 * 60_000;
 /**
  * Lex Psi 20/10 (alta-qr-textos v1): alta por QR solo para mayores de 18 en el piloto; 16–17 por
  * activación manual en persona hasta que el abogado responda (Q2). Decisión del Jefe: se puede
@@ -35,9 +35,14 @@ export const PORTAL_SIGNUP_NOTICE_VERSIONS = {
   portalTerms: 'portal-normas-uso-v1.0-borrador-2026-10-20',
 } as const;
 
+/** Información art. 13 de la cuenta preparada en la consulta (sin solicitud por QR). La devuelve activation-info. */
+export const PORTAL_CLINIC_NOTICE_VERSION = 'portal-alta-consulta-art13-v1.1-borrador-2026-12-25';
+
 /** Límites por IP (ThrottlerGuard global; la clave es req.ip, ver trust proxy en main.ts). */
 export const SIGNUP_SUBMIT_THROTTLE = { default: { limit: 10, ttl: 60 * 60_000 } };
 export const ACTIVATION_THROTTLE = { default: { limit: 10, ttl: 60 * 60_000 } };
+/** Consultar qué cuenta abre un código (no lo gasta). */
+export const ACTIVATION_INFO_THROTTLE = { default: { limit: 30, ttl: 60 * 60_000 } };
 
 /** Respuesta ÚNICA del envío público: idéntica con token válido, inválido, rotado o descartado. */
 export const SIGNUP_ACCEPTED_RESPONSE = Object.freeze({
