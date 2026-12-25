@@ -99,7 +99,7 @@ describeDb('Panel privado de la lista de espera (PLATFORM_ADMIN, PostgreSQL real
     app.setGlobalPrefix('api/v1');
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     // Firma con el secreto de PERSONAL (app.get(JwtService) podría devolver el del portal).
     jwt = new JwtService({ secret: getJwtSecret(), signOptions: { expiresIn: '15m' } });
   });
