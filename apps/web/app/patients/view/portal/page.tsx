@@ -189,7 +189,7 @@ function PortalAccess({ id }: { id: string }) {
             <p>Úsalo si pierde el móvil o crees que ha entrado otra persona. Corta al momento la cuenta del paciente y las de sus tutores, y anula los códigos sin usar.</p>
             {confirmDisable
               ? <div className="bk-inline-confirm" role="group" aria-label="Confirmar que se desactiva el acceso">
-                <span>Nadie podrá entrar en el portal de este paciente. No se borra nada.</span>
+                <span>Nadie podrá entrar en el portal de este paciente. No se borra nada. Para volver a dar acceso hará falta un código, y desde ahora el correo solo podrá cambiarlo el profesional que le atiende: si está mal, corrígelo antes.</span>
                 <button type="button" className="button danger" disabled={busy} onClick={() => void disableAll()}>Sí, desactivar</button>
                 <button type="button" className="bk-link-button" onClick={() => setConfirmDisable(false)}>Volver</button>
               </div>

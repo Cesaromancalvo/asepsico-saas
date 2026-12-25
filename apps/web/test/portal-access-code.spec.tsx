@@ -203,3 +203,10 @@ it('sin la verificación en dos pasos activada lo dice, en vez de «no puedes ve
   answers = { [`GET /patients/${ID}/portal-accounts`]: () => json({}, 403) };
   expect((await open(<PortalAccessPage />)).text()).toContain('No puedes ver este acceso');
 });
+
+it('antes de desactivar avisa de que después el correo solo lo cambia quien trata', async () => {
+  const view = await open(<PortalAccessPage />);
+  await press(view, 'Desactivar todo el acceso');
+  expect(view.text()).toContain('el correo solo podrá cambiarlo el profesional que le atiende');
+  expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+});
