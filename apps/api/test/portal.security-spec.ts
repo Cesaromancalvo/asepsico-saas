@@ -350,7 +350,8 @@ describe('PortalGuard rejects revoked or no-longer-allowed accounts with a still
     app.setGlobalPrefix('api/v1');
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));
-    await app.init();
+    // Un solo puerto para toda la suite (con init(), supertest abre uno por petición).
+    await app.listen(0,'127.0.0.1');
   });
   afterAll(()=>app.close());
   beforeEach(()=>{ Object.values(service).forEach((fn:any)=>fn.mockClear()); });
