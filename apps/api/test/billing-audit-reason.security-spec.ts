@@ -14,17 +14,17 @@ function setup() {
   const tx: any = {
     invoice: {
       updateMany: jest.fn(async () => ({ count: 1 })),
-      findFirst: jest.fn(async () => ({ id: 'inv-1', status: 'VOID', voidReason: MOTIVO, notes: null, lines: [], payments: [] })),
+      // La lectura con el cobro bloqueado (sin líneas) lo ve emitido; el detalle final, ya anulado.
+      findFirst: jest.fn(async ({ include }: any) => (!include.lines ? { id: 'inv-1', status: 'ISSUED', totalCents: 6000, payments: [] } : { id: 'inv-1', status: 'VOID', voidReason: MOTIVO, notes: null, lines: [], payments: [] })),
     },
     payment: {
       updateMany: jest.fn(async () => ({ count: 1 })),
       findFirst: jest.fn(async () => ({ id: 'pay-1', invoiceId: 'inv-1', reversedAt: new Date(), reversalReason: MOTIVO, notes: null, reference: null })),
-      aggregate: jest.fn(async () => ({ _sum: { amountCents: 0 } })),
     },
     auditLog: { create: jest.fn() },
+    $queryRaw: jest.fn(),
   };
   const prisma: any = {
-    invoice: { findFirst: jest.fn(async () => ({ id: 'inv-1', status: 'ISSUED', payments: [] })) },
     payment: { findFirst: jest.fn(async () => ({ id: 'pay-1', invoiceId: 'inv-1', reversedAt: null, invoice: { totalCents: 6000 } })) },
     $transaction: jest.fn(async (cb: any) => cb(tx)),
   };

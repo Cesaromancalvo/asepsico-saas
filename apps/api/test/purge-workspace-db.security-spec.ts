@@ -11,6 +11,7 @@ import request = require('supertest');
 import { getJwtSecret } from '../src/auth/jwt-secret.util';
 import { getCurrentLegalDocuments } from '../src/legal/legal-documents';
 import { getPortalJwtSecret } from '../src/portal/portal-jwt-secret.util';
+import { portalPasswordFingerprint } from '../src/portal/portal-password-fingerprint.util';
 import { assertActiveSession } from '../src/common/auth/active-session';
 import { AuthService } from '../src/auth/auth.service';
 import { loadSampleData } from '../src/sample-data/sample-data-loader';
@@ -295,7 +296,7 @@ describeDb('db:purge-workspace (PostgreSQL real)', () => {
       const account = await prisma.patientPortalAccount.findFirstOrThrow({ where: { workspaceId: a.workspaceId, isActive: true } });
       const portalJwt = new JwtService({ secret: getPortalJwtSecret() });
       const portalToken = await portalJwt.signAsync(
-        { kind: 'patient_portal', portalAccountId: account.id, patientId: account.patientId, workspaceId: a.workspaceId, accessorType: account.accessorType },
+        { kind: 'patient_portal', portalAccountId: account.id, patientId: account.patientId, workspaceId: a.workspaceId, accessorType: account.accessorType, pwf: portalPasswordFingerprint(account.id, account.passwordHash) },
         { expiresIn: '30m' },
       );
       const portal = { Cookie: `portal_access_token=${portalToken}` };

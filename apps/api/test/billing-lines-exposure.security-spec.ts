@@ -109,13 +109,15 @@ describe('Facturación: detalle con líneas', () => {
         create: jest.fn(async ({ data }: any) => ({ id: 'pay-1', ...data })),
         updateMany: jest.fn(async () => ({ count: 1 })),
         findFirst: jest.fn(async () => ({ id: 'pay-1', notes: 'Nota del pago', reference: 'Ref', reversalReason: 'Motivo' })),
-        aggregate: jest.fn(async () => ({ _sum: { amountCents: 0 } })),
       },
-      invoice: { updateMany: jest.fn(async () => ({ count: 1 })) },
+      invoice: {
+        updateMany: jest.fn(async () => ({ count: 1 })),
+        findFirst: jest.fn(async () => ({ id: 'inv-1', patientId: 'p-1', status: 'ISSUED', totalCents: 6000, payments: [] })),
+      },
       auditLog: { create: jest.fn() },
+      $queryRaw: jest.fn(),
     };
     const prisma: any = {
-      invoice: { findFirst: jest.fn(async () => ({ id: 'inv-1', patientId: 'p-1', status: 'ISSUED', totalCents: 6000, payments: [] })) },
       payment: { findFirst: jest.fn(async () => ({ id: 'pay-1', invoiceId: 'inv-1', reversedAt: null, invoice: { totalCents: 6000 } })) },
       $transaction: jest.fn(async (cb: any) => cb(tx)),
     };

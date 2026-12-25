@@ -362,7 +362,7 @@ describeDb('Citas periódicas (PostgreSQL real)', () => {
     const s = await scenario();
     const { created } = await series().create(ws, reception, s.dto({ recurrence: { frequency: 'WEEKLY', count: 26 } }));
     expect(created).toHaveLength(26);
-    const account = await prisma.patientPortalAccount.create({ data: { workspaceId: ws, patientId: s.patientId, accessorType: 'PATIENT', email: `v${n}-${run}@example.test`, passwordHash: 'hash-ficticio' } });
+    const account = await prisma.patientPortalAccount.create({ data: { workspaceId: ws, patientId: s.patientId, accessorType: 'PATIENT', email: `v${n}-${run}@example.test`, passwordHash: 'hash-ficticio', mustChangePassword: false } });
     const portal = { portalAccountId: account.id, patientId: s.patientId, workspaceId: ws, accessorType: 'PATIENT' } as any;
     const ids = created.map((c) => c.id);
     const dashboard = await new PortalService(prisma as any, {} as any).dashboard(portal);

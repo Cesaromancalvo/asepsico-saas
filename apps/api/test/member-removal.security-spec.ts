@@ -357,7 +357,9 @@ describe('Corte de acceso inmediato del miembro dado de baja', () => {
     }));
     const signAsync = jest.fn(async () => 'token-ficticio');
     const create = jest.fn(async () => ({}));
-    const auth = new AuthService({ user: { findUnique }, refreshToken: { create } } as any, { signAsync } as any, {} as any);
+    const prisma: any = { user: { findUnique }, refreshToken: { create }, $queryRaw: jest.fn(async () => [{ tokenVersion: 0 }]) };
+    prisma.$transaction = jest.fn(async (cb: any) => cb(prisma));
+    const auth = new AuthService(prisma,  { signAsync } as any, {} as any);
     await expect(auth.login({ email: 'ther-1@example.test', password: 'contrasena-ficticia-123' } as any, {})).rejects.toMatchObject({ status: 401 });
     expect(findUnique.mock.calls[0][0].include.memberships.where).toEqual({ status: 'ACTIVE' });
     expect(signAsync).not.toHaveBeenCalled();

@@ -10,7 +10,7 @@ import { RegistrationService } from './registration.service';
 import { PasswordService } from './password.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { VerifyMfaLoginDto, ConfirmMfaSetupDto, DisableMfaDto } from './dto/mfa.dto';
-import { setAuthCookies, clearAuthCookies, REFRESH_COOKIE } from './cookie.util';
+import { setAuthCookies, clearAuthCookies, ACCESS_COOKIE, REFRESH_COOKIE } from './cookie.util';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CsrfGuard } from '../common/guards/csrf.guard';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
@@ -99,14 +99,16 @@ export class AuthController {
     return this.auth.me(user);
   }
 
-  @UseGuards(JwtAuthGuard)
+  // Sin JwtAuthGuard: hay que poder cerrar la sesión con el access token caducado. Solo CSRF; la sesión
+  // sale del refresh token (o del access token, si aún vale), nunca de datos del cliente.
+  @UseGuards(CsrfGuard)
   @HttpCode(200)
   @Post('logout')
-  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response, @CurrentUser() user: AuthUser) {
-    const rawToken = req.cookies?.[REFRESH_COOKIE];
-    await this.auth.logout(rawToken, user);
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    // Primero las cookies: se borran aunque el cierre en la base de datos falle.
     clearAuthCookies(res);
-    return { success: true };
+    const actor = await this.auth.sessionOfAccessToken(req.cookies?.[ACCESS_COOKIE]);
+    return this.auth.logout(req.cookies?.[REFRESH_COOKIE], actor);
   }
 
   // Cambio de contraseña del propio profesional (todos los roles de personal). Pide la actual y,
