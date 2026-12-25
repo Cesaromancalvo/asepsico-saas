@@ -89,6 +89,11 @@
 .ps-public{grid-template-columns:minmax(0,1fr)}
 .ps-public section{width:min(520px,100%)}
 .ps-public h1:focus{outline:none}
+/* La columna `auto` no baja del ancho propio del campo, que en Safari es mayor: el formulario se salía de la tarjeta. */
+.portal-login form,.portal-login label{grid-template-columns:minmax(0,1fr)}
+.portal-login label>input{width:100%}
+/* El correo oculto para el gestor de contraseñas: `.portal-login input` le devolvía relleno, borde y alto. */
+.portal-login input.sr-only{min-height:0;padding:0;border:0}
 .ps-public-form{gap:14px}
 .ps-public-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .ps-public label small{color:var(--text-soft);font-size:var(--fs-xs);font-weight:400}
