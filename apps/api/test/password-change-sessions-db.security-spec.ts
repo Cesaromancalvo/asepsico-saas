@@ -2,6 +2,7 @@ import { JwtService } from '@nestjs/jwt';
 import { PrismaClient } from '@prisma/client';
 import { hash } from 'bcryptjs';
 import { generate, generateSecret } from 'otplib';
+import { AuthController } from '../src/auth/auth.controller';
 import { AuthService } from '../src/auth/auth.service';
 import { MfaService } from '../src/auth/mfa.service';
 import { PasswordService } from '../src/auth/password.service';
@@ -10,7 +11,8 @@ import { encryptField } from '../src/common/crypto/field-encryption';
 
 /**
  * Cambio de contraseña del personal con PostgreSQL REAL, y renovaciones e inicios de sesión a la vez: después solo
- * vale la sesión que emite el propio cambio. Solo con RACE_DATABASE_URL (BD desechable ya migrada); con
+ * vale la sesión que emite el propio cambio. También la activación del segundo factor, que cierra las sesiones y
+ * emite la suya. Solo con RACE_DATABASE_URL (BD desechable ya migrada); con
  * RACE_DATABASE_REQUIRED=1 su ausencia hace fallar la suite. Datos 100 % ficticios.
  */
 const url = process.env.RACE_DATABASE_URL;
@@ -31,11 +33,13 @@ describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
   let prisma: PrismaClient;
   let auth: AuthService;
   let passwords: PasswordService;
+  let controller: AuthController;
   let ws: string; let user: any; let otherUser: any; let oldHash: string;
   /** Pasos intercalados; cada uno se ejecuta una sola vez. */
   let afterClaim: Step = null; // la renovación acaba de gastar su token
   let beforeMembership: Step = null; // lo mismo, un paso después: aún no ha emitido
   let beforeIssue: Step = null; // la renovación está a punto de crear el token nuevo
+  let afterIssue: Step = null; // el token nuevo ya está creado, sin confirmar todavía
   let beforeUserUpdate: Step = null; // el cambio está a punto de guardar la contraseña
   let beforeChangeAudit: Step = null; // el cambio ya ha revocado las sesiones, sin confirmar todavía
   let beforeTransaction: Step = null; // el inicio de sesión va a abrir la transacción en la que emite
@@ -50,7 +54,7 @@ describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
     const hooked: any = prisma.$extends({ query: {
       workspaceMember: { async findFirst({ args, query }) { const s = beforeMembership; beforeMembership = null; await s?.(); return query(args); } },
       refreshToken: {
-        async create({ args, query }) { const s = beforeIssue; beforeIssue = null; await s?.(); return query(args); },
+        async create({ args, query }) { const s = beforeIssue; beforeIssue = null; await s?.(); const result = await query(args); const after = afterIssue; afterIssue = null; await after?.(); return result; },
         async updateMany({ args, query }) { const s = afterClaim; afterClaim = null; const result = await query(args); await s?.(); return result; },
       },
       user: { async updateMany({ args, query }) { const s = beforeUserUpdate; beforeUserUpdate = null; await s?.(); return query(args); } },
@@ -64,10 +68,11 @@ describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
     const mfa = new MfaService(db);
     auth = new AuthService(db, new JwtService({ secret: 'secreto-ficticio-de-mas-de-32-caracteres-clave', signOptions: { expiresIn: '15m' } }), mfa);
     passwords = new PasswordService(mfa, auth);
+    controller = new AuthController(auth, mfa, {} as any, passwords);
   });
 
   beforeEach(async () => {
-    afterClaim = beforeMembership = beforeIssue = beforeUserUpdate = beforeChangeAudit = beforeTransaction = null;
+    afterClaim = beforeMembership = beforeIssue = afterIssue = beforeUserUpdate = beforeChangeAudit = beforeTransaction = null;
     await reset();
   });
 
@@ -84,7 +89,7 @@ describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
 
   const reset = async () => {
     await prisma.refreshToken.deleteMany({ where: { workspaceId: ws } });
-    await prisma.user.updateMany({ where: { id: user.id }, data: { passwordHash: oldHash, totpEnabled: false, totpSecret: null, totpLastUsedStep: null, mfaFailedAttempts: 0, mfaLockedUntil: null } });
+    await prisma.user.updateMany({ where: { id: user.id }, data: { passwordHash: oldHash, totpEnabled: false, totpSecret: null, totpLastUsedStep: null, mfaRecoveryCodes: [], mfaFailedAttempts: 0, mfaLockedUntil: null } });
   };
   const signIn = async (who = user) => auth.issueSession(await prisma.user.findUniqueOrThrow({ where: { id: who.id } }), ws, 'OWNER', {});
   const change = () => passwords.changePassword({ userId: user.id, workspaceId: ws }, { currentPassword: OLD, newPassword: NEW } as any, {});
@@ -239,6 +244,65 @@ describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
         const { pendingToken } = await login(OLD);
         await expect(auth.verifyMfaLogin(pendingToken, await code(0), {})).resolves.toMatchObject({ workspaceId: ws });
       });
+    });
+  });
+
+  describe('activación del segundo factor', () => {
+    const secret = generateSecret();
+    const STEP = 30_000;
+    const stored = () => prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    const enabledAudits = () => prisma.auditLog.count({ where: { workspaceId: ws, actorId: user.id, action: 'MFA_ENABLED' } });
+    /** Llama al endpoint y devuelve los códigos de recuperación y la sesión que llega al navegador. */
+    const confirm = async (code: string, cookies: Record<string, string> = {}) => {
+      const res: any = { cookie: (name: string, value: string) => { cookies[name] = value; }, clearCookie: () => undefined };
+      const body = await controller.confirmMfaSetup({ sub: user.id, workspaceId: ws } as any, { password: OLD, code } as any, { ip: undefined, get: () => undefined } as any, res);
+      return { ...body, refreshToken: cookies.refresh_token };
+    };
+
+    beforeEach(async () => {
+      const left = STEP - (Date.now() % STEP);
+      if (left < 5000) await wait(left + 50);
+      await prisma.user.updateMany({ where: { id: user.id }, data: { totpSecret: encryptField(secret) } });
+    });
+
+    it('activa el segundo factor, entrega los códigos y solo deja viva la sesión nueva', async () => {
+      const old = await signIn();
+      const done = await confirm(await generate({ secret }));
+      const after = await stored();
+      expect(after.totpEnabled).toBe(true);
+      expect(done.recoveryCodes.length).toBeGreaterThan(0);
+      expect(after.mfaRecoveryCodes).toHaveLength(done.recoveryCodes.length);
+      await expectOnly(done);
+      await expect(auth.refresh(old.refreshToken, {})).rejects.toMatchObject({ status: 401 });
+    });
+
+    it.each(['antes', 'después'])('si falla la emisión de la sesión no cambia nada, y el mismo código sirve al repetir (%s de crearla)', async (moment) => {
+      const old = await signIn();
+      const before = await stored();
+      const audits = await enabledAudits();
+      const code = await generate({ secret });
+      const cookies: Record<string, string> = {};
+      const failing = async () => { throw new Error('fallo ficticio al emitir'); };
+      if (moment === 'antes') beforeIssue = failing; else afterIssue = failing;
+      await expect(confirm(code, cookies)).rejects.toThrow('fallo ficticio al emitir');
+      expect(await stored()).toEqual(before);
+      expect(await enabledAudits()).toBe(audits);
+      expect(await live()).toEqual([{ tokenHash: hashToken(old.refreshToken) }]);
+      expect(cookies).toEqual({});
+
+      const done = await confirm(code);
+      expect((await stored()).mfaRecoveryCodes).toHaveLength(done.recoveryCodes.length);
+      expect(await enabledAudits()).toBe(audits + 1);
+      await expectOnly(done);
+    });
+
+    it('un cambio de contraseña no se cuela entre la activación y la emisión', async () => {
+      let during: any;
+      beforeIssue = async () => { during = await change().catch((error) => error); };
+      const done = await confirm(await generate({ secret }));
+      expect(during).toMatchObject({ status: 429 });
+      expect((await stored()).passwordHash).toBe(oldHash);
+      await expectOnly(done);
     });
   });
 });
