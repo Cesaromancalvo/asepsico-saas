@@ -17,6 +17,7 @@ import { mount } from './mini-render';
 
 const g = globalThis as any;
 const saved = { window: g.window, document: g.document, fetch: g.fetch, BroadcastChannel: g.BroadcastChannel, requestAnimationFrame: g.requestAnimationFrame };
+const ID = 'c1111111111111111111111111'.slice(0, 25);
 const TOKEN = 'c'.repeat(43);
 const NEXT = 'd'.repeat(43);
 const soon = () => new Date(Date.now() + 3600_000).toISOString();
@@ -193,4 +194,12 @@ it('si el paciente ya tiene cuenta, vincular lleva a esa cuenta', async () => {
   await press(view, 'Vincular');
   expect(view.text()).toContain('ya tiene cuenta en el portal');
   expect(view.find('a').props.href).toBe(`/patients/view/portal/?id=${patient.id}`);
+});
+
+it('sin la verificación en dos pasos activada lo dice, en vez de «no puedes verlo»', async () => {
+  answers[`GET /patients/${ID}/portal-accounts`] = () => json({ code: 'MFA_SETUP_REQUIRED', message: 'x' }, 403);
+  const view = await open(<PortalAccessPage />);
+  expect(view.text()).toContain('Activa la verificación en dos pasos');
+  answers = { [`GET /patients/${ID}/portal-accounts`]: () => json({}, 403) };
+  expect((await open(<PortalAccessPage />)).text()).toContain('No puedes ver este acceso');
 });

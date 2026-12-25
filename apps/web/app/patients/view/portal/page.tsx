@@ -6,8 +6,8 @@ import type { PortalAccountContract, PreparePortalAccountBody } from '@asepsico/
 import ActivationDialog, { type IssuedCode } from '@/components/ActivationDialog';
 import PortalAccountCard, { accountOwner } from '@/components/PortalAccountCard';
 import Sidebar from '@/components/Sidebar';
-import { api } from '@/lib/api';
-import { isForbidden } from '@/lib/clinical';
+import { api, ApiError } from '@/lib/api';
+import { isForbidden, isMfaSetupRequired } from '@/lib/clinical';
 import { DEMO_HINT, useIsDemoEnvironment } from '@/lib/environment';
 import { useLatestRequest } from '@/lib/latest-request';
 import { changePortalEmail, disablePortalAccounts, issueActivationCode, listPortalAccounts, portalAccountError, preparePortalAccount } from '@/lib/portal-accounts';
@@ -34,7 +34,7 @@ export default function PatientPortalAdminPage() {
 
 function PortalAccess({ id }: { id: string }) {
   const demo = useIsDemoEnvironment();
-  const [state, setState] = useState<'loading' | 'ready' | 'error' | 'forbidden'>('loading');
+  const [state, setState] = useState<'loading' | 'ready' | 'error' | 'forbidden' | 'mfa'>('loading');
   const [accessMode, setAccessMode] = useState<AccessMode>('PATIENT_ONLY');
   const [accounts, setAccounts] = useState<PortalAccountContract[]>([]);
   const [busy, setBusy] = useState(false);
@@ -45,6 +45,7 @@ function PortalAccess({ id }: { id: string }) {
   const [patientEmail, setPatientEmail] = useState('');
   const [guardian, setGuardian] = useState({ name: '', relationship: '', email: '' });
 
+  // Quien no trata al paciente puede recibir un 404 en vez de un 403: para él, la ficha no existe.
   const begin = useLatestRequest();
   async function load() {
     const isLatest = begin();
@@ -56,7 +57,7 @@ function PortalAccess({ id }: { id: string }) {
       setState('ready');
     } catch (err) {
       if (!isLatest()) return;
-      setState(isForbidden(err) ? 'forbidden' : 'error');
+      setState(isMfaSetupRequired(err) ? 'mfa' : isForbidden(err) || (err instanceof ApiError && err.status === 404) ? 'forbidden' : 'error');
     }
   }
   useEffect(() => { void load(); }, []);
@@ -135,6 +136,7 @@ function PortalAccess({ id }: { id: string }) {
 
       {state === 'loading' && <p className="muted" role="status">Cargando el acceso al portal…</p>}
       {state === 'forbidden' && <section className="patient-card"><h2>No puedes ver este acceso</h2><p>Lo gestionan el profesional que atiende al paciente y el personal de administración de la consulta.</p></section>}
+      {state === 'mfa' && <section className="patient-card"><h2>Activa la verificación en dos pasos</h2><p>Hace falta para gestionar el acceso de tus pacientes al portal.</p><Link className="button secondary" href="/settings/security">Ir a Mi cuenta</Link></section>}
       {state === 'error' && <section className="patient-card" role="alert"><p>No se ha podido cargar el acceso al portal.</p><button type="button" className="button secondary" onClick={() => { setState('loading'); void load(); }}>Reintentar</button></section>}
 
       {state === 'ready' && <>
