@@ -32,9 +32,10 @@ beforeEach(() => {
 });
 afterEach(() => { Object.assign(g, saved); });
 
+let onHash: () => void;
 async function open(extra = '') {
   const location = { pathname: '/portal/activar/', search: '', hash: `#t=${TOKEN}${extra}` };
-  g.window = { location, history: { replaceState: (_d: unknown, _t: string, url: string) => { location.hash = url.split('#')[1] ?? ''; } } };
+  g.window = { location, history: { replaceState: (_d: unknown, _t: string, url: string) => { location.hash = url.split('#')[1] ?? ''; } }, addEventListener: (type: string, fn: () => void) => { if (type === 'hashchange') onHash = fn; }, removeEventListener: () => undefined };
   const view = mount(<ActivatePage />);
   await view.settle();
   expect(location.hash).toBe('');
@@ -138,4 +139,44 @@ it('en el equipo de la consulta pide no guardar la contraseña y no ofrece entra
   expect(heading(view)).toBe('Cuenta lista');
   expect(view.text()).toContain('Ya puedes entrar desde tu dispositivo');
   expect(() => view.find('a')).toThrow();
+});
+
+/** Escribir otro código en la barra: el navegador no recarga, solo cambia el fragmento. */
+const NEXT = 'n'.repeat(43);
+const type = async (view: View, hash: string) => { g.window.location.hash = hash; onHash(); await view.settle(); };
+
+it('otro código escrito en la misma pestaña: se lee, sale de la dirección y se empieza de cero', async () => {
+  info.notices = NOTICES;
+  const view = await open('&equipo=consulta');
+  await press(view, 'Sí, es mi correo');
+  await tick(view, 0);
+  info = { ...info, email: 'berta@example.test' };
+  await type(view, `#t=${NEXT}`);
+  expect(g.window.location.hash).toBe('');
+  expect(calls[1].body).toEqual({ token: NEXT });
+  expect(heading(view)).toBe('¿Es este tu correo?');
+  expect(view.text()).toContain('berta@example.test');
+  expect(view.text()).toContain('Estás en el equipo de tu consulta');
+  await press(view, 'Sí, es mi correo');
+  expect(view.find('input', (p) => p.type === 'checkbox').props.checked).toBe(false);
+  await type(view, '#t=corto');
+  expect(g.window.location.hash).toBe('');
+  expect(heading(view)).toBe('Este enlace no está completo');
+});
+
+it('lo que conteste la API sobre el código anterior no pisa al nuevo', async () => {
+  const view = await open();
+  await press(view, 'Sí, es mi correo');
+  let answer!: (r: Response) => void;
+  activate = () => new Promise((resolve) => { answer = resolve; });
+  await send(view);
+  await type(view, `#t=${NEXT}`);
+  answer(json({ ok: true }));
+  await view.settle();
+  expect(heading(view)).toBe('¿Es este tu correo?');
+  await press(view, 'Sí, es mi correo');
+  activate = async () => json({ ok: true });
+  await send(view);
+  expect(calls[calls.length - 1].body.token).toBe(NEXT);
+  expect(heading(view)).toBe('Cuenta lista');
 });

@@ -49,13 +49,18 @@ export default function PortalActivationPage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   /** Un intento se quedó sin respuesta: puede que la contraseña ya esté guardada. */
   const unanswered = useRef(false);
+  /** El código que se está usando: si se escribe otro, lo que conteste la API sobre el anterior no cuenta. */
+  const current = useRef<string | null>(null);
 
   async function loadInfo(value: string) {
     setError('');
     try {
-      setInfo(await portalActivationInfo(value));
+      const loaded = await portalActivationInfo(value);
+      if (current.current !== value) return;
+      setInfo(loaded);
       setStep('email');
     } catch (err) {
+      if (current.current !== value) return;
       const end = deadEnd(err);
       if (!end) setError(err instanceof PublicRequestError && (err.status === 0 || err.status === 429) ? err.message : 'Ha fallado algo por nuestra parte. Vuelve a intentarlo.');
       setStep(end ?? 'load-error');
@@ -63,11 +68,23 @@ export default function PortalActivationPage() {
   }
 
   useEffect(() => {
-    // El código sale de la URL en cuanto se lee: si la red falla o se abandona, no queda en el historial.
-    setShared(isSameDevice(window.location.hash));
-    const value = takeTokenFromLocation(window);
-    setToken(value);
-    if (value) void loadInfo(value); else setStep('no-token');
+    function read() {
+      // El equipo de la consulta lo sigue siendo aunque el código siguiente se escriba a mano.
+      const here = isSameDevice(window.location.hash);
+      setShared((before) => before || here);
+      // El código sale de la URL en cuanto se lee: si la red falla o se abandona, no queda en el historial.
+      const value = takeTokenFromLocation(window);
+      current.current = value;
+      unanswered.current = false;
+      setToken(value); setInfo(null); setPrivacyAck(false); setTermsAccepted(false); setBusy(false); setError('');
+      setStep(value ? 'loading' : 'no-token');
+      if (value) void loadInfo(value);
+    }
+    read();
+    // Otro código escrito en la misma pestaña no recarga la página: solo cambia el fragmento.
+    const onHash = () => { if (window.location.hash) read(); };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
   useEffect(() => { if (step !== 'loading') headingRef.current?.focus(); }, [step]);
@@ -85,10 +102,12 @@ export default function PortalActivationPage() {
     setBusy(true);
     try {
       await activatePortalAccount({ token, password, ...(info.notices ? { privacyNoticeAcknowledged: true as const, portalTermsAccepted: true as const, ...info.notices } : {}) });
+      if (current.current !== token) return;
       form.reset();
       setToken(null);
       setStep('done');
     } catch (err) {
+      if (current.current !== token) return;
       const end = deadEnd(err);
       if (end) {
         setStep(end === 'invalid' && unanswered.current ? 'maybe-done' : end);
@@ -102,7 +121,7 @@ export default function PortalActivationPage() {
         setError(status === 429 ? (err as Error).message : unanswered.current ? 'No hemos podido confirmar que se haya guardado. Revisa la conexión y vuelve a pulsar el botón.' : 'No se ha podido guardar. Revisa la contraseña y vuelve a intentarlo.');
       }
     } finally {
-      setBusy(false);
+      if (current.current === token) setBusy(false);
     }
   }
 
