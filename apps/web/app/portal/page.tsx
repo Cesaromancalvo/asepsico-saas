@@ -19,7 +19,7 @@ type PortalConversation={id:string;status:'OPEN'|'CLOSED'|'ARCHIVED';patientCanR
 type PortalTask={id:string;title:string;instructions?:string;status:'PENDING'|'IN_PROGRESS'|'SUBMITTED'|'CHANGES_REQUESTED'|'COMPLETED';dueDate?:string;patientFeedback?:string;reviewComment?:string;submittedAt?:string;completedAt?:string};
 type Dashboard={accessorType?:string;patient:{id?:string;firstName:string;lastName:string};sessions:any[];tasks:PortalTask[];consents:any[];invoices:any[];resources:Array<{id:string;sharedAt:string;resource:{id:string;title:string;description?:string;type:'LINK'|'FILE';category:string;url?:string;fileName?:string}}> ;mustChangePassword:boolean};
 const money=(c:number,cur='EUR')=>new Intl.NumberFormat('es-ES',{style:'currency',currency:cur}).format(c/100);
-function csrf(){return decodeURIComponent(document.cookie.split('; ').find(x=>x.startsWith('csrf_token='))?.split('=')[1]||'')}
+function csrf(){return decodeURIComponent(csrfCookie('portal')??'')}
 async function readJson(response:Response){return response.json().catch(()=>({}));}
 /**
  * Todo lo que se envía desde el portal. Si en este navegador ha entrado otro paciente, no sale (la página se
@@ -53,7 +53,7 @@ export default function PortalPage(){
  const [busy,setBusy]=useState(false);
 
  async function load(){
-  const asked=csrfCookie();
+  const asked=csrfCookie('portal');
   const dashboard=await fetch(`${API}/portal/dashboard`,{credentials:'include'});
   if(dashboard.status===401){router.replace('/portal/login');return}
   const body=await readJson(dashboard);

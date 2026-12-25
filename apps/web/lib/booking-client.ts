@@ -11,7 +11,7 @@ import type {
   UpdateAvailabilityRequestContract,
 } from '@asepsico/contracts';
 import { api, ApiError } from './api';
-import { sameOwner } from './session-owner';
+import { csrfCookie, sameOwner } from './session-owner';
 import { PENDING_REQUESTS_EVENT } from './booking';
 
 /*
@@ -64,11 +64,6 @@ export function notifyPendingChanged() {
 
 /* ------------------------------- Portal -------------------------------- */
 
-function csrfToken(): string {
-  const match = typeof document === 'undefined' ? null : document.cookie.match(/(?:^|; )csrf_token=([^;]*)/);
-  return match ? decodeURIComponent(match[1]) : '';
-}
-
 async function portalRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const mutation = !!init.method && init.method.toUpperCase() !== 'GET';
   // Ha entrado otro paciente en este navegador: la petición no sale, la página se está recargando.
@@ -76,7 +71,7 @@ async function portalRequest<T>(path: string, init: RequestInit = {}): Promise<T
   const response = await fetch(`${API_URL}/portal/booking${path}`, {
     ...init,
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(mutation ? { 'X-CSRF-Token': csrfToken() } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(mutation ? { 'X-CSRF-Token': decodeURIComponent(csrfCookie('portal') ?? '') } : {}) },
   });
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { message?: unknown; code?: unknown };
