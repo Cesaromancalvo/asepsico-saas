@@ -69,8 +69,11 @@ select:not([multiple]):not([size]){
 
 /* Móvil: el calendario sale desde abajo, por encima del menú fijo. */
 @media(max-width:640px){
-  .agenda-form-actions .df-notice{inset:auto 0 calc(100% + 4px);max-width:none}
-  .df-notice span{width:100%;padding:8px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--color-primary-subtle);box-shadow:var(--shadow-menu)}
+  /* Encima de los botones y con el hueco siempre reservado: al salir no los mueve ni tapa lo de arriba.
+     El hueco lo mide el mismo texto, invisible, para que cuadre a cualquier ancho. */
+  .agenda-form-actions .df-notice{position:static;order:1;max-width:none}
+  .df-notice:empty::before{content:'Hora completada: 00:00. Si es correcta, vuelve a pulsar el botón.';visibility:hidden}
+  .df-notice span,.df-notice:empty::before{width:100%;font-size:var(--fs-sm);font-weight:500;line-height:1.4;padding:8px 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--color-primary-subtle);box-shadow:var(--shadow-menu)}
   .df-panel{inset:auto 0 0 0;width:100%;max-width:none;padding:12px 6px calc(12px + env(safe-area-inset-bottom));border-width:1px 0 0;border-radius:var(--radius-lg) var(--radius-lg) 0 0}
   .df-panel::backdrop{background:rgba(25,23,34,.4)}
   .df-date{gap:6px;padding-inline:12px;font-size:var(--fs-md)}
