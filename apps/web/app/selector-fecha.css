@@ -2,7 +2,7 @@
    Siguen siendo <select> nativos. Safari ignora el alto y el relleno mientras usa su aspecto propio.
    !important: cada formulario pone su fondo con el atajo `background`, que borraría la flecha. */
 select:not([multiple]):not([size]){
-  -webkit-appearance:none!important;appearance:none!important;padding-right:34px!important;text-overflow:ellipsis;
+  -webkit-appearance:none!important;appearance:none!important;padding-right:34px!important;text-overflow:ellipsis;overflow:hidden; /* en Safari, el texto cortado seguía ensanchando la página */
   background-image:url('/img/chevron-down.svg')!important;background-repeat:no-repeat!important;background-position:right 10px center!important;background-size:20px!important}
 /* Horario semanal: desplegables estrechos («09:00»), con la flecha más cerca del borde. */
 .bk-window select:not([multiple]):not([size]){padding-right:28px!important;background-position:right 7px center!important;background-size:18px!important}
