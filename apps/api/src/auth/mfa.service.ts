@@ -27,6 +27,9 @@ export type RequestMeta = { ip?: string; userAgent?: string };
 /** Usuario sobre el que se opera el MFA y workspace en el que se registra la auditoría. */
 export type MfaActor = { userId: string; workspaceId: string };
 
+/** Datos de la persona con los que se emite la sesión nueva al activar el MFA. */
+export type MfaSessionUser = Pick<User, 'id' | 'email' | 'firstName' | 'lastName' | 'totpEnabled' | 'tokenVersion'>;
+
 const MFA_ALREADY_ENABLED_MESSAGE =
   'La verificación en dos pasos ya está activa. Para configurarla de nuevo, desactívala primero con tu contraseña y un código.';
 
@@ -129,8 +132,16 @@ export class MfaService {
    * Activa el MFA. Exige la contraseña actual además del TOTP: con solo una sesión robada,
    * un atacante podría activar el MFA con SU móvil en una cuenta que aún no lo tenía y dejar
    * fuera al dueño.
+   * `issueSession` emite la sesión nueva con el cliente de esta transacción: o quedan activados el MFA,
+   * los códigos de recuperación y la sesión, o no cambia nada y se puede repetir con el mismo código.
    */
-  async confirmMfaSetup(actor: MfaActor, password: string, code: string, meta: RequestMeta) {
+  async confirmMfaSetup<S>(
+    actor: MfaActor,
+    password: string,
+    code: string,
+    meta: RequestMeta,
+    issueSession: (tx: MfaTx, user: MfaSessionUser, role: string) => Promise<S>,
+  ): Promise<{ recoveryCodes: string[]; session: S }> {
     return this.runAttempt(actor, 'MFA_CONFIRM_FAILED', meta, {
       preCheck: (user) => {
         if (user.totpEnabled) {
@@ -159,7 +170,7 @@ export class MfaService {
         // sin segundo factor. Sube tokenVersion (compare-and-set: los access tokens vivos dejan de
         // valer, 401 SESSION_REVOKED) y revoca todos los refresh tokens (ninguna sesión anterior
         // puede renovarse con mfaEnabled=true sin haber pasado el TOTP). Como esta petición acaba
-        // de verificar contraseña + TOTP, el controlador emite aquí mismo una sesión nueva.
+        // de verificar contraseña + TOTP, se emite aquí mismo, en esta transacción, una sesión nueva.
         const currentTokenVersion = user.tokenVersion ?? 0;
         const tokenVersion = currentTokenVersion + 1;
         const claim = await tx.user.updateMany({
@@ -171,14 +182,12 @@ export class MfaService {
         }
         const revoked = await tx.refreshToken.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } });
         await tx.auditLog.create({ data: mfaAudit(actor, 'MFA_ENABLED', meta, { recoveryCodesIssued: recoveryCodes.length, revokedSessions: revoked.count }) });
-        return {
-          kind: 'ok',
-          value: {
-            recoveryCodes,
-            sessionUser: { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName, totpEnabled: true, tokenVersion },
-            role: member.role as string,
-          },
-        };
+        const session = await issueSession(
+          tx,
+          { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName, totpEnabled: true, tokenVersion },
+          member.role,
+        );
+        return { kind: 'ok', value: { recoveryCodes, session } };
       },
     });
   }
