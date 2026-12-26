@@ -780,7 +780,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 .next-session p,.next-session-label,.next-session-tags span,.patient-next-action span,.patient-next-action p,.portal-shell .portal-header p,.portal-header .eyebrow{color:var(--color-text-on-primary);opacity:1}
 
 /* 2.6 El foco no queda tapado por la barra inferior fija ni por el aviso de demo (WCAG 2.4.11) */
-@media(max-width:700px){html{scroll-padding-bottom:96px;scroll-padding-top:72px}}
+@media(max-width:700px){html{scroll-padding-bottom:96px;scroll-padding-top:calc(var(--demo-banner-height,0px) + 72px)}}
 
 /* 2.7 Objetivos táctiles >= 24 px (WCAG 2.5.8) en botones de texto sin altura */
 .add-task,.onboarding-list button,.assessment-delete,.document-row-actions button,.document-list article>button,.text-link{min-height:32px;display:inline-flex;align-items:center}
