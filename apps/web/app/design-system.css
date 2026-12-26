@@ -473,6 +473,11 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .billing-row{padding:16px 18px;border-color:var(--border);border-radius:var(--radius-md);background:var(--surface-soft)}
 .billing-row strong{color:var(--ink);font-size:var(--fs-md);font-weight:600}
 .billing-row small,.billing-row span{color:var(--text-soft);font-size:var(--fs-sm)}
+/* Un nombre muy largo no ensancha la página: el desplegable lo corta con «…» (se lee entero al abrirlo y con lector de pantalla) y la lista lo parte. */
+.billing-form>*{min-width:0}
+.billing-form select{width:100%;min-width:0}
+.billing-row>div:first-child{min-width:0;overflow-wrap:anywhere}
+.reason-dialog p{overflow-wrap:anywhere}
 .billing-actions button,.document-row-actions button,.therapy-goal-actions button{min-height:36px;border-radius:var(--radius-sm);font-family:inherit;font-size:var(--fs-sm);font-weight:500}
 .billing-form label,.document-form label>span,.therapy-goal-form label>span,.assessment-form label>span{color:var(--ink);font-size:var(--fs-sm);font-weight:500}
 .billing-form input,.billing-form select,.document-form input,.document-form select,.document-form textarea,.therapy-goal-form input,.therapy-goal-form textarea,.therapy-goal-form select,.assessment-form select,.assessment-form input,.assessment-form textarea,.task-notes-grid textarea{min-height:44px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:#fff;color:var(--text);font-family:inherit;font-size:var(--fs-md)}
@@ -779,7 +784,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--color-primary)}
 .next-session p,.next-session-label,.next-session-tags span,.patient-next-action span,.patient-next-action p,.portal-shell .portal-header p,.portal-header .eyebrow{color:var(--color-text-on-primary);opacity:1}
 
 /* 2.6 El foco no queda tapado por la barra inferior fija ni por el aviso de demo (WCAG 2.4.11) */
-@media(max-width:700px){html{scroll-padding-bottom:96px;scroll-padding-top:72px}}
+@media(max-width:700px){html{scroll-padding-bottom:96px;scroll-padding-top:calc(var(--demo-banner-height,0px) + 72px)}}
 
 /* 2.7 Objetivos táctiles >= 24 px (WCAG 2.5.8) en botones de texto sin altura */
 .add-task,.onboarding-list button,.assessment-delete,.document-row-actions button,.document-list article>button,.text-link{min-height:32px;display:inline-flex;align-items:center}

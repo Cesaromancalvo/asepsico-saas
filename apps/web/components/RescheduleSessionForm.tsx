@@ -13,6 +13,7 @@ import {
   rescheduleSession,
 } from '@/lib/reschedule';
 import { apiErrorCode } from '@/lib/api';
+import { zonedParts } from '@/lib/booking';
 import {
   conflictRows,
   countCitas,
@@ -28,6 +29,7 @@ import {
   SeriesResult,
 } from '@/lib/session-series';
 import { CANCEL_PATIENT_NOTICE } from '@/lib/session-outcome';
+import { DateField, HeldTimeNotice, TimeField } from './DateTimeFields';
 import { SeriesRows, SeriesScopeFields, useSeriesScope } from './SessionSeries';
 
 type Field = 'date' | 'time' | 'duration';
@@ -83,6 +85,7 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(initial.time);
   const [duration, setDuration] = useState(initial.duration);
+  const [heldTime, setHeldTime] = useState('');
   const [error, setError] = useState('');
   const [errorField, setErrorField] = useState<Field | null>(null);
   const [saving, setSaving] = useState(false);
@@ -96,7 +99,7 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
   const canFollow = scopeState.scope !== null && followingUnavailable(scopeState.scope, 'move') === null;
   const id = useId();
   const refs = {
-    date: useRef<HTMLInputElement>(null),
+    date: useRef<HTMLButtonElement>(null),
     time: useRef<HTMLInputElement>(null),
     duration: useRef<HTMLSelectElement>(null),
   };
@@ -191,34 +194,27 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
       </div>
 
       <form className="agenda-form" onSubmit={handleSubmit} noValidate>
-        <label>
-          <span>Fecha</span>
-          <input
-            ref={refs.date}
-            name="date"
-            type="date"
-            required
-            value={date}
-            onChange={(event) => { setDate(event.target.value); changed(); }}
-            aria-invalid={errorField === 'date' || undefined}
-            aria-describedby={describedBy('date')}
-          />
-        </label>
+        <DateField
+          label="Fecha"
+          name="date"
+          buttonRef={refs.date}
+          value={date}
+          onChange={(value) => { setDate(value); changed(); }}
+          today={zonedParts((now ?? new Date()).toISOString(), timeZone).dateKey}
+          invalid={errorField === 'date'}
+          describedBy={describedBy('date')}
+        />
 
-        <label>
-          <span>Hora</span>
-          <input
-            ref={refs.time}
-            name="time"
-            type="time"
-            step={300}
-            required
-            value={time}
-            onChange={(event) => { setTime(event.target.value); changed(); }}
-            aria-invalid={errorField === 'time' || undefined}
-            aria-describedby={describedBy('time')}
-          />
-        </label>
+        <TimeField
+          label="Hora"
+          name="time"
+          inputRef={refs.time}
+          value={time}
+          onChange={(value) => { setTime(value); changed(); }}
+          onHeld={setHeldTime}
+          invalid={errorField === 'time'}
+          describedBy={describedBy('time')}
+        />
 
         <label>
           <span>Duración</span>
@@ -264,6 +260,7 @@ function RescheduleFields<T>({ session, patientName, onCancel, onSaved, now, sub
         </div>
 
         <div className="agenda-form-actions">
+          <HeldTimeNotice time={heldTime} />
           <button type="button" className="small-secondary" onClick={onCancel} disabled={saving}>Cancelar</button>
           {conflicts && (
             <button type="button" className="small-secondary" disabled={saving} onClick={() => { changed(); refs.time.current?.focus(); }}>Elegir otra hora</button>
