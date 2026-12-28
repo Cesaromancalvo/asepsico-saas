@@ -150,7 +150,7 @@ describe('B2: el marcador de "no se pudo descifrar" nunca se persiste encima del
 });
 
 describe('Recomendables: dashboard y notificaciones no exponen contenido clínico', () => {
-  it('dashboard: sesiones sin notes/internalSummary y título de tarea descifrado', async () => {
+  it('dashboard: sesiones sin notes/internalSummary y aviso de tarea sin su título', async () => {
     const prisma: any = {
       workspaceMember: { findFirst: jest.fn(async () => ({ role: 'OWNER', onboardingStep: 0, user: { firstName: 'A', lastName: 'B' } })), findUnique: jest.fn(async () => ({ role: 'OWNER', onboardingStep: 0, user: { firstName: 'A', lastName: 'B' } })) },
       session: { findMany: jest.fn(async () => []), count: jest.fn(async () => 0) },
@@ -164,8 +164,9 @@ describe('Recomendables: dashboard y notificaciones no exponen contenido clínic
     expect(sessionArgs.include).toBeUndefined();
     expect(sessionArgs.select.notes).toBeUndefined();
     expect(sessionArgs.select.internalSummary).toBeUndefined();
-    expect(prisma.therapeuticTask.findMany.mock.calls[0][0].select).toEqual({ id: true, title: true, patient: expect.anything() });
-    expect(result.attention[0].subtitle).toBe('Tarea ficticia');
+    expect(prisma.therapeuticTask.findMany.mock.calls[0][0].select).toEqual({ id: true, patient: expect.anything() });
+    expect(result.attention[0].subtitle).toBe('Entregada, pendiente de revisar');
+    expect(JSON.stringify(result)).not.toMatch(/Tarea ficticia|enc:v/);
   });
 
   it('TASK_DUE y CONSENT_EXPIRING al paciente llevan un texto genérico, sin títulos', async () => {

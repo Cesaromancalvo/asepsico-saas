@@ -184,7 +184,8 @@ la usan los servicios al escribir y leer, la exportación, el script de migraci�
   y descifrado del valor cifrado más reciente de varias columnas. Si ninguna muestra se puede
   descifrar, en producción la API no arranca (clave equivocada); solo registra modelo/campo/kid.
 - Las notificaciones al paciente (tarea próxima a vencer, consentimiento que caduca) usan texto
-  genérico y no copian títulos; el dashboard no selecciona notas de sesión.
+  genérico y no copian títulos; el dashboard no selecciona notas de sesión ni títulos de tarea, y sus
+  mensajes sin leer son solo los de las ventanas de los procesos de quien consulta (como la bandeja).
 
 **Migración y rotación:** `npm run db:encrypt-fields -- --dry-run` (solo cuenta),
 `npm run db:encrypt-fields` (cifra lo que siga en claro) y `-- --rotate` (re-cifra con la clave

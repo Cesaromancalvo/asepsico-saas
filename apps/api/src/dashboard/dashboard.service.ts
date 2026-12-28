@@ -1,9 +1,8 @@
 import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../database/prisma.service';
-import { decryptField } from '../common/crypto/field-encryption';
 import { UpdateOnboardingDto } from './dto/update-onboarding.dto';
-import { ClinicalAccessService } from '../clinical-access/clinical-access.service';
+import { ClinicalAccessService, messageWindowFilter } from '../clinical-access/clinical-access.service';
 
 const CLINICAL_ROLES = ['OWNER', 'ADMIN', 'THERAPIST'];
 
@@ -43,6 +42,10 @@ export class DashboardService {
     const treatingAccess = clinician
       ? { clinicalProcesses: { some: { workspaceId: user.workspaceId, therapistId: user.sub, status: 'ACTIVE' as const } } }
       : { id: { in: [] as string[] } };
+    // Mensajes sin leer: solo los que verá al abrir el hilo (ventanas de sus procesos), como la bandeja
+    // y «Preparar la sesión». Sin pacientes en tratamiento, la lista vacía no deja pasar ninguno.
+    const scopes = clinician ? await this.access.treatingScopes(user.workspaceId, user) : new Map<string, never>();
+    const readableMessages = [...scopes].map(([patientId, scope]) => ({ conversation: { patientId }, ...messageWindowFilter(scope) }));
 
     const [sessions, patientCount, submittedTasks, unreadMessages, activeWithoutFuture] = await Promise.all([
       this.prisma.session.findMany({
@@ -63,11 +66,11 @@ export class DashboardService {
       this.prisma.therapeuticTask.findMany({
         where: { status: 'SUBMITTED', patient: { workspaceId: user.workspaceId, ...treatingAccess } },
         orderBy: { submittedAt: 'asc' }, take: 5,
-        // Solo lo necesario para el aviso: nada de instrucciones, respuestas ni notas.
-        select: { id: true, title: true, patient: { select: { id: true, firstName: true, lastName: true } } },
+        // Solo lo necesario para el aviso: ni título (texto libre), ni instrucciones, respuestas o notas.
+        select: { id: true, patient: { select: { id: true, firstName: true, lastName: true } } },
       }),
       this.prisma.message.findMany({
-        where: { senderType: 'PATIENT', readByProfessionalAt: null, conversation: { workspaceId: user.workspaceId, patient: treatingAccess } },
+        where: { senderType: 'PATIENT', readByProfessionalAt: null, conversation: { workspaceId: user.workspaceId, patient: treatingAccess }, OR: readableMessages },
         orderBy: { createdAt: 'desc' }, take: 5,
         // Solo metadatos para el aviso: el cuerpo del mensaje (body) NUNCA se carga aquí; se lee
         // en /messages, con su propio control de acceso.
@@ -104,7 +107,7 @@ export class DashboardService {
       nextSession: sessions.find((session) => session.startsAt >= now) ?? null,
       sessions,
       attention: [
-        ...submittedTasks.map((task) => ({ id: `task-${task.id}`, type: 'TASK_REVIEW', title: `Revisar tarea de ${task.patient.firstName} ${task.patient.lastName}`, subtitle: decryptField(task.title) ?? '', href: `/patients/${task.patient.id}/tasks` })),
+        ...submittedTasks.map((task) => ({ id: `task-${task.id}`, type: 'TASK_REVIEW', title: `Revisar tarea de ${task.patient.firstName} ${task.patient.lastName}`, subtitle: 'Entregada, pendiente de revisar', href: `/patients/${task.patient.id}/tasks` })),
         ...unreadMessages.map((message) => ({ id: `message-${message.id}`, type: 'MESSAGE', title: `Mensaje de ${message.conversation.patient.firstName} ${message.conversation.patient.lastName}`, subtitle: 'Pendiente de lectura', href: `/messages?patientId=${message.conversation.patient.id}` })),
         ...activeWithoutFuture.map((patient) => ({ id: `followup-${patient.id}`, type: 'FOLLOW_UP', title: `Revisar seguimiento de ${patient.firstName} ${patient.lastName}`, subtitle: 'Sin próxima cita programada', href: `/patients/${patient.id}` })),
       ].slice(0, 8),
