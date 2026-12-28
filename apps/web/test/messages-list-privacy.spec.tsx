@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 /* Bandeja de Mensajes: es un listado, así que nunca enseña el texto de un mensaje. Datos ficticios. */
 
 jest.mock('next/link', () => ({ __esModule: true, default: ({ children }: { children: ReactNode }) => children }));
+jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 jest.mock('../components/Sidebar', () => ({ __esModule: true, default: () => null }));
 const mockViewer = { userId: 't1', role: 'OWNER', isClinician: true };
 jest.mock('../lib/clinical', () => ({ ...(jest.requireActual('../lib/clinical') as object), useViewer: () => mockViewer }));
