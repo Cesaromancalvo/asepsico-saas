@@ -124,7 +124,9 @@ class FakePrisma {
     const snapshot = { users: structuredClone([...this.users.entries()]), audit: structuredClone(this.auditLogs) };
     const held: string[] = [];
     const tx = Object.create(this);
-    tx.$queryRaw = async (_sql: TemplateStringsArray, ...values: unknown[]) => {
+    tx.$queryRaw = async (sql: TemplateStringsArray, ...values: unknown[]) => {
+      // Bloqueo de la fila del usuario (lockTokenVersion), no del MFA.
+      if (sql.join('').includes('FOR SHARE')) return [{ tokenVersion: this.users.get(values[0] as string)!.tokenVersion }];
       const key = values.join('|');
       if (this.advisoryLocks && this.heldLocks.has(key)) return [{ acquired: false }];
       if (this.advisoryLocks) {
@@ -345,8 +347,8 @@ describe('MFA hardening (setup/confirm/disable/login/mfa)', () => {
       const mfa = app.get(MfaService);
       const actor = { userId: USER_ID, workspaceId: WORKSPACE_ID };
       const results = await Promise.allSettled([
-        mfa.verifyLoginSecondFactor(actor, recovery[0], {}, 0),
-        mfa.verifyLoginSecondFactor(actor, recovery[0], {}, 0),
+        mfa.verifyLoginSecondFactor(actor, recovery[0], {}, 0, user().tokenVersion),
+        mfa.verifyLoginSecondFactor(actor, recovery[0], {}, 0, user().tokenVersion),
       ]);
       expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
       expect(user().mfaRecoveryCodes).toHaveLength(1);
@@ -359,8 +361,8 @@ describe('MFA hardening (setup/confirm/disable/login/mfa)', () => {
       const actor = { userId: USER_ID, workspaceId: WORKSPACE_ID };
       const totp = await code(secret);
       const results = await Promise.allSettled([
-        mfa.verifyLoginSecondFactor(actor, totp, {}, 0),
-        mfa.verifyLoginSecondFactor(actor, totp, {}, 0),
+        mfa.verifyLoginSecondFactor(actor, totp, {}, 0, user().tokenVersion),
+        mfa.verifyLoginSecondFactor(actor, totp, {}, 0, user().tokenVersion),
       ]);
       expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
     });
@@ -643,9 +645,9 @@ describe('MFA hardening (setup/confirm/disable/login/mfa)', () => {
       expect(user().totpEnabled).toBe(true);
     });
 
-    it('un pendingToken sin contador (emitido antes de este cambio) no vale', async () => {
+    it.each([['sin contador', { tv: 0 }], ['sin versión de credenciales', { fa: 0 }], ['con otra versión', { fa: 0, tv: 99 }]])('un pendingToken %s no vale', async (_name, claims) => {
       const { secret } = await seedUserWithMfa();
-      const legacy = await app.get(JwtService).signAsync({ sub: USER_ID, kind: 'mfa_pending' }, { expiresIn: '5m' });
+      const legacy = await app.get(JwtService).signAsync({ sub: USER_ID, kind: 'mfa_pending', ...claims }, { expiresIn: '5m' });
       await expect(auth().verifyMfaLogin(legacy, await code(secret), {})).rejects.toMatchObject({ status: 401 });
     });
   });

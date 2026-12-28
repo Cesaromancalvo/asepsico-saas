@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
-import { CsrfGuard } from '../common/guards/csrf.guard';
+import { CsrfGuard, PortalCsrfGuard } from '../common/guards/csrf.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PortalGuard } from '../portal/portal.guard';
 import { SendMessageDto, SendProfessionalMessageDto, UpdateConversationDto } from './dto/message.dto';
@@ -41,7 +41,7 @@ export class MessagesController {
   @Get('portal/messages')
   portalThread(@Req() req: any) { return this.messages.portalThread(req.portalUser); }
 
-  @UseGuards(PortalGuard, CsrfGuard)
+  @UseGuards(PortalGuard, PortalCsrfGuard)
   @Post('portal/messages')
   portalSend(@Req() req: any, @Body() dto: SendMessageDto) { return this.messages.portalSend(req.portalUser, dto); }
 }

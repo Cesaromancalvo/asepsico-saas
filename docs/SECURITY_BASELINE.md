@@ -15,7 +15,9 @@ datos clínicos reales en producción.
   se reutiliza (señal de robo/filtración), se revoca toda la familia de sesiones derivadas de
   ese login.
 - Cookies de sesión (`access_token`, `refresh_token`, `portal_access_token`) host-only de la API,
-  sin `Domain`; solo `csrf_token` lleva `COOKIE_DOMAIN` para que la web lo lea. Limpieza de las
+  sin `Domain`; solo `csrf_token` y `portal_csrf_token` llevan `COOKIE_DOMAIN` para que la web los lea.
+  Las rutas del portal usan `PortalCsrfGuard`, que acepta las dos mientras la web pasa a la suya; las del
+  personal, `CsrfGuard`, solo `csrf_token`. Test: `portal-csrf.security-spec.ts`. Limpieza de las
   cookies antiguas: antes de la salida de Vercel `access_token` y `refresh_token` llevaban
   `Domain=COOKIE_DOMAIN`, y si conviven con las nuevas el navegador envía las dos, `cookie-parser`
   coge la antigua (revocada) y el refresh lo trata como reutilización (revoca la familia, 401 cada

@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { CreateInvoiceDto, CreateInvoiceLineDto } from './dto/create-invoice.dto';
@@ -24,6 +25,8 @@ const INVOICE_DETAIL_INCLUDE = {
   lines: true,
   payments: { orderBy: { paidAt: 'desc' as const } },
 } as const;
+
+const idempotencyKeyReused = () => new BadRequestException('La clave de idempotencia ya se utilizó para otra operación');
 
 @Injectable()
 export class BillingService {
@@ -86,6 +89,17 @@ export class BillingService {
   /** Detalle completo de una factura, siempre acotado al workspace. */
   private loadInvoice(db: any, workspaceId: string, id: string) {
     return db.invoice.findFirst({ where: { id, workspaceId }, include: INVOICE_DETAIL_INCLUDE });
+  }
+
+  /**
+   * Bloquea el cobro hasta el fin de la transacción y lo devuelve con sus pagos vigentes, leídos ya en
+   * exclusiva. Pagar, revertir y anular pasan por aquí: el saldo y el estado se deciden de uno en uno.
+   */
+  private async lockInvoice(tx: any, workspaceId: string, id: string) {
+    await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "id" = ${id} AND "workspaceId" = ${workspaceId} FOR UPDATE`;
+    const invoice = await tx.invoice.findFirst({ where: { id, workspaceId }, include: { payments: { where: { reversedAt: null } } } });
+    if (!invoice) throw new NotFoundException('Factura no encontrada');
+    return { ...invoice, activePaid: invoice.payments.reduce((sum: number, payment: any) => sum + payment.amountCents, 0) };
   }
 
   /** Escritura acotada al workspace (nunca solo por id) con compare-and-set; 0 filas → 400. */
@@ -159,11 +173,10 @@ export class BillingService {
 
   async void(workspaceId: string, actor: AuthUser, id: string, reason: string) {
     this.assertBillingRole(actor);
-    const invoice = await (this.prisma as any).invoice.findFirst({ where: { id, workspaceId }, include: { payments: { where: { reversedAt: null } } } });
-    if (!invoice) throw new NotFoundException('Factura no encontrada');
-    if (invoice.status === 'PAID' || invoice.payments.length) throw new BadRequestException('No se puede anular una factura con pagos activos');
-    if (invoice.status === 'VOID') throw new BadRequestException('La factura ya está anulada');
     return (this.prisma as any).$transaction(async (tx: any) => {
+      const invoice = await this.lockInvoice(tx, workspaceId, id);
+      if (invoice.status === 'PAID' || invoice.payments.length) throw new BadRequestException('No se puede anular una factura con pagos activos');
+      if (invoice.status === 'VOID') throw new BadRequestException('La factura ya está anulada');
       await this.scopedInvoiceUpdate(tx, { id, workspaceId, status: { notIn: ['VOID', 'PAID'] } as any }, { status: 'VOID', voidReason: reason });
       const updated = await this.loadInvoice(tx, workspaceId, id);
       await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'INVOICE_VOIDED', entityType: 'Invoice', entityId: id, metadata: { invoiceId: id, reasonProvided: true } } });
@@ -173,51 +186,51 @@ export class BillingService {
 
   async recordPayment(workspaceId: string, actor: AuthUser, dto: CreatePaymentDto) {
     this.assertBillingRole(actor);
-    const invoice = await (this.prisma as any).invoice.findFirst({ where: { id: dto.invoiceId, workspaceId }, include: { payments: { where: { reversedAt: null } } } });
-    if (!invoice) throw new NotFoundException('Factura no encontrada');
-    if (!['ISSUED','PARTIALLY_PAID','OVERDUE'].includes(invoice.status)) throw new BadRequestException('La factura no admite pagos');
-    const activePaid = invoice.payments.reduce((sum: number, payment: any) => sum + payment.amountCents, 0);
-    if (dto.amountCents > invoice.totalCents - activePaid) throw new BadRequestException('El pago supera el saldo pendiente');
-
-    if (dto.idempotencyKey) {
-      const existing = await (this.prisma as any).payment.findFirst({ where: { workspaceId, idempotencyKey: dto.idempotencyKey } });
-      if (existing) {
-        const sameOperation = existing.invoiceId === dto.invoiceId
-          && existing.amountCents === dto.amountCents
-          && existing.method === dto.method;
-        if (!sameOperation) {
-          throw new BadRequestException('La clave de idempotencia ya se utilizó para otra operación');
-        }
-        return paymentForRole(existing, actor.role);
-      }
-    }
-
     return (this.prisma as any).$transaction(async (tx: any) => {
+      const invoice = await this.lockInvoice(tx, workspaceId, dto.invoiceId);
+      // Antes que el estado y el saldo: repetir el pago que liquidó el cobro devuelve ese pago.
+      if (dto.idempotencyKey) {
+        const existing = await tx.payment.findFirst({ where: { workspaceId, idempotencyKey: dto.idempotencyKey } });
+        if (existing) {
+          const sameOperation = existing.invoiceId === dto.invoiceId
+            && existing.amountCents === dto.amountCents
+            && existing.method === dto.method;
+          if (!sameOperation) throw idempotencyKeyReused();
+          return paymentForRole(existing, actor.role);
+        }
+      }
+      if (!['ISSUED','PARTIALLY_PAID','OVERDUE'].includes(invoice.status)) throw new BadRequestException('La factura no admite pagos');
+      if (dto.amountCents > invoice.totalCents - invoice.activePaid) throw new BadRequestException('El pago supera el saldo pendiente');
+
       const payment = await tx.payment.create({ data: {
         workspaceId, patientId: invoice.patientId, invoiceId: invoice.id, amountCents: dto.amountCents,
         method: dto.method, paidAt: dto.paidAt ? new Date(dto.paidAt) : new Date(), reference: dto.reference,
         idempotencyKey: dto.idempotencyKey, notes: dto.notes, recordedById: actor.sub,
       }});
-      const paidCents = activePaid + dto.amountCents;
+      const paidCents = invoice.activePaid + dto.amountCents;
       await this.scopedInvoiceUpdate(tx, { id: invoice.id, workspaceId }, { paidCents, status: paidCents === invoice.totalCents ? 'PAID' : 'PARTIALLY_PAID' });
       await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'PAYMENT_RECORDED', entityType: 'Payment', entityId: payment.id, metadata: { invoiceId: invoice.id, amountCents: dto.amountCents, method: dto.method } } });
       return paymentForRole(payment, actor.role);
+    }).catch((error: unknown) => {
+      // La misma clave a la vez en otro cobro no espera a este bloqueo: la frena el índice único.
+      if (dto.idempotencyKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw idempotencyKeyReused();
+      throw error;
     });
   }
 
   async reversePayment(workspaceId: string, actor: AuthUser, paymentId: string, reason: string) {
     this.assertBillingRole(actor);
-    const payment = await (this.prisma as any).payment.findFirst({ where: { id: paymentId, workspaceId }, include: { invoice: true } });
+    // Solo para saber qué cobro bloquear; si sigue vigente se decide en la escritura.
+    const payment = await (this.prisma as any).payment.findFirst({ where: { id: paymentId, workspaceId }, select: { invoiceId: true } });
     if (!payment) throw new NotFoundException('Pago no encontrado');
-    if (payment.reversedAt) throw new BadRequestException('El pago ya está revertido');
     return (this.prisma as any).$transaction(async (tx: any) => {
+      const invoice = await this.lockInvoice(tx, workspaceId, payment.invoiceId);
       const reversed = await tx.payment.updateMany({ where: { id: paymentId, workspaceId, reversedAt: null }, data: { reversedAt: new Date(), reversalReason: reason } });
       if (reversed.count !== 1) throw new BadRequestException('El pago ya está revertido');
       const updatedPayment = await tx.payment.findFirst({ where: { id: paymentId, workspaceId } });
-      const aggregate = await tx.payment.aggregate({ where: { workspaceId, invoiceId: payment.invoiceId, reversedAt: null, id: { not: paymentId } }, _sum: { amountCents: true } });
-      const paidCents = aggregate._sum.amountCents ?? 0;
-      await this.scopedInvoiceUpdate(tx, { id: payment.invoiceId, workspaceId }, { paidCents, status: paidCents === 0 ? 'ISSUED' : paidCents >= payment.invoice.totalCents ? 'PAID' : 'PARTIALLY_PAID' });
-      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'PAYMENT_REVERSED', entityType: 'Payment', entityId: paymentId, metadata: { invoiceId: payment.invoiceId, reasonProvided: true } } });
+      const paidCents = invoice.payments.filter((p: any) => p.id !== paymentId).reduce((sum: number, p: any) => sum + p.amountCents, 0);
+      await this.scopedInvoiceUpdate(tx, { id: invoice.id, workspaceId }, { paidCents, status: paidCents === 0 ? 'ISSUED' : paidCents >= invoice.totalCents ? 'PAID' : 'PARTIALLY_PAID' });
+      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'PAYMENT_REVERSED', entityType: 'Payment', entityId: paymentId, metadata: { invoiceId: invoice.id, reasonProvided: true } } });
       return paymentForRole(updatedPayment, actor.role);
     });
   }

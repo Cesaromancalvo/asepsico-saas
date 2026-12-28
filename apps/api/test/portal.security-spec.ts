@@ -5,6 +5,7 @@ import * as cookieParser from 'cookie-parser';
 import request = require('supertest');
 import * as bcrypt from 'bcryptjs';
 import { PortalService } from '../src/portal/portal.service';
+import { portalPasswordFingerprint } from '../src/portal/portal-password-fingerprint.util';
 import { PortalController } from '../src/portal/portal.controller';
 import { PortalGuard } from '../src/portal/portal.guard';
 import { CsrfGuard } from '../src/common/guards/csrf.guard';
@@ -60,14 +61,14 @@ describe('Patient portal usability persistence',()=>{
     const prisma=prismaMock(); prisma.patientPortalAccount.findFirst.mockResolvedValue({id:'a1',mustChangePassword:true}); prisma.patient.findFirst.mockResolvedValue({id:'p1',firstName:'Ana',lastName:'Sol'});
     prisma.session.findMany.mockResolvedValue([]); prisma.therapeuticTask.findMany.mockResolvedValue([]); prisma.consentRecord.findMany.mockResolvedValue([]); prisma.invoice.findMany.mockResolvedValue([]);
     const result:any=await new PortalService(prisma,jwt).dashboard({portalAccountId:'a1',patientId:'p1',workspaceId:'ws-1'});
-    expect(result.mustChangePassword).toBe(true);
+    expect(result).toEqual({mustChangePassword:true});
   });
 
   it('persists a changed password and clears the temporary-password flag',async()=>{
     const prisma=prismaMock(); const currentHash=await bcrypt.hash('Temporary1234',4);
     prisma.patientPortalAccount.findFirst.mockResolvedValue({id:'a1',isActive:true,passwordHash:currentHash});
     const result=await new PortalService(prisma,jwt).changePassword({portalAccountId:'a1',patientId:'p1',workspaceId:'ws-1'},{currentPassword:'Temporary1234',newPassword:'Permanent1234'} as any);
-    expect(result).toEqual({ok:true});
+    expect(result).toEqual({accessToken:'portal-token'});
     const update=prisma.patientPortalAccount.updateMany.mock.calls[0][0];
     expect(update.where).toEqual(expect.objectContaining({id:'a1',patientId:'p1',workspaceId:'ws-1'}));
     expect(update.data.mustChangePassword).toBe(false);
@@ -320,15 +321,16 @@ describe('PortalGuard rejects revoked or no-longer-allowed accounts with a still
   const jwtService=new JwtService({secret:'portal-guard-test-secret-with-enough-length'});
   // Estado de BD simulado que consulta el guard.
   let dbAccount:any=null;
+  const HASH='hash-ficticio';
   const prisma:any={patientPortalAccount:{findFirst:jest.fn(async({where}:any)=>{
     if(!dbAccount) return null;
     const matches=dbAccount.id===where.id&&dbAccount.patientId===where.patientId&&dbAccount.workspaceId===where.workspaceId&&(where.isActive===undefined||dbAccount.isActive===where.isActive);
-    return matches?{accessorType:dbAccount.accessorType,patient:dbAccount.patient}:null;
+    return matches?{accessorType:dbAccount.accessorType,passwordHash:dbAccount.passwordHash,patient:dbAccount.patient}:null;
   })}};
   const service:any={
     dashboard:jest.fn().mockResolvedValue({ok:true}), exportData:jest.fn().mockResolvedValue({ok:true}),
     requestDeletion:jest.fn().mockResolvedValue({ok:true}), saveTaskProgress:jest.fn().mockResolvedValue({ok:true}),
-    submitTask:jest.fn().mockResolvedValue({ok:true}), changePassword:jest.fn().mockResolvedValue({ok:true}),
+    submitTask:jest.fn().mockResolvedValue({ok:true}), changePassword:jest.fn().mockResolvedValue({accessToken:'token-nuevo'}),
   };
   const routes:[string,string,any?][]=[
     ['get','/api/v1/portal/dashboard'],
@@ -348,18 +350,19 @@ describe('PortalGuard rejects revoked or no-longer-allowed accounts with a still
     app.setGlobalPrefix('api/v1');
     app.use(cookieParser());
     app.useGlobalPipes(new ValidationPipe({whitelist:true,forbidNonWhitelisted:true,transform:true}));
-    await app.init();
+    // Un solo puerto para toda la suite (con init(), supertest abre uno por petición).
+    await app.listen(0,'127.0.0.1');
   });
   afterAll(()=>app.close());
   beforeEach(()=>{ Object.values(service).forEach((fn:any)=>fn.mockClear()); });
 
-  async function call(method:string,path:string,body:any,accessorType:'PATIENT'|'GUARDIAN'){
-    const token=await jwtService.signAsync({kind:'patient_portal',portalAccountId:'acc-1',patientId:'p1',workspaceId:'ws-1',accessorType},{expiresIn:'30m'});
+  async function call(method:string,path:string,body:any,accessorType:'PATIENT'|'GUARDIAN',fingerprint:string|null=portalPasswordFingerprint('acc-1',HASH)){
+    const token=await jwtService.signAsync({kind:'patient_portal',portalAccountId:'acc-1',patientId:'p1',workspaceId:'ws-1',accessorType,...(fingerprint===null?{}:{pwf:fingerprint})},{expiresIn:'30m'});
     let r=(request(app.getHttpServer()) as any)[method](path).set('Cookie',[`portal_access_token=${token}`,'csrf_token=csrf-ficticio']).set('x-csrf-token','csrf-ficticio');
     if(body!==undefined) r=r.send(body);
     return r;
   }
-  const account=(over:any={})=>({id:'acc-1',patientId:'p1',workspaceId:'ws-1',accessorType:'PATIENT',isActive:true,patient:{workspaceId:'ws-1',deletedAt:null,portalAccessMode:'PATIENT_ONLY'},...over});
+  const account=(over:any={})=>({id:'acc-1',patientId:'p1',workspaceId:'ws-1',accessorType:'PATIENT',isActive:true,passwordHash:HASH,patient:{workspaceId:'ws-1',deletedAt:null,portalAccessMode:'PATIENT_ONLY'},...over});
   const noServiceCalled=()=>Object.values(service).forEach((fn:any)=>expect(fn).not.toHaveBeenCalled());
 
   it('control: an active account allowed by the access mode passes on every route',async()=>{
@@ -376,6 +379,12 @@ describe('PortalGuard rejects revoked or no-longer-allowed accounts with a still
   it('inherited active GUARDIAN account on a PATIENT_ONLY patient -> 401',async()=>{
     dbAccount=account({accessorType:'GUARDIAN'});
     for(const [method,path,body] of routes){ const res=await call(method,path,body,'GUARDIAN'); expect({path,status:res.status}).toEqual({path,status:401}); }
+    noServiceCalled();
+  });
+
+  it.each([['no fingerprint',null],['the fingerprint of another password',portalPasswordFingerprint('acc-1','otro-hash')],['the fingerprint of another account',portalPasswordFingerprint('acc-2',HASH)],['an empty fingerprint','']])('token with %s -> 401 on every route',async(_name,fingerprint)=>{
+    dbAccount=account();
+    for(const [method,path,body] of routes){ const res=await call(method,path,body,'PATIENT',fingerprint); expect({path,status:res.status}).toEqual({path,status:401}); }
     noServiceCalled();
   });
 
@@ -418,11 +427,22 @@ describe('Portal cookies with the web on another subdomain (salida de Vercel)',(
     expect(access.o).toMatchObject({ httpOnly:true, path:'/api/v1/portal' });
   });
 
-  it('logout clears csrf_token on the same domain it was set (otherwise the browser keeps it)',()=>{
+  it('portal_csrf_token has the same scope and a different value',async()=>{
+    process.env.COOKIE_DOMAIN='.example.test';
+    const {cookies,res}=fakeRes();
+    await new PortalController(service).login({email:'p@example.com',password:'Password1234'} as any,res);
+    const [shared,own]=['csrf_token','portal_csrf_token'].map(name=>cookies.find(c=>c.n===name));
+    expect(own.o).toEqual(shared.o);
+    expect(own.v).toHaveLength(43);
+    expect(own.v).not.toBe(shared.v);
+  });
+
+  it('logout clears portal_csrf_token on the same domain it was set, and leaves the shared csrf_token',()=>{
     process.env.COOKIE_DOMAIN='.example.test';
     const {cleared,res}=fakeRes();
     new PortalController(service).logout(res);
-    expect(cleared.find(c=>c.n==='csrf_token').o).toMatchObject({ domain:'.example.test', path:'/' });
+    expect(cleared.find(c=>c.n==='portal_csrf_token').o).toMatchObject({ domain:'.example.test', path:'/' });
+    expect(cleared.some(c=>c.n==='csrf_token')).toBe(false);
   });
 
   it('without COOKIE_DOMAIN (local) csrf_token stays host-only',async()=>{

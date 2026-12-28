@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Header, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { CurrentUser, AuthUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
-import { CsrfGuard } from '../common/guards/csrf.guard';
+import { CsrfGuard, PortalCsrfGuard } from '../common/guards/csrf.guard';
 import { PortalGuard } from '../portal/portal.guard';
 import { UpdateNotificationPreferencesDto, UpdateStaffEmailPreferencesDto } from './dto/notification.dto';
 import { NotificationsService } from './notifications.service';
@@ -47,8 +47,8 @@ export class NotificationsController {
   portalList(@Req() req:any) { return this.service.listPatient(req.portalUser); }
   @Get('portal/notifications/preferences') @UseGuards(PortalGuard)
   portalPreferences(@Req() req:any) { return this.service.getPatientPreferences(req.portalUser); }
-  @Patch('portal/notifications/preferences') @UseGuards(PortalGuard, CsrfGuard)
+  @Patch('portal/notifications/preferences') @UseGuards(PortalGuard, PortalCsrfGuard)
   portalUpdatePreferences(@Req() req:any,@Body() dto:UpdateNotificationPreferencesDto) { return this.service.updatePatientPreferences(req.portalUser,dto); }
-  @Patch('portal/notifications/:id/read') @UseGuards(PortalGuard, CsrfGuard)
+  @Patch('portal/notifications/:id/read') @UseGuards(PortalGuard, PortalCsrfGuard)
   portalMarkRead(@Req() req:any,@Param('id') id:string) { return this.service.markPatientRead(req.portalUser,id); }
 }
