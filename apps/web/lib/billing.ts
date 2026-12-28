@@ -17,6 +17,9 @@ export const OTHER_CONCEPT = 'Otro concepto';
 export const CHARGE_STATUS_LABELS: Record<string, string> = {
   DRAFT: 'Borrador', ISSUED: 'Pendiente', PARTIALLY_PAID: 'Pago parcial', PAID: 'Pagado', VOID: 'Anulado', OVERDUE: 'Vencido',
 };
+export const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  CASH: 'Efectivo', CARD: 'Tarjeta', BANK_TRANSFER: 'Transferencia', BIZUM: 'Bizum', DIRECT_DEBIT: 'Domiciliación', OTHER: 'Otro',
+};
 export const chargeStatusLabel = (status: string) => CHARGE_STATUS_LABELS[status] ?? status;
 
 /** Concepto de una línea del detalle: "Otro concepto" si la API ocultó un texto libre antiguo. */

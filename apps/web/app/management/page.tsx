@@ -2,12 +2,15 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from '@/components/Sidebar';
+import PaymentDialog, { type PaymentInput } from '@/components/PaymentDialog';
 import ReasonDialog from '@/components/ReasonDialog';
 import { EmptyState } from '@/components/Icon';
 import { api } from '@/lib/api';
 import { isUnconfirmed } from '@/lib/clinical-history';
-import { CLINICAL_TEXT_HINT, chargeStatusLabel, freeText, lineLabel } from '@/lib/billing';
-import { INVOICE_LINE_CONCEPTS, type BillingFreeTextFlagsContract, type InvoiceLineConcept, type InvoiceListItemContract } from '@asepsico/contracts';
+import { CLINICAL_TEXT_HINT, PAYMENT_METHOD_LABELS as methodLabels, chargeStatusLabel, freeText, lineLabel } from '@/lib/billing';
+import { dayIn, formatDay, rememberedPaymentDay, type RememberedDay } from '@/lib/payment-date';
+import { DEFAULT_TIME_ZONE, fetchWorkspaceTimeZone } from '@/lib/reschedule';
+import { INVOICE_LINE_CONCEPTS, type BillingFreeTextFlagsContract, type InvoiceLineConcept, type InvoiceListItemContract, type RecordPaymentRequest } from '@asepsico/contracts';
 
 type Patient = { id: string; firstName: string; lastName: string };
 type Payment = { id: string; amountCents: number; method: string; paidAt: string; reversedAt?: string | null };
@@ -26,8 +29,6 @@ type InvoiceDetail = Pick<BillingFreeTextFlagsContract, 'notesHidden' | 'voidRea
 };
 type DetailState = { id: string; state: 'loading' | 'ready' | 'error'; invoice: InvoiceDetail | null };
 
-const methodLabels: Record<string, string> = { CASH: 'Efectivo', CARD: 'Tarjeta', BANK_TRANSFER: 'Transferencia', BIZUM: 'Bizum', DIRECT_DEBIT: 'Domiciliación', OTHER: 'Otro' };
-
 function FreeTextRow({ label, value }: { label: string; value: { text: string; hidden: boolean } | null }) {
   if (!value) return null;
   return <li><span>{label}</span><span className={value.hidden ? 'billing-hidden' : undefined}>{value.text}</span></li>;
@@ -37,6 +38,8 @@ type Summary = { invoicedCents: number; collectedCents: number; outstandingCents
 const money = (cents: number) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(cents / 100);
 // Motivo pedido en el diálogo: anular un cobro o revertir uno de sus pagos.
 type ReasonTarget = { kind: 'void'; invoice: Invoice } | { kind: 'reverse'; invoice: Invoice; payment: DetailPayment };
+
+type UnconfirmedPayment = { attempt: string; input: PaymentInput; /** Pagos que ya había antes. */ before: string[]; checked: boolean };
 
 export default function ManagementPage() {
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -52,14 +55,28 @@ export default function ManagementPage() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [reasonTarget, setReasonTarget] = useState<ReasonTarget | null>(null);
+  const [timeZone, setTimeZone] = useState(DEFAULT_TIME_ZONE);
+  // Cobro cuyo pago se está registrando. Solo el id: tras un fallo se recarga la lista y el diálogo sigue abierto.
+  const [payingId, setPayingId] = useState<string | null>(null);
+  // Último pago sin confirmar de cada cobro (no llegó respuesta). Hasta ver la lista de pagos puesta al día
+  // (`checked`) no se deja cambiar el importe ni la fecha: con otros datos saldría como un pago nuevo.
+  const [unconfirmed, setUnconfirmed] = useState<Record<string, UnconfirmedPayment | undefined>>({});
+  // Última fecha usada: se ofrece en el siguiente pago hasta recargar la página o cambiar de día.
+  const [lastPaymentDay, setLastPaymentDay] = useState<RememberedDay | null>(null);
 
   /**
-   * Clave de cada pago por registrar («cobro:importe»). La API no repite un pago con la misma clave: se conserva
+   * Clave de cada pago por registrar («cobro:importe:fecha»): otra fecha es otro pago. La API no repite un pago con la misma clave: se conserva
    * mientras no se haya guardado, para que volver a registrarlo tras un fallo no lo duplique.
    */
   const paymentKeys = useRef(new Map<string, { key: string; /** Pagos que ya había antes del primer intento. */ before: string[] }>());
   function forgetPaymentKeys(invoiceId: string) {
     for (const attempt of [...paymentKeys.current.keys()]) if (attempt.startsWith(`${invoiceId}:`)) paymentKeys.current.delete(attempt);
+  }
+
+  /** Ya se sabe qué ha pasado con los pagos de ese cobro. */
+  function settlePayments(invoiceId: string) {
+    forgetPaymentKeys(invoiceId);
+    setUnconfirmed((all) => ({ ...all, [invoiceId]: undefined }));
   }
 
   async function load() {
@@ -72,8 +89,9 @@ export default function ManagementPage() {
     if (!patientId && patientResponse.data[0]) setPatientId(patientResponse.data[0].id);
     return invoiceResponse;
   }
-  useEffect(() => { load().catch((e) => setError(e.message)); }, []);
+  useEffect(() => { load().catch((e) => setError(e.message)); void fetchWorkspaceTimeZone().then(setTimeZone); }, []);
 
+  const paying = invoices.find((invoice) => invoice.id === payingId) ?? null;
   const selected = useMemo(() => patients.find((p) => p.id === patientId), [patients, patientId]);
 
   async function createInvoice(event: FormEvent) {
@@ -122,37 +140,56 @@ export default function ManagementPage() {
     } finally { setBusy(false); }
   }
 
-  async function registerPayment(invoice: Invoice) {
-    const pending = invoice.totalCents - invoice.paidCents;
-    const raw = window.prompt(`Importe recibido (máximo ${money(pending)}):`, String(pending / 100));
-    if (!raw) return;
-    const amountCents = Math.round(Number(raw.replace(',', '.')) * 100);
-    const method = window.prompt('Método: CASH, CARD, BANK_TRANSFER, BIZUM, DIRECT_DEBIT u OTHER', 'CARD') || 'CARD';
-    if (!Number.isFinite(amountCents) || amountCents <= 0) { setMessage(''); setError('Revisa el importe del pago.'); return; }
-    const attempt = `${invoice.id}:${amountCents}`;
+  /** «Comprobar pagos»: recarga la lista y, si llega, deja cambiar el importe y la fecha. */
+  async function checkPayments(invoiceId: string): Promise<string | null> {
+    if (!await load().catch(() => null)) return 'No se han podido cargar los pagos. Comprueba tu conexión e inténtalo de nuevo.';
+    setUnconfirmed((all) => ({ ...all, [invoiceId]: all[invoiceId] && { ...all[invoiceId], checked: true } }));
+    return null;
+  }
+
+  /** Registra el pago del diálogo. Devuelve el error para enseñarlo dentro (sigue abierto, con los mismos datos). */
+  async function registerPayment(invoice: Invoice, { amountCents, method, day }: PaymentInput): Promise<string | null> {
+    setLastPaymentDay({ day, chosenOn: dayIn(Date.now(), timeZone) });
+    const attempt = `${invoice.id}:${amountCents}:${day}`;
+    setBusy(true); setError(''); setMessage('');
+    const previous = unconfirmed[invoice.id];
+    if (previous && (previous.attempt !== attempt || !paymentKeys.current.has(attempt))) {
+      // Va con otra clave: antes hay que saber si el intento sin confirmar se guardó.
+      const row = (await load().catch(() => null))?.find((item) => item.id === invoice.id);
+      if (!row) { setBusy(false); return 'No hemos podido comprobar si el pago anterior se guardó. No se ha enviado nada; inténtalo de nuevo cuando tengas conexión.'; }
+      const landed = row.payments.find((payment) => !previous.before.includes(payment.id));
+      if (landed) {
+        settlePayments(invoice.id); setBusy(false);
+        return `El pago anterior sí se guardó: ${money(landed.amountCents)}, con fecha ${formatDay(dayIn(landed.paidAt, timeZone))}. No se ha registrado otro. Si este es un pago distinto, vuelve a registrarlo.`;
+      }
+    }
     const { key: idempotencyKey, before } = paymentKeys.current.get(attempt)
       ?? { key: `${invoice.id}-${Date.now()}`, before: invoice.payments.map((payment) => payment.id) };
     paymentKeys.current.set(attempt, { key: idempotencyKey, before });
     const already = (payment: Pick<Payment, 'method'>) => `El pago de ${money(amountCents)} ya estaba registrado (${methodLabels[payment.method] ?? payment.method}). Si este es otro pago, vuelve a registrarlo.`;
-    setBusy(true); setError(''); setMessage('');
     try {
-      const payment = await api<Payment>('/billing/payments', { method:'POST', body: JSON.stringify({ invoiceId: invoice.id, amountCents, method, idempotencyKey }) });
-      forgetPaymentKeys(invoice.id); // el siguiente pago de este cobro es otro, aunque sea del mismo importe
+      const payment = await api<Payment>('/billing/payments', { method:'POST', body: JSON.stringify({ invoiceId: invoice.id, amountCents, method, paidAt: day, idempotencyKey } satisfies RecordPaymentRequest) });
+      settlePayments(invoice.id); // el siguiente pago de este cobro es otro, aunque sea del mismo importe
+      const reload = () => load().catch(() => setError('El pago está registrado, pero no se ha podido actualizar la lista. Recarga la página para verlo.'));
       // Con una clave repetida la API devuelve el pago que ya había: solo es un éxito si es el de este intento.
-      if (payment.reversedAt) setError('No se ha registrado el pago: el anterior se guardó y después se revirtió. Vuelve a registrarlo.');
-      else if (before.includes(payment.id)) setError('No se ha registrado un pago nuevo: ese ya estaba en la lista. Vuelve a registrarlo.');
-      else setMessage(invoice.payments.some((old) => old.id === payment.id) ? already(payment) : 'Pago registrado.');
-      await load().catch(() => setError((shown) => shown || 'El pago está registrado, pero no se ha podido actualizar la lista. Recarga la página para verlo.'));
+      const failure = payment.reversedAt ? 'No se ha registrado el pago: el anterior se guardó y después se revirtió. Vuelve a registrarlo.'
+        : before.includes(payment.id) ? 'No se ha registrado un pago nuevo: ese ya estaba en la lista. Vuelve a registrarlo.' : null;
+      if (failure) { await load().catch(() => undefined); return failure; }
+      setMessage(invoice.payments.some((old) => old.id === payment.id) ? already(payment)
+        : day === dayIn(Date.now(), timeZone) ? 'Pago registrado.' : `Pago registrado. Fecha: ${formatDay(day)}.`);
+      await reload();
+      return null;
     } catch (e) {
       // Sin respuesta puede haberse guardado: se mira en la lista antes de decir que ha fallado.
       const current = (await load().catch(() => null))?.find((row) => row.id === invoice.id);
-      const saved = current?.payments.find((payment) => payment.amountCents === amountCents && !before.includes(payment.id));
-      if (saved) { forgetPaymentKeys(invoice.id); setMessage(already(saved)); }
-      else if (isUnconfirmed(e)) setError('No hemos podido confirmar que el pago se haya registrado. Vuelve a registrarlo con el mismo importe: si ya se guardó, no se duplicará.');
-      else {
-        if (current) forgetPaymentKeys(invoice.id); // rechazado y no está en la lista: esa clave ya no protege nada
-        setError(!(e instanceof Error) || !e.message || /idempotencia/i.test(e.message) ? 'No se ha registrado el pago. Vuelve a registrarlo.' : e.message);
+      const saved = current?.payments.find((payment) => payment.amountCents === amountCents && !before.includes(payment.id) && dayIn(payment.paidAt, timeZone) === day);
+      if (saved) { settlePayments(invoice.id); setMessage(already(saved)); return null; }
+      if (isUnconfirmed(e)) {
+        setUnconfirmed((all) => ({ ...all, [invoice.id]: { attempt, input: { amountCents, method, day }, before: previous?.before ?? before, checked: Boolean(current) } }));
+        return 'No hemos podido confirmar que el pago se haya registrado. Vuelve a registrarlo con el mismo importe y la misma fecha: si ya se guardó, no se duplicará.';
       }
+      if (current) settlePayments(invoice.id); // rechazado y no está en la lista: esa clave ya no protege nada
+      return !(e instanceof Error) || !e.message || /idempotencia/i.test(e.message) ? 'No se ha registrado el pago. Vuelve a registrarlo.' : e.message;
     } finally { setBusy(false); }
   }
 
@@ -190,16 +227,25 @@ export default function ManagementPage() {
           <button type="button" aria-expanded={detail?.id === invoice.id} aria-controls={`invoice-lines-${invoice.id}`} onClick={()=>void toggleDetail(invoice)}>{detail?.id === invoice.id ? 'Ocultar detalle' : 'Ver detalle'}</button>
           {invoice.status === 'DRAFT' && <button disabled={busy} onClick={()=>action(`/billing/invoices/${invoice.id}/issue`, undefined, 'Cobro confirmado. Ya puedes enviarlo al paciente.')}>Confirmar cobro</button>}
           {['ISSUED','PARTIALLY_PAID','OVERDUE','PAID'].includes(invoice.status) && <button disabled={busy} onClick={()=>action(`/billing/invoices/${invoice.id}/send`, undefined, 'Cobro enviado al portal del paciente. Si tiene el correo activado, queda también preparado para envío por email.')}>Enviar al paciente</button>}
-          {['ISSUED','PARTIALLY_PAID','OVERDUE'].includes(invoice.status) && <button disabled={busy} onClick={()=>registerPayment(invoice)}>Registrar pago</button>}
+          {['ISSUED','PARTIALLY_PAID','OVERDUE'].includes(invoice.status) && <button disabled={busy} aria-haspopup="dialog" onClick={()=>setPayingId(invoice.id)}>Registrar pago</button>}
           {!['PAID','VOID'].includes(invoice.status) && invoice.paidCents===0 && <button type="button" disabled={busy} aria-haspopup="dialog" onClick={()=>setReasonTarget({ kind: 'void', invoice })}>Anular</button>}
         </div>
         {detail?.id === invoice.id && <div id={`invoice-lines-${invoice.id}`} className="billing-detail">
           {detail.state === 'loading' && <small role="status">Cargando detalle…</small>}
           {detail.state === 'error' && <small role="alert">No se pudo cargar el detalle. Inténtalo de nuevo.</small>}
-          {detail.state === 'ready' && detail.invoice && <InvoiceDetailView invoice={detail.invoice} busy={busy} onReverse={(payment)=>setReasonTarget({ kind: 'reverse', invoice, payment })} />}
+          {detail.state === 'ready' && detail.invoice && <InvoiceDetailView invoice={detail.invoice} timeZone={timeZone} busy={busy} onReverse={(payment)=>setReasonTarget({ kind: 'reverse', invoice, payment })} />}
         </div>}
       </article>)}{!invoices.length && <EmptyState icon="wallet" title="No hay cobros registrados todavía." />}</div>
     </section>
+    <PaymentDialog
+      charge={paying && { id: paying.id, title: `${paying.invoiceNumber} · ${paying.patient.firstName} ${paying.patient.lastName}`, pendingCents: paying.totalCents - paying.paidCents, payments: paying.payments }}
+      unconfirmed={paying ? unconfirmed[paying.id] : undefined}
+      onCheck={() => paying ? checkPayments(paying.id) : Promise.resolve(null)}
+      timeZone={timeZone}
+      initialDay={rememberedPaymentDay(lastPaymentDay, dayIn(Date.now(), timeZone))}
+      onConfirm={(input) => paying ? registerPayment(paying, input) : Promise.resolve(null)}
+      onClose={()=>setPayingId(null)}
+    />
     <ReasonDialog
       open={reasonTarget !== null}
       title={reasonTarget?.kind === 'reverse' ? 'Revertir pago' : 'Anular cobro'}
@@ -214,7 +260,7 @@ export default function ManagementPage() {
   </main></div>;
 }
 
-function InvoiceDetailView({ invoice, busy, onReverse }: { invoice: InvoiceDetail; busy: boolean; onReverse: (payment: DetailPayment) => void }) {
+function InvoiceDetailView({ invoice, timeZone, busy, onReverse }: { invoice: InvoiceDetail; timeZone: string; busy: boolean; onReverse: (payment: DetailPayment) => void }) {
   const lines = invoice.lines ?? [];
   const payments = invoice.payments ?? [];
   const notes = freeText(invoice.notes, invoice.notesHidden);
@@ -234,7 +280,7 @@ function InvoiceDetailView({ invoice, busy, onReverse }: { invoice: InvoiceDetai
         const paymentNotes = freeText(payment.notes, payment.notesHidden);
         const reversal = payment.reversedAt || payment.reversalReasonHidden ? freeText(payment.reversalReason, payment.reversalReasonHidden) : null;
         return <li key={payment.id} className="billing-payment">
-          <span>{new Date(payment.paidAt).toLocaleDateString('es-ES')} · {methodLabels[payment.method] ?? payment.method}{payment.reversedAt ? ' · Revertido' : ''}</span>
+          <span>{new Date(payment.paidAt).toLocaleDateString('es-ES', { timeZone })} · {methodLabels[payment.method] ?? payment.method}{payment.reversedAt ? ' · Revertido' : ''}</span>
           <span>{money(payment.amountCents)}</span>
           {!payment.reversedAt && invoice.status !== 'VOID' && <button type="button" className="billing-reverse" disabled={busy} aria-haspopup="dialog" onClick={()=>onReverse(payment)}>Revertir pago</button>}
           {(reference || paymentNotes || reversal) && <ul>

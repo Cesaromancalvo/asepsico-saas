@@ -803,6 +803,17 @@ html{scroll-padding-top:var(--demo-banner-height,0px)}
 /* Diálogo de motivo (anular cobro, revertir pago) sobre <dialog> nativo */
 .reason-dialog{margin:auto;color:var(--text)}.reason-dialog::backdrop{background:rgba(25,23,34,.48);backdrop-filter:blur(4px)}.reason-dialog-desc{margin:6px 0 0;color:var(--text-soft);font-size:var(--fs-sm);line-height:1.5}.reason-dialog-field{display:grid;gap:6px;font-size:var(--fs-sm);font-weight:700}.reason-dialog-field textarea{resize:vertical;font:inherit;font-weight:400}.reason-dialog-meta{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-top:6px}.reason-dialog-count{flex:0 0 auto;color:var(--text-soft);font-size:var(--fs-xs)}.reason-dialog-count.is-near{color:#a44141;font-weight:700}.reason-dialog-error{margin:12px 0 0}.reason-dialog .agenda-modal-header>button:focus-visible,.reason-dialog button:focus-visible{outline:3px solid var(--primary);outline-offset:2px}@media(max-width:700px){.reason-dialog .agenda-modal-actions{flex-direction:column-reverse}.reason-dialog .agenda-modal-actions>*{width:100%}}
 .billing-reverse{margin-left:auto;border:1px solid #cfd7d3;background:#fff;border-radius:var(--radius-xs);padding:6px 10px;font-size:var(--fs-sm);cursor:pointer}.billing-reverse:hover{border-color:#d68c8c;color:#aa3e3e}
+/* Registrar un pago: importe, método y fecha; la fecha que se va a guardar, justo encima del botón. */
+.payment-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}.payment-fields .field{min-width:0}.payment-fields .field :is(input,select){width:100%;min-width:0;height:50px;min-height:50px}.payment-day{grid-column:1/-1}
+.payment-fields .field select{-webkit-appearance:none;appearance:none;padding-right:34px;background:var(--surface) url('/img/chevron-down.svg') no-repeat right 10px center/20px}
+.payment-day input[type=date]{display:block;-webkit-appearance:none;appearance:none;text-align:left}
+.payment-dialog .reason-dialog-error{margin:0 0 12px}
+.payment-check{display:grid;gap:10px;margin-bottom:12px;padding:12px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);color:var(--ink);font-size:var(--fs-md);line-height:1.5}.payment-check p,.payment-check ul{margin:0;padding:0;list-style:none}.payment-check li{display:flex;justify-content:space-between;gap:12px}.payment-check .button{min-height:44px}.payment-fields input[readonly]{background:var(--surface-soft);color:var(--text-soft)}
+.payment-when{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;min-height:56px;padding:6px 14px;border-radius:var(--radius-sm);background:var(--tint);color:var(--ink);font-size:var(--fs-md)}
+.payment-when.is-other{background:var(--warning-soft);color:var(--warning)}
+.payment-when button{min-width:44px;margin-left:-10px;min-height:44px;padding:0 10px;border:0;border-radius:var(--radius-xs);background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.payment-dialog .agenda-modal-header>button{flex:none;width:44px;height:44px}.payment-dialog .agenda-modal-actions>*{min-height:44px}
+@media(max-width:700px){.billing-list .billing-actions button,.billing-list .billing-reverse{min-height:44px}}
 .reason-dialog .button:disabled{opacity:.5;cursor:not-allowed;box-shadow:none;transform:none}
 
 /* Tareas del profesional: campos de la tarjeta, acciones y formulario en móvil */
