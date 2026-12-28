@@ -20,7 +20,8 @@ const DASHBOARD_REVIEW_LIMIT = 5;
  * profesional. Destino de la tarjeta de Mi jornada cuando hay entregas de varios pacientes.
  *
  * Datos: los mismos avisos TASK_REVIEW de GET /dashboard (la API solo los da de pacientes que el
- * profesional trata, con título de la tarea y nombre del paciente; nunca respuestas ni notas).
+ * profesional trata, con el nombre del paciente y un texto fijo; nunca el título de la tarea, respuestas
+ * ni notas).
  * Cada fila lleva a las tareas del paciente con el filtro «Por revisar».
  */
 export default function TasksToReviewPage() {
