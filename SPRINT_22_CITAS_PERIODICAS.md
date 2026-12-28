@@ -1,7 +1,7 @@
 # Sprint 22 — Citas periódicas (22/12/2026)
 
-> **Estado: pendiente de publicar.** Implementado en la rama `feat/citas-periodicas`, sin fusionar en `main` ni desplegar.
-> **La migración `20261222132826_citas_periodicas` se aplica antes de fusionar.**
+> **Estado a 28/12/2026: en `main` y publicado.** PR #85, fusionada el 22/12/2026 (`f21a697`). BETA: solo para demo, sin datos de pacientes reales.
+> La migración `20261222132826_citas_periodicas` está aplicada en producción desde el 23/12/2026.
 
 ## Objetivo
 
@@ -52,7 +52,9 @@ Contrato y códigos de error en `packages/contracts/src/session-series.ts`. Pref
 
 `20261222132826_citas_periodicas` es **aditiva**: dos columnas opcionales en `Session` (`seriesId`, `seriesSlotAt`) y un índice por `workspaceId` y `seriesId`. No modifica las filas existentes: las citas actuales quedan como citas sueltas.
 
-**Orden de publicación:** copia de seguridad, migración y, después, fusión. El despliegue no ejecuta migraciones y el código nuevo necesita las dos columnas. El código anterior (`be20e92`) se ha probado con la base ya migrada y funciona, así que puede convivir con ella y volver atrás no exige deshacer la migración.
+**Orden previsto:** copia de seguridad, migración y, después, fusión. El despliegue no ejecuta migraciones y el código nuevo necesita las dos columnas. El código anterior (`be20e92`) se ha probado con la base ya migrada y funciona, así que puede convivir con ella y volver atrás no exige deshacer la migración.
+
+**Fechas:** código publicado el 22/12/2026; migración aplicada en producción el 23/12/2026.
 
 ## Seguridad
 
@@ -107,23 +109,26 @@ Después de `b0f60ea` hay dos commits: `ab96180` añade un test de API (un solo 
 
 La suite `session-series-db` queda añadida al job `postgres-integration` del CI, y el control de configuración del CI la exige.
 
+**CI de GitHub:** los dos checks (`Typecheck, tests and build` y `PostgreSQL migrations and real HTTP smoke test`) en verde en el último commit de la PR (`970412a`), en la fusión (`f21a697`) y en `main` a 28/12/2026 (`734840c`).
+
+**Producción (comunicado, sin acta en el repositorio):** el 23/12 se comprobó que la agenda y el formulario para programar una cita cargan bien.
+
 ### No comprobado
 
-- CI de GitHub: la rama no se ha subido todavía.
 - Safari, Firefox y un móvil físico.
 - Lector de pantalla.
-- Producción.
+- En producción, el recorrido completo del criterio de aprobación.
 
 ## Pendiente
 
-- Aplicar la migración, fusionar y desplegar, en ese orden.
 - Comprobar en producción, con datos ficticios, los puntos del criterio de aprobación.
 - Recoger en `docs/STAFF_NOTIFICATIONS_API.md` el campo `seriesCount` y los textos en plural de los avisos al profesional.
 
 ## Criterio de aprobación
 
-La entrega está implementada y probada en local; **no está publicada ni validada**. Pasará a validada para el piloto demo cuando conste por escrito:
+La entrega está implementada y publicada, pero **todavía no está validada**.
 
-- CI en verde en la PR y en el commit de fusión;
-- migración aplicada en producción antes de la fusión;
-- en el entorno demo, con datos ficticios: crear una serie con una fecha que choca, mover «esta y las siguientes», cancelar «solo esta» y ver en el portal la lista y un solo aviso por operación.
+- CI en verde en la PR y en la fusión: **cumplido**.
+- Migración aplicada en producción: **cumplido** el 23/12/2026, después de publicar el código (22/12/2026).
+
+Pasará a validada para el piloto demo cuando conste por escrito, en el entorno demo, con datos ficticios: crear una serie con una fecha que choca, mover «esta y las siguientes», cancelar «solo esta» y ver en el portal la lista y un solo aviso por operación.
