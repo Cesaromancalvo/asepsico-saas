@@ -7,7 +7,7 @@ import { MessagesService } from '../src/messages/messages.service';
 
 /**
  * Mensajes contra PostgreSQL REAL: abrir la conversación marca como leídos solo los mensajes que
- * devuelve, y el envío comprueba el paciente del hilo que se está viendo. Como los demás *-db: solo con RACE_DATABASE_URL (BD DESECHABLE ya migrada); con
+ * devuelve, la bandeja no lleva el texto de ninguno, y el envío comprueba el paciente del hilo que se está viendo. Como los demás *-db: solo con RACE_DATABASE_URL (BD DESECHABLE ya migrada); con
  * RACE_DATABASE_REQUIRED=1 su ausencia hace fallar la suite. Datos 100 % ficticios.
  */
 const url = process.env.RACE_DATABASE_URL;
@@ -64,6 +64,55 @@ describeDb('Mensajes leídos (PostgreSQL real)', () => {
     // Al volver a abrir ya se devuelve, y entonces sí queda leído.
     expect((await service.thread(s.ws, s.therapist, s.conversationId)).messages.map((m: any) => m.id)).toEqual([shown.id, late.id]);
     expect((await service.list(s.ws, s.therapist))[0].unreadCount).toBe(0);
+  });
+
+  describe('bandeja y apertura de la conversación: sin el texto de ningún mensaje', () => {
+    const TEXTS = ['Texto ficticio del primero', 'Texto ficticio del segundo', 'Texto ficticio del último'];
+    const FILE = 'adjunto-ficticio.pdf';
+    /** Cliente que apunta los campos que se piden de los mensajes. */
+    const watched = (selects: string[]) => prisma.$extends({ query: {
+      message: { async findMany({ args, query }) { selects.push(JSON.stringify(args.select ?? 'todo')); return query(args); } },
+      conversation: { async upsert({ args, query }) { selects.push(JSON.stringify(args.select ?? 'todo')); return query(args); } },
+    } }) as any;
+
+    it('llevan quién escribió el último, cuándo y los no leídos; el texto solo sale al abrir el hilo', async () => {
+      const s = await space();
+      let last!: { id: string; createdAt: Date };
+      for (const [i, text] of TEXTS.entries()) {
+        last = await s.message(i === 1 ? 'PROFESSIONAL' : 'PATIENT', { body: encryptField(text)!, attachmentName: encryptField(FILE), createdAt: new Date(Date.now() - (3 - i) * HOUR) });
+      }
+      const stored = await prisma.message.findMany({ where: { conversationId: s.conversationId } });
+      const secrets = [...TEXTS, FILE, ...stored.flatMap((m) => [m.body, m.attachmentName!])];
+      const selects: string[] = [];
+      const service = new MessagesService(watched(selects));
+      const lastMessage = { id: last.id, senderType: 'PATIENT', createdAt: last.createdAt, readByProfessionalAt: null, readByPatientAt: null };
+
+      const rows = await service.list(s.ws, s.therapist);
+      const found = await service.list(s.ws, s.therapist, 'Paciente');
+      const opened = await service.getOrCreate(s.ws, s.therapist, s.portal.patientId);
+      expect(rows).toEqual(found);
+      expect(rows).toEqual([expect.objectContaining({ canReadMessages: true, unreadCount: 2, messages: [lastMessage] })]);
+      expect(opened.messages).toEqual([lastMessage]);
+      for (const response of [rows, found, opened]) for (const secret of secrets) expect(JSON.stringify(response)).not.toContain(secret);
+      expect(selects).toHaveLength(3);
+      for (const select of selects) expect(select).not.toMatch(/todo|body|attachment/);
+
+      const thread = await service.thread(s.ws, s.therapist, s.conversationId);
+      expect(thread.messages.map((m: any) => m.body)).toEqual(TEXTS);
+    });
+
+    it('sin mensajes: lista vacía y cero sin leer, distinto de no poder leerlos', async () => {
+      const s = await space();
+      const service = new MessagesService(prisma as any);
+      expect(await service.list(s.ws, s.therapist)).toEqual([expect.objectContaining({ canReadMessages: true, unreadCount: 0, messages: [] })]);
+      expect((await service.getOrCreate(s.ws, s.therapist, s.portal.patientId)).messages).toEqual([]);
+
+      await s.message('PATIENT', { body: encryptField(TEXTS[0])! });
+      const owner = await prisma.user.create({ data: { email: `u${++n}-${run}@example.test`, passwordHash: 'hash-ficticio', firstName: 'Titular', lastName: 'Ficticia' } });
+      await prisma.workspaceMember.create({ data: { workspaceId: s.ws, userId: owner.id, role: 'OWNER' } });
+      const seen = await service.list(s.ws, { sub: owner.id, workspaceId: s.ws, role: 'OWNER', email: owner.email } as any);
+      expect(seen).toEqual([expect.objectContaining({ canReadMessages: false, unreadCount: null, messages: [] })]);
+    });
   });
 
   it('paciente: el mensaje que llega entre la lectura y el marcado sigue sin leer', async () => {
