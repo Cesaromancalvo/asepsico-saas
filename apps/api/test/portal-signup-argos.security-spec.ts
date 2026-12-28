@@ -10,7 +10,6 @@ import { SignupRequestsService } from '../src/portal-signup/signup-requests.serv
 import { PortalActivationService } from '../src/portal-signup/portal-activation.service';
 import { portalEmailUsableForDelivery } from '../src/portal/portal-email.util';
 import { PatientsService } from '../src/patients/patients.service';
-import { PortalService } from '../src/portal/portal.service';
 import {
   WS, assistant, audits, body, codeOf, owner, ownerWs2, pendingRequest, rows, seed, services, therapistA, therapistB, withLink,
 } from './support/portal-signup-fixture';
@@ -33,7 +32,7 @@ describe('Argos 1: suplantación al vincular', () => {
     expect(audits(prisma, 'PORTAL_SIGNUP_REQUEST_LINK_REJECTED')[0].metadata).toMatchObject({ reason: 'CONFIRMATION_REQUIRED', warnings: ['EMAIL_MISMATCH'] });
 
     await services(prisma).requests.acceptLinkingPatient(WS, therapistA, requestId, { patientId: 'p1', confirmWarnings: ['EMAIL_MISMATCH'] });
-    expect(audits(prisma, 'PORTAL_SIGNUP_WARNINGS_CONFIRMED')[0]).toMatchObject({ actorId: 't-a', metadata: { patientId: 'p1', warnings: ['EMAIL_MISMATCH'], previousAccountId: null } });
+    expect(audits(prisma, 'PORTAL_SIGNUP_WARNINGS_CONFIRMED')[0]).toMatchObject({ actorId: 't-a', metadata: { patientId: 'p1', warnings: ['EMAIL_MISMATCH'] } });
     expect(JSON.stringify(audits(prisma))).not.toContain('otra.direccion@example.com');
   });
 
@@ -47,28 +46,27 @@ describe('Argos 1: suplantación al vincular', () => {
     await expect(services(other).requests.acceptLinkingPatient(WS, owner, second.requestId, { patientId: 'p1' })).resolves.toMatchObject({ patientId: 'p1' });
   });
 
-  it('paciente con el portal DESACTIVADO antes → 409 PORTAL_PREVIOUSLY_DISABLED; confirmado crea otra cuenta y audita la anterior', async () => {
+  it('paciente con cuenta propia, también DESACTIVADA → 409 PORTAL_ACCOUNT_ALREADY_EXISTS: nunca una segunda, y la solicitud sigue', async () => {
     const prisma = seed({ patientPortalAccount: [{ id: 'acc-old', workspaceId: WS, patientId: 'p1', accessorType: 'PATIENT', email: 'antigua@example.com', isActive: false, pendingActivation: false }] });
     const { requestId } = await pendingRequest(prisma);
-    const error = await services(prisma).requests.acceptLinkingPatient(WS, owner, requestId, { patientId: 'p1' }).catch((e) => e);
+    const error = await services(prisma).requests.acceptLinkingPatient(WS, owner, requestId, { patientId: 'p1', confirmWarnings: ['PORTAL_PREVIOUSLY_DISABLED'] }).catch((e) => e);
     expect(error).toBeInstanceOf(ConflictException);
-    expect(error.getResponse().warnings).toEqual(['PORTAL_PREVIOUSLY_DISABLED']);
+    expect(codeOf(error)).toBe('PORTAL_ACCOUNT_ALREADY_EXISTS');
     expect(rows(prisma, 'patientPortalAccount')).toHaveLength(1);
-
-    await services(prisma).requests.acceptLinkingPatient(WS, owner, requestId, { patientId: 'p1', confirmWarnings: ['PORTAL_PREVIOUSLY_DISABLED'] });
-    expect(rows(prisma, 'patientPortalAccount')).toHaveLength(2);
-    expect(rows(prisma, 'patientPortalAccount').find((a: any) => a.id === 'acc-old').isActive).toBe(false);
-    expect(audits(prisma, 'PORTAL_SIGNUP_WARNINGS_CONFIRMED')[0].metadata).toMatchObject({ warnings: ['PORTAL_PREVIOUSLY_DISABLED'], previousAccountId: 'acc-old' });
+    expect(rows(prisma, 'portalSignupRequest')).toHaveLength(1);
+    expect(audits(prisma, 'PORTAL_SIGNUP_REQUEST_LINK_REJECTED')[0].metadata).toEqual({ patientId: 'p1', reason: 'PATIENT_ALREADY_HAS_ACCOUNT' });
   });
 
-  it('el enlace de activación se entrega solo en persona: delivery IN_PERSON_ONLY y ninguna notificación', async () => {
+  it('el enlace de activación se entrega solo en persona: delivery IN_PERSON_ONLY, avisos solo en la app y sin el código', async () => {
     const prisma = seed();
     const { requestId } = await pendingRequest(prisma);
-    const accepted = await services(prisma).requests.acceptLinkingPatient(WS, owner, requestId, { patientId: 'p1' });
-    expect(accepted.activation.delivery).toBe('IN_PERSON_ONLY');
-    const reissued = await services(prisma).activation.reissue(WS, owner, 'p1');
+    const accepted = await services(prisma).requests.acceptLinkingPatient(WS, therapistA, requestId, { patientId: 'p1' });
+    expect(accepted.activation!.delivery).toBe('IN_PERSON_ONLY');
+    const reissued = await services(prisma).accounts.issueCode(WS, therapistA, 'p1', accepted.portalAccountId, { email: 'lucia.ficticia@example.com' });
     expect(reissued.activation.delivery).toBe('IN_PERSON_ONLY');
-    expect(rows(prisma, 'notification')).toHaveLength(0);
+    expect(rows(prisma, 'notification').map((n: any) => n.audience)).toEqual(['PATIENT', 'PATIENT']);
+    expect(JSON.stringify(rows(prisma, 'notification'))).not.toContain(accepted.activation!.token);
+    expect(JSON.stringify(rows(prisma, 'notification'))).not.toContain(reissued.activation.token);
     expect(rows(prisma, 'notificationDelivery')).toHaveLength(0);
   });
 });
@@ -77,7 +75,7 @@ describe('Argos 2: correo sin verificar', () => {
   it('las cuentas nacen sin verificar y ese correo no sirve para entregas', async () => {
     const prisma = seed();
     const { requestId } = await pendingRequest(prisma);
-    const { token } = (await services(prisma).requests.acceptLinkingPatient(WS, owner, requestId, { patientId: 'p1' })).activation;
+    const { token } = (await services(prisma).requests.acceptLinkingPatient(WS, therapistA, requestId, { patientId: 'p1' })).activation!;
     await services(prisma).activation.redeem({ token, password: 'ClaveValida2026' });
     const [account] = rows(prisma, 'patientPortalAccount');
     expect(account.emailVerifiedAt ?? null).toBeNull();
@@ -120,9 +118,11 @@ describe('Argos 3: THERAPIST crea el paciente desde la bandeja', () => {
     expect(processes[0].status ?? 'ACTIVE').toBe('ACTIVE');
     expect(processes[0].consultationReason ?? null).toBeNull();
     expect(audits(prisma, 'CLINICAL_PROCESS_CREATED')[0].metadata).toMatchObject({ patientId: result.patientId, therapistId: 't-a', origin: 'QR_SIGNUP' });
-    const reissued = await services(prisma).activation.reissue(WS, therapistA, result.patientId);
-    expect(reissued.activation.token).not.toBe(result.activation.token);
-    await expect(services(prisma).activation.reissue(WS, therapistB, result.patientId)).rejects.toBeInstanceOf(NotFoundException);
+    // El doble no aplica el valor por defecto del estado; con PostgreSQL real lo comprueba portal-accounts-db.
+    processes[0].status = 'ACTIVE';
+    const email = { email: 'lucia.ficticia@example.com' };
+    await expect(services(prisma).accounts.issueCode(WS, therapistA, result.patientId, result.portalAccountId, email)).resolves.toMatchObject({ activation: { token: expect.any(String) } });
+    expect(codeOf(await services(prisma).accounts.issueCode(WS, therapistB, result.patientId, result.portalAccountId, email).catch((e) => e))).toBe('PORTAL_TREATING_ONLY');
   });
 
   it('si lo crea ASSISTANT no se abre proceso (no es su terapeuta)', async () => {
@@ -180,7 +180,7 @@ describe('Argos: el enlace de activación queda revocado al archivar y restaurar
   it('archivar revoca; restaurar no lo resucita (400 genérico)', async () => {
     const prisma = seed();
     const { requestId } = await pendingRequest(prisma);
-    const { token } = (await services(prisma).requests.acceptLinkingPatient(WS, owner, requestId, { patientId: 'p1' })).activation;
+    const { token } = (await services(prisma).requests.acceptLinkingPatient(WS, therapistA, requestId, { patientId: 'p1' })).activation!;
     const patients = new PatientsService(prisma);
     await patients.archive(WS, owner, 'p1');
     expect(rows(prisma, 'portalActivationToken')[0].revokedAt).toBeInstanceOf(Date);
@@ -188,35 +188,6 @@ describe('Argos: el enlace de activación queda revocado al archivar y restaurar
     const error = await services(prisma).activation.redeem({ token, password: 'ClaveValida2026' }).catch((e) => e);
     expect(codeOf(error)).toBe('PORTAL_ACTIVATION_INVALID');
     expect(rows(prisma, 'patientPortalAccount')[0].isActive).toBe(false);
-  });
-});
-
-describe('Argos M1: activación manual con otro correo sobre una cuenta QR pendiente', () => {
-  it('la cuenta pendiente queda inactiva, su enlace devuelve 400 y solo hay una cuenta PATIENT activa o pendiente', async () => {
-    const prisma = seed();
-    const { requestId } = await pendingRequest(prisma);
-    const { token } = (await services(prisma).requests.acceptLinkingPatient(WS, owner, requestId, { patientId: 'p1' })).activation;
-
-    await new PortalService(prisma, {} as any).enable(WS, owner, 'p1', { email: 'manual.distinto@example.com', temporaryPassword: 'Temporal12345A' } as any);
-
-    const error = await services(prisma).activation.redeem({ token, password: 'ClaveValida2026' }).catch((e) => e);
-    expect(codeOf(error)).toBe('PORTAL_ACTIVATION_INVALID');
-    const live = rows(prisma, 'patientPortalAccount').filter((a: any) => a.patientId === 'p1' && a.accessorType === 'PATIENT' && (a.isActive || a.pendingActivation));
-    expect(live.map((a: any) => a.email)).toEqual(['manual.distinto@example.com']);
-    expect(rows(prisma, 'portalActivationToken').every((t: any) => t.revokedAt instanceof Date)).toBe(true);
-    const [audit] = audits(prisma, 'PORTAL_PENDING_ACTIVATION_SUPERSEDED');
-    expect(audit).toMatchObject({ workspaceId: WS, actorId: 'owner-1', entityId: 'p1', metadata: { patientId: 'p1', supersededAccounts: 1 } });
-    expect(JSON.stringify(audit)).not.toContain('example.com');
-  });
-
-  it('activar a mano el MISMO correo de la cuenta pendiente la reutiliza (activa, ya no pendiente, enlace revocado)', async () => {
-    const prisma = seed();
-    const { requestId } = await pendingRequest(prisma);
-    const { token } = (await services(prisma).requests.acceptLinkingPatient(WS, owner, requestId, { patientId: 'p1' })).activation;
-    await new PortalService(prisma, {} as any).enable(WS, owner, 'p1', { email: 'lucia.ficticia@example.com', temporaryPassword: 'Temporal12345A' } as any);
-    expect(rows(prisma, 'patientPortalAccount')).toHaveLength(1);
-    expect(rows(prisma, 'patientPortalAccount')[0]).toMatchObject({ isActive: true, pendingActivation: false, mustChangePassword: true });
-    expect(codeOf(await services(prisma).activation.redeem({ token, password: 'ClaveValida2026' }).catch((e) => e))).toBe('PORTAL_ACTIVATION_INVALID');
   });
 });
 

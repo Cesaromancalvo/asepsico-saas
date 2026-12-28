@@ -2,12 +2,12 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { PortalSignupAcceptedContract, SchedulingProfessionalContract } from '@asepsico/contracts';
+import type { PortalSignupDecisionContract, SchedulingProfessionalContract } from '@asepsico/contracts';
 import Sidebar from '@/components/Sidebar';
 import Icon, { EmptyState } from '@/components/Icon';
 import SignupRequestCard from '@/components/SignupRequestCard';
 import LinkPatientDialog from '@/components/LinkPatientDialog';
-import ActivationDialog from '@/components/ActivationDialog';
+import ActivationDialog, { type IssuedCode } from '@/components/ActivationDialog';
 import { ApiError } from '@/lib/api';
 import { listProfessionals } from '@/lib/booking-client';
 import { isAdminRole, isForbidden, useViewer } from '@/lib/clinical';
@@ -15,13 +15,16 @@ import { useLatestRequest } from '@/lib/latest-request';
 import {
   acceptCreatingPatient, listSignupRequests, rejectSignupRequest, rejectSignupRequests, SignupRequest,
 } from '@/lib/portal-signup';
+import { patientHref } from '@/lib/routes';
 
 type State = 'loading' | 'ready' | 'error' | 'forbidden';
-type Accepted = { result: PortalSignupAcceptedContract; name: string; context: string };
+type Accepted = { code: IssuedCode; name: string; context: string };
+/** Aceptada por quien no trata al paciente: la API no da código y la cuenta queda pendiente. */
+type Pending = { patientId: string; name: string };
 
 function acceptErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.code === 'PORTAL_SIGNUP_MANUAL_IN_PERSON') return 'Esta persona es menor de edad: no admite alta por QR. Activa su portal en persona desde su ficha.';
+    if (err.code === 'PORTAL_SIGNUP_MANUAL_IN_PERSON') return 'Esta persona es menor de edad: no admite alta por QR. Crea su ficha y prepara su cuenta del portal desde ella.';
     if (err.status === 404) return 'Esta solicitud ya no existe: puede que otra persona la haya resuelto o que haya caducado.';
     if (err.status === 409) return err.message || 'La solicitud ya se ha resuelto. Recarga la bandeja.';
     if (err.message) return err.message;
@@ -46,6 +49,10 @@ export default function PortalSignupsPage() {
   const [status, setStatus] = useState('');
   const [linking, setLinking] = useState<SignupRequest | null>(null);
   const [accepted, setAccepted] = useState<Accepted | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const pendingRef = useRef<HTMLHeadingElement>(null);
+  // La lista se acorta al aceptar: se lleva a la explicación, que si no queda fuera de la vista en el móvil.
+  useEffect(() => { if (pending) pendingRef.current?.focus(); }, [pending]);
   const [confirmBulk, setConfirmBulk] = useState(false);
 
   const isAdmin = isAdminRole(viewer?.role);
@@ -98,12 +105,23 @@ export default function PortalSignupsPage() {
     setConfirmBulk(false);
   }
 
+  /** Con código se enseña; sin él (`activation: null`) se explica quién lo dará. */
+  function showResult(result: PortalSignupDecisionContract, who: { first: string; full: string }, context: { email: string; text: string }, done: string) {
+    if (result.activation) {
+      setAccepted({ code: { patientId: result.patientId, portalAccountId: result.portalAccountId, email: context.email, activation: result.activation }, name: who.first, context: context.text });
+      setStatus(`${done} Falta que elija su contraseña con el código.`);
+    } else {
+      setPending({ patientId: result.patientId, name: who.full });
+      setStatus(done);
+    }
+  }
+
   async function createPatient(request: SignupRequest) {
-    setBusy(true); setError(''); setStatus('');
+    setBusy(true); setError(''); setStatus(''); setPending(null);
     try {
       const result = await acceptCreatingPatient(request.id);
-      setAccepted({ result, name: request.firstName, context: 'Paciente nuevo creado' });
-      setStatus(`Solicitud aceptada: ${request.firstName} ${request.lastName} ya tiene ficha y su cuenta del portal espera la activación.`);
+      const full = `${request.firstName} ${request.lastName}`;
+      showResult(result, { first: request.firstName, full }, { email: request.email, text: 'Paciente nuevo creado' }, `Solicitud aceptada: ${full} ya tiene ficha.`);
       await load(filterRef.current);
     } catch (err) {
       setError(acceptErrorMessage(err));
@@ -113,7 +131,7 @@ export default function PortalSignupsPage() {
   }
 
   async function reject(request: SignupRequest) {
-    setBusy(true); setError(''); setStatus('');
+    setBusy(true); setError(''); setStatus(''); setPending(null);
     try {
       await rejectSignupRequest(request.id);
       setStatus(`Solicitud de ${request.firstName} ${request.lastName} rechazada.`);
@@ -128,7 +146,7 @@ export default function PortalSignupsPage() {
   async function rejectSelected() {
     const ids = [...selectedIds];
     if (!ids.length) return;
-    setBusy(true); setError(''); setStatus(''); setConfirmBulk(false);
+    setBusy(true); setError(''); setStatus(''); setPending(null); setConfirmBulk(false);
     try {
       const result = await rejectSignupRequests(ids);
       const done = result.rejected === 1 ? 'Se ha rechazado 1 solicitud.' : `Se han rechazado ${result.rejected} solicitudes.`;
@@ -155,7 +173,7 @@ export default function PortalSignupsPage() {
             <p className="eyebrow">Portal del paciente</p>
             <h1>Altas del portal</h1>
             <p className="dashboard-subtitle">
-              Personas que han escaneado un QR de alta. Comprueba su identidad en persona, vincúlalas a su ficha o crea una nueva y entrégales el acceso.
+              Personas que han escaneado un QR de alta. Comprueba su identidad en persona, vincúlalas a su ficha o crea una nueva. El código para entrar se lo da el profesional que les atiende.
             </p>
           </div>
           {viewer && viewer.role !== 'ASSISTANT' && (
@@ -178,6 +196,16 @@ export default function PortalSignupsPage() {
         )}
 
         <p className={status ? 'patient-save-state' : 'bk-live'} role="status" aria-live="polite">{status}</p>
+        {pending && (
+          <section className="patient-card pa-pending" aria-labelledby="pa-pending-title">
+            <h2 id="pa-pending-title" ref={pendingRef} tabIndex={-1}>La cuenta de {pending.name} queda pendiente</h2>
+            <p>El código para que elija su contraseña se lo da el profesional que le atiende, desde «Portal del paciente» en su ficha. Hace falta que tenga un proceso activo.</p>
+            <div className="pa-actions">
+              <Link className="button secondary" href={patientHref(pending.patientId, 'portal')}>Ver su acceso al portal</Link>
+              <button type="button" className="bk-link-button" onClick={() => setPending(null)}>Entendido</button>
+            </div>
+          </section>
+        )}
         {error && state !== 'error' && <div className="agenda-error" role="alert">{error}</div>}
 
         {state === 'loading' && <section className="dashboard-card dashboard-loading" role="status">Cargando solicitudes…</section>}
@@ -233,7 +261,7 @@ export default function PortalSignupsPage() {
                   busy={busy}
                   onToggle={toggle}
                   onCreate={(r) => void createPatient(r)}
-                  onLink={setLinking}
+                  onLink={(r) => { setPending(null); setLinking(r); }}
                   onReject={(r) => void reject(r)}
                 />
               ))}
@@ -245,15 +273,16 @@ export default function PortalSignupsPage() {
           request={linking}
           onClose={() => setLinking(null)}
           onLinked={(result, request, patient) => {
-            setAccepted({ result, name: patient.firstName, context: `Vinculada a la ficha de ${patient.firstName} ${patient.lastName}` });
-            setStatus(`Solicitud de ${request.firstName} ${request.lastName} vinculada. Su cuenta del portal espera la activación.`);
+            const full = `${patient.firstName} ${patient.lastName}`;
+            showResult(result, { first: patient.firstName, full }, { email: request.email, text: `Vinculada a la ficha de ${full}` }, `Solicitud de ${request.firstName} ${request.lastName} vinculada.`);
             void load(filterRef.current);
           }}
         />
         <ActivationDialog
-          result={accepted?.result ?? null}
+          code={accepted?.code ?? null}
           personName={accepted?.name}
           context={accepted?.context}
+          linkToRecord
           onClose={() => setAccepted(null)}
         />
       </main>

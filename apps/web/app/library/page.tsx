@@ -2,7 +2,9 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Sidebar from '../../components/Sidebar';
+import LimitedTextarea, { LimitedInput } from '@/components/LimitedTextarea';
 import { api } from '@/lib/api';
+import { RESOURCE_LIMITS } from '@/lib/text-length';
 import { useLatestRequest } from '@/lib/latest-request';
 
 type ResourceType = 'LINK' | 'FILE';
@@ -256,7 +258,7 @@ export default function LibraryPage() {
             <form className="agenda-form" onSubmit={createResource}>
               <label>
                 <span>Título</span>
-                <input name="title" type="text" required maxLength={180} placeholder="Ej. Ejercicio de respiración 4-7-8" />
+                <LimitedInput name="title" type="text" required limit={RESOURCE_LIMITS.title} placeholder="Ej. Ejercicio de respiración 4-7-8" />
               </label>
 
               <label>
@@ -293,7 +295,7 @@ export default function LibraryPage() {
 
               <label className="agenda-form-notes">
                 <span>Descripción</span>
-                <textarea name="description" rows={3} maxLength={2000} placeholder="Para qué sirve este recurso y cuándo dárselo a un paciente..." />
+                <LimitedTextarea name="description" rows={3} limit={RESOURCE_LIMITS.description} placeholder="Para qué sirve este recurso y cuándo dárselo a un paciente..." />
               </label>
 
               <div className="agenda-form-actions">

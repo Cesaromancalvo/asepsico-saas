@@ -2,9 +2,8 @@
 
 import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { CLINICAL_TEXT_HINT } from '@/lib/billing';
-
-/** Máximo del DTO de la API (VoidInvoiceDto / ReversePaymentDto: @MaxLength(500)). */
-export const REASON_MAX_LENGTH = 500;
+import { REASON_LIMIT, textLength } from '@/lib/text-length';
+import LimitedTextarea from './LimitedTextarea';
 
 type Props = {
   open: boolean;
@@ -26,7 +25,6 @@ type Props = {
 export default function ReasonDialog({ open, title, description, label, confirmLabel, onConfirm, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -34,7 +32,6 @@ export default function ReasonDialog({ open, title, description, label, confirmL
   const titleId = `${id}-title`;
   const descId = `${id}-desc`;
   const hintId = `${id}-hint`;
-  const countId = `${id}-count`;
   const errorId = `${id}-error`;
 
   useEffect(() => {
@@ -45,7 +42,7 @@ export default function ReasonDialog({ open, title, description, label, confirmL
       setReason(''); setError(''); setBusy(false);
       dialog.showModal();
       // showModal() enfoca el primer control (la ×); el foco va al campo del motivo.
-      requestAnimationFrame(() => textareaRef.current?.focus());
+      requestAnimationFrame(() => dialog.querySelector('textarea')?.focus());
     } else if (!open && dialog.open) {
       dialog.close();
     }
@@ -62,15 +59,14 @@ export default function ReasonDialog({ open, title, description, label, confirmL
     event.preventDefault();
     const trimmed = reason.trim();
     if (!trimmed) { setError('Indica el motivo.'); return; }
+    // El formulario lleva noValidate: el tope se comprueba aquí y no se recorta lo escrito.
+    if (textLength(trimmed) > REASON_LIMIT) { setError('El motivo es demasiado largo. Acórtalo para poder guardar.'); return; }
     setBusy(true); setError('');
-    const failure = await onConfirm(trimmed.slice(0, REASON_MAX_LENGTH));
+    const failure = await onConfirm(trimmed);
     setBusy(false);
     if (failure) setError(failure);
     else dialogRef.current?.close();
   }
-
-  const remaining = REASON_MAX_LENGTH - reason.length;
-  const nearLimit = remaining <= 50;
 
   return <dialog
     ref={dialogRef}
@@ -90,22 +86,18 @@ export default function ReasonDialog({ open, title, description, label, confirmL
       </div>
       <label className="field reason-dialog-field">
         <span>{label}</span>
-        <textarea
-          ref={textareaRef}
+        <LimitedTextarea
           rows={4}
           required
-          maxLength={REASON_MAX_LENGTH}
+          limit={REASON_LIMIT}
           value={reason}
           onChange={(event) => { setReason(event.target.value); if (error) setError(''); }}
-          aria-describedby={`${hintId} ${countId}${error ? ` ${errorId}` : ''}`}
+          aria-describedby={`${hintId}${error ? ` ${errorId}` : ''}`}
           aria-invalid={error ? true : undefined}
         />
       </label>
       <div className="reason-dialog-meta">
         <small id={hintId} className="demo-hint">{CLINICAL_TEXT_HINT}</small>
-        <small id={countId} className={nearLimit ? 'reason-dialog-count is-near' : 'reason-dialog-count'} aria-live={nearLimit ? 'polite' : 'off'}>
-          {reason.length}/{REASON_MAX_LENGTH} caracteres
-        </small>
       </div>
       {error && <p id={errorId} className="agenda-error reason-dialog-error" role="alert">{error}</p>}
       <div className="agenda-modal-actions">

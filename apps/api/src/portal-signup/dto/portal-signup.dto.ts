@@ -1,6 +1,6 @@
 import { ArrayMaxSize, ArrayMinSize, Equals, IsArray, IsDateString, IsEmail, IsIn, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
 import { IsPlausibleBirthDate } from '../../common/validators/plausible-birth-date.validator';
-import { PORTAL_SIGNUP_NOTICE_VERSIONS } from '../portal-signup.config';
+import { PORTAL_CLINIC_NOTICE_VERSION, PORTAL_SIGNUP_NOTICE_VERSIONS } from '../portal-signup.config';
 
 const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).+$/;
 const NAME_RULE = /^[\p{L}\p{M} .'’-]+$/u;
@@ -41,6 +41,7 @@ export class SubmitSignupRequestDto {
   portalTermsVersion!: string;
 }
 
+// PORTAL_PREVIOUSLY_DISABLED ya no se devuelve (es un 409 de cuenta existente); se admite si llega confirmado.
 export const LINK_WARNINGS = ['EMAIL_MISMATCH', 'PHONE_MISMATCH', 'PORTAL_PREVIOUSLY_DISABLED'] as const;
 export type LinkWarning = (typeof LINK_WARNINGS)[number];
 
@@ -68,4 +69,17 @@ export class ActivatePortalAccountDto {
   @IsString() @Length(12, 128)
   @Matches(PASSWORD_RULE, { message: 'La contraseña debe incluir mayúscula, minúscula y número' })
   password!: string;
+
+  // Textos que devuelve activation-info: el servicio los exige si no consta aceptada la versión vigente.
+  @IsOptional() @Equals(true)
+  privacyNoticeAcknowledged?: true;
+
+  @IsOptional() @Equals(true)
+  portalTermsAccepted?: true;
+
+  @IsOptional() @IsIn([PORTAL_CLINIC_NOTICE_VERSION, PORTAL_SIGNUP_NOTICE_VERSIONS.privacyNotice])
+  privacyNoticeVersion?: string;
+
+  @IsOptional() @IsIn([PORTAL_SIGNUP_NOTICE_VERSIONS.portalTerms])
+  portalTermsVersion?: string;
 }

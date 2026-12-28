@@ -114,8 +114,8 @@ describe('RescheduleSessionForm', () => {
     );
     expect(html).toContain('Cambiar fecha u hora · Ana Prueba');
     expect(html).toContain('class="agenda-form"');
-    expect(html).toMatch(/<span>Fecha<\/span><input[^>]*type="date"[^>]*value="2026-11-04"/);
-    expect(html).toMatch(/<span>Hora<\/span><input[^>]*type="time"[^>]*value="10:00"/);
+    expect(html).toMatch(/>Fecha<\/span><button[^>]*aria-haspopup="dialog"[^>]*><span[^>]*>miércoles, 4 de noviembre de 2026<\/span>/);
+    expect(html).toMatch(/>Hora<\/label><\/div><div[^>]*><input[^>]*name="time"[^>]*value="10:00"/);
     expect(html).toMatch(/<option value="50" selected="">50 min<\/option>/);
     expect(html).toContain('Guardar cambio');
     expect(html).toContain('Si había solicitudes pendientes del paciente sobre esta cita, se cerrarán.');

@@ -113,6 +113,7 @@ export function bookingErrorMessage(status: number | undefined, code: string | u
   if (code === 'REQUEST_ALREADY_PENDING') return 'Ya hay una solicitud en curso para esta cita.';
   if (code === 'WITHIN_CANCELLATION_WINDOW') return 'Falta poco para esta cita, así que no se puede cambiar desde aquí. Llama a la consulta.';
   if (code === 'BOOKING_UNAVAILABLE') return 'Ahora mismo no se puede pedir cita desde aquí. Contacta con la consulta.';
+  if (status === 401) return 'No se ha enviado: tienes que volver a entrar.';
   if (status === 429) return 'Has enviado muchas solicitudes seguidas. Espera un poco y vuelve a intentarlo.';
   return apiMessage || 'No hemos podido completar la acción. Inténtalo de nuevo.';
 }

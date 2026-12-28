@@ -66,6 +66,18 @@ describe('mover «Esta y las siguientes» tras un 409', () => {
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
 
+  it('con la hora a medio escribir («112») no se mueve nada', async () => {
+    const submit = jest.fn(async () => undefined);
+    const view = mount(<RescheduleSessionForm session={{ ...session, seriesId: null }} patientName="Lucía Inventada" onCancel={() => undefined} onSaved={() => undefined} timeZone={MAD} now={NOW} submit={submit as any} />);
+    view.change('input', (p) => p.name === 'time', '112');
+    await view.submit();
+    expect(submit).not.toHaveBeenCalled();
+    expect(view.text()).toContain('Indica la nueva hora.');
+    view.change('input', (p) => p.name === 'time', '1125');
+    await view.submit();
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
   it('control: aceptar la lista sin cambiar nada sí lo envía', async () => {
     const { view } = await untilConflict();
     expect(view.text()).toContain('Mover 2 citas y dejar 1 como está');

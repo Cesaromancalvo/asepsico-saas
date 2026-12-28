@@ -1,10 +1,12 @@
 'use client';
 
+import Link from 'next/link';
 import { FormEvent, useEffect, useId, useRef, useState } from 'react';
-import type { PortalSignupAcceptedContract, PortalSignupLinkWarning } from '@asepsico/contracts';
+import type { PortalSignupDecisionContract, PortalSignupLinkWarning } from '@asepsico/contracts';
 import { api, ApiError } from '@/lib/api';
 import { useLatestRequest } from '@/lib/latest-request';
 import { acceptLinkingPatient, formatDay, isLinkWarning, LINK_WARNING_LABEL, SignupRequest } from '@/lib/portal-signup';
+import { patientHref } from '@/lib/routes';
 
 type PatientOption = { id: string; firstName: string; lastName: string; birthDate?: string | null; status?: string };
 
@@ -12,7 +14,7 @@ type Props = {
   /** null = cerrado. */
   request: SignupRequest | null;
   onClose: () => void;
-  onLinked: (result: PortalSignupAcceptedContract, request: SignupRequest, patient: PatientOption) => void;
+  onLinked: (result: PortalSignupDecisionContract, request: SignupRequest, patient: PatientOption) => void;
 };
 
 /** Errores de la API al vincular con un texto pensado para recepción. */
@@ -21,11 +23,8 @@ function linkErrorMessage(err: unknown): string {
     if (err.code === 'PORTAL_SIGNUP_IDENTITY_MISMATCH') {
       return 'El nombre, los apellidos o la fecha de nacimiento no coinciden con la ficha. Revísalos con el paciente o crea un paciente nuevo.';
     }
-    if (err.code === 'PORTAL_ACCOUNT_ALREADY_EXISTS') {
-      return 'Este paciente ya tiene cuenta en el portal (o una pendiente de activar). Rechaza esta solicitud.';
-    }
     if (err.code === 'PORTAL_SIGNUP_MANUAL_IN_PERSON') {
-      return 'Este paciente no admite alta por QR (es menor de edad o su ficha no tiene fecha de nacimiento): activa su portal en persona desde su ficha.';
+      return 'Este paciente no admite alta por QR (es menor de edad o su ficha no tiene fecha de nacimiento): prepara su cuenta del portal desde su ficha.';
     }
     if (err.status === 404) return 'No encontramos esa solicitud o ese paciente. Puede que ya se haya resuelto: recarga la bandeja.';
     if (err.message) return err.message;
@@ -52,6 +51,8 @@ export default function LinkPatientDialog({ request, onClose, onLinked }: Props)
   const [searching, setSearching] = useState(false);
   const [selected, setSelected] = useState<PatientOption | null>(null);
   const [warnings, setWarnings] = useState<PortalSignupLinkWarning[]>([]);
+  /** El paciente elegido ya tiene cuenta: se sigue por ella, no por esta solicitud. */
+  const [hasAccount, setHasAccount] = useState(false);
   const [verified, setVerified] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -61,7 +62,7 @@ export default function LinkPatientDialog({ request, onClose, onLinked }: Props)
     if (!dialog) return;
     if (request && !dialog.open) {
       returnFocusRef.current = document.activeElement as HTMLElement | null;
-      setQuery(request.lastName); setResults(null); setSelected(null); setWarnings([]); setVerified(false); setError(''); setBusy(false);
+      setQuery(request.lastName); setResults(null); setSelected(null); setWarnings([]); setVerified(false); setError(''); setHasAccount(false); setBusy(false);
       dialog.showModal();
       requestAnimationFrame(() => searchRef.current?.focus());
       void search(request.lastName);
@@ -109,7 +110,7 @@ export default function LinkPatientDialog({ request, onClose, onLinked }: Props)
 
   async function link(confirm: boolean) {
     if (!request || !selected) return;
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setHasAccount(false);
     try {
       const result = await acceptLinkingPatient(request.id, selected.id, confirm ? warnings : undefined);
       onLinked(result, request, selected);
@@ -119,6 +120,9 @@ export default function LinkPatientDialog({ request, onClose, onLinked }: Props)
         const list = Array.isArray(err.body.warnings) ? err.body.warnings.filter(isLinkWarning) : [];
         setWarnings(list); setVerified(false);
         if (!list.length) setError(linkErrorMessage(err));
+      } else if (err instanceof ApiError && err.code === 'PORTAL_ACCOUNT_ALREADY_EXISTS') {
+        setHasAccount(true); setWarnings([]);
+        setError(`${selected.firstName} ya tiene cuenta en el portal, aunque esté desactivada. Dale el código o cambia su correo desde su acceso al portal. La solicitud sigue pendiente.`);
       } else {
         setError(linkErrorMessage(err));
       }
@@ -172,7 +176,7 @@ export default function LinkPatientDialog({ request, onClose, onLinked }: Props)
                         const match = sameDay(patient.birthDate, request.birthDate);
                         return (
                           <label key={patient.id} className={`xa-option${selected?.id === patient.id ? ' is-selected' : ''}`}>
-                            <input type="radio" name={`${id}-patient`} checked={selected?.id === patient.id} onChange={() => { setSelected(patient); setError(''); }} />
+                            <input type="radio" name={`${id}-patient`} checked={selected?.id === patient.id} onChange={() => { setSelected(patient); setError(''); setHasAccount(false); }} />
                             <span>
                               {patient.firstName} {patient.lastName}
                               <small>
@@ -207,6 +211,7 @@ export default function LinkPatientDialog({ request, onClose, onLinked }: Props)
           )}
 
           {error && <p className="agenda-error reason-dialog-error" role="alert">{error}</p>}
+          {error && hasAccount && selected && <Link className="button secondary ps-block" href={patientHref(selected.id, 'portal')}>Ver su acceso al portal</Link>}
 
           <div className="agenda-modal-actions">
             {warnings.length > 0 ? (

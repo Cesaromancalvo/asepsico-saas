@@ -286,3 +286,4 @@ export * from './activation-report';
 export * from './patient-reminders';
 export * from './session-preparation';
 export * from './session-series';
+export * from './portal-account';

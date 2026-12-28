@@ -5,7 +5,9 @@ import { useSearchParams } from 'next/navigation';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import Sidebar from '@/components/Sidebar';
 import ClinicalSubpageGate from '@/components/ClinicalSubpageGate';
+import LimitedTextarea from '@/components/LimitedTextarea';
 import { api } from '@/lib/api';
+import { ASSESSMENT_NOTES_LIMIT } from '@/lib/text-length';
 import { patientHref, queryId } from '@/lib/routes';
 
 type ScaleCode = 'PHQ9' | 'GAD7' | 'WHO5';
@@ -95,7 +97,7 @@ function AssessmentsPageContent(){
         <form onSubmit={submit} className="assessment-form">
           <div className="assessment-form-top"><label><span>Escala</span><select value={scaleCode} onChange={e=>setScaleCode(e.target.value as ScaleCode)}>{catalog.map(s=><option key={s.code} value={s.code}>{s.name} · {s.domain}</option>)}</select></label><label><span>Fecha de aplicación</span><input type="date" name="administeredAt"/></label></div>
           <div className="assessment-questions">{QUESTIONS[scaleCode].map((q,index)=><fieldset key={q}><legend><b>{index+1}</b>{q}</legend><div>{OPTIONS[scaleCode].map((option,value)=><label key={option} className={answers[index]===value?'selected':''}><input type="radio" name={`q-${index}`} checked={answers[index]===value} onChange={()=>setAnswers(current=>current.map((v,i)=>i===index?value:v))}/><span>{value}</span><small>{option}</small></label>)}</div></fieldset>)}</div>
-          <label><span>Notas clínicas</span><textarea name="clinicalNotes" maxLength={2000} placeholder="Contexto de aplicación, observaciones relevantes o decisiones clínicas…"/></label>
+          <label><span>Notas clínicas</span><LimitedTextarea name="clinicalNotes" limit={ASSESSMENT_NOTES_LIMIT} placeholder="Contexto de aplicación, observaciones relevantes o decisiones clínicas…"/></label>
           <div className="assessment-submit"><span>Puntuación provisional: <strong>{answers.reduce((a,b)=>a+b,0)}</strong></span><button className="button" disabled={saving||patient.status==='ARCHIVED'}>{saving?'Guardando…':'Guardar evaluación'}</button></div>
         </form>
       </section>

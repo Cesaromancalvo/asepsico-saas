@@ -33,11 +33,13 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 afterEach(() => {
   effects.length = 0;
   delete (globalThis as { fetch?: unknown }).fetch;
+  delete (globalThis as { window?: unknown }).window;
 });
 
 describe('Portal del paciente: sin «Preferencias de avisos» (A1)', () => {
   it('al cargar pide dashboard, avisos y mensajes, y nunca /portal/notifications/preferences', async () => {
     const calls: Array<{ url: string; method: string }> = [];
+    (globalThis as { window?: unknown }).window = { addEventListener: () => undefined, removeEventListener: () => undefined };
     (globalThis as { fetch?: unknown }).fetch = jest.fn(async (input: unknown, init?: { method?: string }) => {
       const url = String(input);
       calls.push({ url, method: init?.method ?? 'GET' });

@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { ClinicalAccessService } from '../src/clinical-access/clinical-access.service';
 import { IntakeLinksService } from '../src/portal-signup/intake-links.service';
 import { SignupRequestsService } from '../src/portal-signup/signup-requests.service';
 import { PortalActivationService } from '../src/portal-signup/portal-activation.service';
@@ -42,13 +43,13 @@ describeDb('Alta por QR (PostgreSQL real)', () => {
 
   it(`envíos simultáneos por un mismo QR: como mucho ${MAX_REQUESTS_PER_LINK_PER_HOUR} solicitudes (advisory lock)`, async () => {
     const { token } = await new IntakeLinksService(prisma as any).rotate(workspaceId, therapist(), 'me');
-    await Promise.all(Array.from({ length: MAX_REQUESTS_PER_LINK_PER_HOUR + 6 }, (_, i) => new SignupRequestsService(prisma as any).submit(body(token, i))));
+    await Promise.all(Array.from({ length: MAX_REQUESTS_PER_LINK_PER_HOUR + 6 }, (_, i) => new SignupRequestsService(prisma as any, new ClinicalAccessService(prisma as any)).submit(body(token, i))));
     expect(await prisma.portalSignupRequest.count({ where: { workspaceId } })).toBe(MAX_REQUESTS_PER_LINK_PER_HOUR);
   });
 
   it('dos personas resuelven la misma solicitud a la vez: solo una prospera y hay una sola cuenta', async () => {
     const [request] = await prisma.portalSignupRequest.findMany({ where: { workspaceId }, orderBy: { createdAt: 'asc' }, take: 1 });
-    const service = () => new SignupRequestsService(prisma as any);
+    const service = () => new SignupRequestsService(prisma as any, new ClinicalAccessService(prisma as any));
     const results = await Promise.allSettled([
       service().acceptCreatingPatient(workspaceId, therapist(), request.id),
       service().acceptCreatingPatient(workspaceId, therapist(), request.id),
@@ -67,9 +68,9 @@ describeDb('Alta por QR (PostgreSQL real)', () => {
 
   it('el mismo enlace de activación canjeado 5 veces a la vez: exactamente 1 éxito', async () => {
     const [request] = await prisma.portalSignupRequest.findMany({ where: { workspaceId }, orderBy: { createdAt: 'asc' }, take: 1 });
-    const accepted = await new SignupRequestsService(prisma as any).acceptCreatingPatient(workspaceId, therapist(), request.id);
+    const accepted = await new SignupRequestsService(prisma as any, new ClinicalAccessService(prisma as any)).acceptCreatingPatient(workspaceId, therapist(), request.id);
     const results = await Promise.allSettled(Array.from({ length: 5 }, (_, i) =>
-      new PortalActivationService(prisma as any).redeem({ token: accepted.activation.token, password: `ClaveFicticia${i}A` })));
+      new PortalActivationService(prisma as any).redeem({ token: accepted.activation!.token, password: `ClaveFicticia${i}A` })));
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     const account = await prisma.patientPortalAccount.findFirstOrThrow({ where: { id: accepted.portalAccountId, workspaceId } });
     expect(account).toMatchObject({ isActive: true, pendingActivation: false, mustChangePassword: false });

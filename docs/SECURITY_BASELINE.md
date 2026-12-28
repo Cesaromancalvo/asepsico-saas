@@ -398,10 +398,18 @@ Módulo `apps/api/src/platform/`; contrato en `packages/contracts/src/platform-w
   resto, activación manual en persona.
 - **Solicitud pendiente cifrada y sin acceso a nada.** Aceptarla, rechazarla o que caduque (14
   días, purga automática cada hora en la API) la borra; la auditoría guarda solo ids y motivos.
-- **Vincular a una ficha** con diferencias de correo o teléfono, o con un portal desactivado antes,
-  exige confirmación explícita y auditada (409 `PORTAL_SIGNUP_CONFIRMATION_REQUIRED`).
-- **Activación** con enlace de un solo uso de 72 h, entregado en persona y nunca por correo. La
-  cuenta queda inactiva hasta poner la contraseña. Las páginas públicas del alta y la activación
+- **Vincular a una ficha** con diferencias de correo o teléfono exige confirmación explícita y auditada
+  (409 `PORTAL_SIGNUP_CONFIRMATION_REQUIRED`). Si el paciente ya tiene cuenta propia, también desactivada,
+  409 `PORTAL_ACCOUNT_ALREADY_EXISTS`: nunca se crea una segunda.
+- **Código de activación** (activar, reactivar o restablecer): de un solo uso, 1 hora, en persona y nunca
+  por correo. Solo lo recibe quien trata al paciente (proceso ACTIVO, comprobado otra vez dentro de la
+  transacción) y solo si la cuenta sigue teniendo el correo que ha comprobado. El resto del equipo prepara,
+  acepta altas y desactiva; nadie elige ni ve una contraseña. En la misma transacción se avisa a los demás
+  profesionales que tratan al paciente. Lo anulan desactivar, archivar, bloquear y cambiar el correo o el
+  modo de acceso, que solo cambia quien trata. Al usarse caen las sesiones anteriores del portal.
+- **Cuentas de tutor:** solo se activan con pacientes de ejemplo en el entorno de demostración
+  (`guardianActivationOpen`), hasta que tengan su propia información de privacidad.
+- La cuenta queda inactiva hasta poner la contraseña. Las páginas públicas del alta y la activación
   sirven `Referrer-Policy: no-referrer` y `X-Robots-Tag: noindex, nofollow`, y la web borra el
   token de la URL al leerlo.
 - **Pendiente antes de pacientes reales:** endpoint público con los datos del responsable (hoy la

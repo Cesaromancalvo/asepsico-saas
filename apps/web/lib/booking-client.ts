@@ -11,7 +11,7 @@ import type {
   UpdateAvailabilityRequestContract,
 } from '@asepsico/contracts';
 import { api, ApiError } from './api';
-import { sameOwner } from './session-owner';
+import { csrfCookie, sameOwner } from './session-owner';
 import { PENDING_REQUESTS_EVENT } from './booking';
 
 /*
@@ -64,10 +64,8 @@ export function notifyPendingChanged() {
 
 /* ------------------------------- Portal -------------------------------- */
 
-function csrfToken(): string {
-  const match = typeof document === 'undefined' ? null : document.cookie.match(/(?:^|; )csrf_token=([^;]*)/);
-  return match ? decodeURIComponent(match[1]) : '';
-}
+/** La sesión del portal ya no vale: la pantalla pide volver a entrar sin borrar lo escrito. */
+export const PORTAL_SESSION_EVENT = 'asepsico:portal-session-expired';
 
 async function portalRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const mutation = !!init.method && init.method.toUpperCase() !== 'GET';
@@ -76,9 +74,10 @@ async function portalRequest<T>(path: string, init: RequestInit = {}): Promise<T
   const response = await fetch(`${API_URL}/portal/booking${path}`, {
     ...init,
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(mutation ? { 'X-CSRF-Token': csrfToken() } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(mutation ? { 'X-CSRF-Token': decodeURIComponent(csrfCookie('portal') ?? '') } : {}) },
   });
   if (!response.ok) {
+    if (response.status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event(PORTAL_SESSION_EVENT));
     const body = (await response.json().catch(() => ({}))) as { message?: unknown; code?: unknown };
     const message = Array.isArray(body.message) ? body.message.join('. ') : typeof body.message === 'string' ? body.message : '';
     throw new ApiError(message, response.status, typeof body.code === 'string' ? body.code : undefined);

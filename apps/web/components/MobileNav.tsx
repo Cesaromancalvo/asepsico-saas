@@ -27,6 +27,7 @@ type Props = {
 export default function MobileNav({ groups, known, isActive, pending, onOpen }: Props) {
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
 
   const all = groups.flatMap((group) => group.items);
   const visible = (href: string) => all.find((item) => item.href === href);
@@ -41,7 +42,8 @@ export default function MobileNav({ groups, known, isActive, pending, onOpen }: 
   const inside = more.flatMap((group) => group.items);
   const morePending = inside.some((item) => item.pendingBadge) ? pending : 0;
 
-  // <dialog> nativo: el foco no sale, Escape cierra y al cerrar vuelve a «Más».
+  // <dialog> nativo: el foco no sale y Escape cierra. Al cerrar vuelve a «Más», y se pide a mano: Safari no
+  // enfoca un botón al pulsarlo, así que el diálogo no sabría a dónde volver.
   useEffect(() => {
     if (!open) return;
     const element = dialog.current;
@@ -52,6 +54,7 @@ export default function MobileNav({ groups, known, isActive, pending, onOpen }: 
     return () => {
       media?.removeEventListener?.('change', onWidth);
       if (element?.open) element.close();
+      opener.current?.focus();
     };
   }, [open]);
 
@@ -72,6 +75,7 @@ export default function MobileNav({ groups, known, isActive, pending, onOpen }: 
           );
         })}
         <button
+          ref={opener}
           type="button"
           className={`mobile-nav-item mobile-nav-more${inside.some((item) => isActive(item.href)) ? ' is-current' : ''}`}
           aria-haspopup="dialog"

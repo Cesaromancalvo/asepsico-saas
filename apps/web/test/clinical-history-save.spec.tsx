@@ -70,8 +70,8 @@ beforeEach(() => {
 });
 afterEach(() => { Object.assign(g, original); });
 
-async function openHistory() {
-  view = mount(<PatientRecordPage />);
+async function openHistory(stub?: (type: string) => unknown) {
+  view = mount(<PatientRecordPage />, stub);
   for (let i = 0; i < 4; i += 1) await view.settle();
   view.find('button', (_p, text) => text === 'Historia clínica').props.onClick();
   await view.settle();
@@ -284,6 +284,32 @@ describe('la historia ha cambiado mientras se escribía (409)', () => {
     await pick('currentProblem', 'Tu texto nuevo');
     await view.submit();
     expect(history.currentProblem).toBe('De otra persona y de aquí');
+  });
+
+  it('elegida una versión, si el texto se pasa del tope no se envía y sigue entero', async () => {
+    let validity = '';
+    const field = { setCustomValidity: (message: string) => { validity = message; } };
+    history = SAVED;
+    await openHistory((type) => (type === 'textarea' ? field : null));
+    store({ currentProblem: 'De otra persona' });
+    await write('Problema actual', 'De aquí');
+    await view.submit();
+    await load409();
+    await pick('currentProblem', 'Lo que hay guardado ahora');
+    const long = 'x'.repeat(HISTORY_FIELD_LIMITS.currentProblem + 3);
+    // Todos los campos comparten el sustituto: se mira lo que dice el último en cambiar.
+    await write('Problema actual', long);
+    expect(validity).toContain('se pasa del límite');
+    expect(area('Problema actual').props['aria-invalid']).toBe(true);
+    // Con un campo no válido el navegador no llega a llamar a onSubmit, salvo que el formulario lleve noValidate.
+    expect(view.find('form').props.noValidate).toBeUndefined();
+    expect(patches).toHaveLength(1);
+    expect(area('Problema actual').props.value).toBe(long);
+    expect(view.text()).toContain('Sobran 3');
+    await write('Problema actual', 'Más corto');
+    expect(validity).toBe('');
+    await view.submit();
+    expect(history.currentProblem).toBe('Más corto');
   });
 
   it('un guardado que llegó sin confirmarse: al cargar se ve que ya estaba y se da por guardado', async () => {

@@ -69,8 +69,8 @@ function Messages() {
   const [professional, setProfessional] = useState<{ patientId: string; name: string } | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
-  /** Fallo de la conversación que se está viendo: se enseña junto a los botones que se han pulsado. */
-  const [threadError, setThreadError] = useState<{ id: string; at: 'send' | 'actions'; text: string } | null>(null);
+  /** Fallo al escribir: junto a los botones si se ve esa conversación; si no, arriba y diciendo de quién es (`away`). */
+  const [threadError, setThreadError] = useState<{ id: string; at: 'send' | 'actions'; text: string; away: string } | null>(null);
   /** La conversación del paciente pedido en la dirección está archivada: no sale en la bandeja ni se puede leer. */
   const [archived, setArchived] = useState<{ id: string; patientId: string } | null>(null);
   const [reopenError, setReopenError] = useState('');
@@ -90,7 +90,8 @@ function Messages() {
 
   /**
    * Pide la lista con la búsqueda actual. No abre ninguna conversación: abrirla la marca como leída. Con
-   * `closeMissing`, si la abierta ya no está en la lista se cierra, para que no se vuelva a pedir sola después.
+   * `closeMissing`, si la abierta ya no está en la lista se cierra, para que no se vuelva a pedir sola después:
+   * al buscar y también al recargar tras un cambio, porque esa recarga sustituye a la búsqueda en curso.
    */
   async function loadList(q = now.current.search, closeMissing = false) {
     const isLatest = beginList();
@@ -114,6 +115,9 @@ function Messages() {
     setFailedId('');
     try {
       const next = await api<Thread>(`/messages/${id}`);
+      // La API los acaba de marcar como leídos: la fila deja de contarlos sin esperar a recargar la lista.
+      // Con un tratamiento anterior (`readOnly`) la API no marca nada.
+      if (!next.readOnly) setConversations((current) => current.map((row) => (row.id === id && row.unreadCount ? { ...row, unreadCount: 0 } : row)));
       if (isLatest()) setLoaded(next);
     } catch (err) {
       if (!isLatest() || id !== now.current.selectedId) return;
@@ -231,21 +235,19 @@ function Messages() {
       await api(`/messages/${target.id}`, init);
       return { ok: true };
     } catch (e) {
-      const elsewhere = now.current.selectedId !== target.id;
-      const who = elsewhere ? ` ${texts.link} ${target.patient.firstName} ${target.patient.lastName}` : '';
+      const who = ` ${texts.link} ${target.patient.firstName} ${target.patient.lastName}`;
       // Solo un rechazo de la API (4xx) asegura que no se guardó. Sin respuesta, o con un fallo del
       // servidor, puede haber llegado: se pide comprobarlo para no duplicarlo.
-      const text = !(e instanceof ApiError) || e.status >= 500
-        ? `${texts.unconfirmed}${who}. ${texts.check}`
-        : elsewhere ? `${texts.failed}${who}. ${e.message}` : e.message || `${texts.failed}.`;
-      if (elsewhere) setError(text);
-      else setThreadError({ id: target.id, at: texts.at, text });
+      const [text, away] = !(e instanceof ApiError) || e.status >= 500
+        ? [`${texts.unconfirmed}. ${texts.check}`, `${texts.unconfirmed}${who}. ${texts.check}`]
+        : [e.message || `${texts.failed}.`, `${texts.failed}${who}. ${e.message}`];
+      setThreadError({ id: target.id, at: texts.at, text, away });
       return { ok: false, code: apiErrorCode(e) };
     } finally { writing.current = false; setBusyId(''); }
   }
 
   async function refresh(id: string) {
-    await Promise.all([loadThread(id), loadList()]).catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'));
+    await Promise.all([loadThread(id), loadList(undefined, true)]).catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'));
   }
 
   async function send(e: FormEvent<HTMLFormElement>) {
@@ -271,7 +273,7 @@ function Messages() {
     if (patch.status === 'ARCHIVED') {
       // Sale de la bandeja: si seguía abierta se cierra; si ya se ve otra, no se toca.
       setSelectedId((current) => (current === target.id ? '' : current));
-      await loadList().catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'));
+      await loadList(undefined, true).catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'));
       return;
     }
     await refresh(target.id);
@@ -304,6 +306,7 @@ function Messages() {
           <div><span className="eyebrow">Continuidad entre sesiones</span><h1>Mensajes</h1><p>Comunicación asíncrona y estructurada. No es un canal de urgencias.</p></div>
         </header>
         {error && <div className="agenda-error" role="alert">{error}</div>}
+        {threadError && threadError.id !== thread?.id && <div className="agenda-error" role="alert">{threadError.away}</div>}
         {viewer && !canUseMessages ? (
           <div className="e1-notice info" role="note"><div><strong>Mensajería reservada al equipo clínico</strong><p>Los mensajes con pacientes solo los gestionan sus profesionales. Si un paciente necesita algo administrativo (citas, cobros), consúltalo con su terapeuta.</p></div></div>
         ) : (

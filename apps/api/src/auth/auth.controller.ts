@@ -149,11 +149,14 @@ export class AuthController {
   ) {
     // Activar el MFA cierra todas las sesiones (tokenVersion + refresh tokens revocados, en
     // MfaService). Esta petición ya verificó contraseña + TOTP: equivale a un login con segundo
-    // factor, así que el navegador que lo activa recibe una sesión nueva con mfaEnabled=true.
-    const result = await this.mfa.confirmMfaSetup({ userId: user.sub, workspaceId: user.workspaceId }, dto.password, dto.code, meta(req));
-    const session = await this.auth.issueSession(result.sessionUser, user.workspaceId, result.role, meta(req));
+    // factor, así que el navegador que lo activa recibe una sesión nueva con mfaEnabled=true, emitida
+    // en la misma transacción que lo activa.
+    const { recoveryCodes, session } = await this.mfa.confirmMfaSetup(
+      { userId: user.sub, workspaceId: user.workspaceId }, dto.password, dto.code, meta(req),
+      (tx, sessionUser, role) => this.auth.issueSession(sessionUser, user.workspaceId, role, meta(req), undefined, tx),
+    );
     setAuthCookies(res, session);
-    return { recoveryCodes: result.recoveryCodes };
+    return { recoveryCodes };
   }
 
   @Throttle(AUTH_THROTTLE)

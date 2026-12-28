@@ -4,6 +4,7 @@ import './design-system.css';
 import './exceptional-access.css';
 import './portal-signup.css';
 import './platform-waitlist.css';
+import './selector-fecha.css';
 import './staff-notifications.css';
 import './mobile-nav.css';
 import './pmf-m1-m2.css';

@@ -26,6 +26,7 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ replace: () => undefin
 
 it('con la respuesta reducida se ve el cambio de contraseña y no se pide nada más', async () => {
   const calls: string[] = [];
+  (globalThis as { window?: unknown }).window = { addEventListener: () => undefined, removeEventListener: () => undefined };
   (globalThis as { fetch?: unknown }).fetch = jest.fn(async (input: unknown) => {
     calls.push(String(input).replace(/^.*\/api\/v1/, ''));
     return new Response(JSON.stringify({ mustChangePassword: true }), { status: 200 });

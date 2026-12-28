@@ -206,7 +206,7 @@ export class AuthService {
     role: string,
     meta: { ip?: string; userAgent?: string },
     family?: string,
-    // Cliente de la transacción en curso (cambio de contraseña): la sesión nueva se crea en la misma
+    // Cliente de la transacción en curso (cambio de contraseña, activación del MFA): la sesión nueva se crea en la misma
     // transacción que revoca las anteriores.
     db: Pick<Prisma.TransactionClient, 'refreshToken'> = this.prisma,
   ): Promise<IssuedSession> {

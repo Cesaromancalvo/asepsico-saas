@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
@@ -21,151 +21,15 @@ function portalTask<T extends Record<string, any>>(task: T): Omit<T, 'clinicianN
   const { clinicianNotes: _omit, ...rest } = decryptTask(task);
   return rest;
 }
-import { ChangePortalPasswordDto, EnablePortalDto, PortalLoginDto } from './dto/portal.dto';
+import { ChangePortalPasswordDto, PortalLoginDto } from './dto/portal.dto';
 import { SaveTaskProgressDto } from './dto/task-response.dto';
-import { withdrawPendingRequestsOfPatient } from '../scheduling/appointment-request-lifecycle.util';
 import { PORTAL_UPCOMING_SESSIONS_LIMIT } from '../scheduling/booking-config.util';
-import { accessModesAllowing, isAccessorAllowed, isPatientPortalOpen, PORTAL_CLOSED_PATIENT_STATUSES } from './portal-access-mode.util';
+import { isPatientPortalOpen } from './portal-access-mode.util';
 import { portalPasswordFingerprint } from './portal-password-fingerprint.util';
 
 @Injectable()
 export class PortalService {
   constructor(private readonly prisma: PrismaService, private readonly jwt: JwtService) {}
-
-  private assertStaff(actor: any) {
-    if (!['OWNER','ADMIN','ASSISTANT'].includes(actor?.role)) throw new ForbiddenException();
-  }
-
-  async listAccounts(workspaceId: string, actor: any, patientId: string) {
-    this.assertStaff(actor);
-    const patient = await this.prisma.patient.findFirst({ where: { id: patientId, workspaceId, deletedAt: null } });
-    if (!patient) throw new NotFoundException('Paciente no encontrado');
-    return (this.prisma as any).patientPortalAccount.findMany({
-      where: { patientId, workspaceId },
-      orderBy: [{ accessorType: 'asc' }, { createdAt: 'asc' }],
-      select: { id:true, email:true, accessorType:true, guardianName:true, guardianRelationship:true, isActive:true, pendingActivation:true, emailVerifiedAt:true, mustChangePassword:true, lastLoginAt:true, createdAt:true },
-    });
-  }
-
-  async enable(workspaceId: string, actor: any, patientId: string, dto: EnablePortalDto) {
-    this.assertStaff(actor);
-    const patient = await this.prisma.patient.findFirst({ where: { id: patientId, workspaceId, deletedAt: null } });
-    if (!patient) throw new NotFoundException('Paciente no encontrado');
-    const email = dto.email.toLowerCase().trim();
-    const accessorType = dto.accessorType ?? 'PATIENT';
-
-    // Paciente bloqueado (art. 32 LOPDGDD) o archivado: no se habilita portal. El compare-and-set
-    // de la transacción lo vuelve a exigir por si el estado cambia entretanto.
-    if (!isPatientPortalOpen(patient.status)) {
-      throw new BadRequestException('No se puede habilitar el portal de un paciente archivado o con los datos bloqueados');
-    }
-
-    // El modo de acceso lo decide el profesional (p. ej. un menor con PATIENT_ONLY no puede
-    // tener cuenta de tutor). Se comprueba antes de tocar ninguna cuenta.
-    if (!isAccessorAllowed((patient as any).portalAccessMode, accessorType)) {
-      await this.auditEnableRejected(workspaceId, actor, patientId, accessorType, 'ACCESS_MODE_NOT_ALLOWED', (patient as any).portalAccessMode);
-      throw new BadRequestException(
-        accessorType === 'GUARDIAN'
-          ? 'El modo de acceso al portal de este paciente no admite cuentas de tutor'
-          : 'El modo de acceso al portal de este paciente no admite cuenta del propio paciente',
-      );
-    }
-
-    const existing = await (this.prisma as any).patientPortalAccount.findUnique({ where: { email } });
-    if (existing && (existing.patientId !== patientId || existing.workspaceId !== workspaceId)) {
-      // Mensaje genérico: no revela que el correo pertenece a otro paciente ni a otra consulta.
-      throw new BadRequestException('Ese correo no puede usarse para esta cuenta de portal; indica otro correo');
-    }
-    // Reactivar un correo no puede cambiar quién es la cuenta (paciente ↔ tutor): eso
-    // convertiría una cuenta revocada por el modo de acceso en otra de distinto tipo.
-    if (existing && existing.accessorType !== accessorType) {
-      await this.auditEnableRejected(workspaceId, actor, patientId, accessorType, 'ACCESSOR_TYPE_MISMATCH', (patient as any).portalAccessMode);
-      throw new BadRequestException('Ese correo ya pertenece a una cuenta de portal de otro tipo (paciente/tutor); usa otro correo');
-    }
-
-    const passwordHash = await bcrypt.hash(dto.temporaryPassword, 12);
-    const accountData = {
-      passwordHash,
-      isActive: true,
-      mustChangePassword: true,
-      // Activación manual de una cuenta que venía del alta por QR: deja de estar pendiente y sus
-      // enlaces de activación se revocan abajo (la contraseña temporal sustituye al enlace).
-      pendingActivation: false,
-      failedLoginAttempts: 0,
-      lockedUntil: null,
-      accessorType,
-      guardianName: accessorType === 'GUARDIAN' ? dto.guardianName ?? null : null,
-      guardianRelationship: accessorType === 'GUARDIAN' ? dto.guardianRelationship ?? null : null,
-    };
-
-    const select = { id:true, patientId:true, email:true, accessorType:true, guardianName:true, guardianRelationship:true, isActive:true, mustChangePassword:true, createdAt:true, updatedAt:true };
-    return this.prisma.$transaction(async (tx: any) => {
-      // Compare-and-set sobre el paciente: el modo leído arriba debe seguir admitiendo este tipo
-      // de cuenta al escribir. El UPDATE además bloquea la fila hasta el commit, así que un cambio
-      // de portalAccessMode concurrente (que escribe esa misma fila) o ya se ve aquí (count 0 →
-      // 409) o espera y después revoca la cuenta recién creada.
-      const { count: modeStillAllows } = await tx.patient.updateMany({
-        where: { id: patientId, workspaceId, deletedAt: null, status: { notIn: [...PORTAL_CLOSED_PATIENT_STATUSES] }, portalAccessMode: { in: accessModesAllowing(accessorType) } },
-        data: { updatedAt: new Date() },
-      });
-      if (!modeStillAllows) {
-        throw new ConflictException('El modo de acceso al portal del paciente ha cambiado; recarga y vuelve a intentarlo');
-      }
-
-      // Argos M1: la activación manual de la cuenta del paciente SUSTITUYE a una cuenta pendiente
-      // de un alta por QR (otro correo). Esa cuenta queda inactiva y no pendiente, y sus enlaces
-      // de activación se revocan, en esta misma transacción: así nunca hay dos cuentas del
-      // paciente activables sobre el mismo historial. Se prefiere a un 409 porque quien activa a
-      // mano está con el paciente y es la decisión más reciente; queda auditado (sin correos).
-      if (accessorType === 'PATIENT') {
-        const notExisting = existing ? { id: { not: existing.id } } : {};
-        const superseded = await tx.patientPortalAccount.updateMany({
-          where: { workspaceId, patientId, accessorType: 'PATIENT', pendingActivation: true, ...notExisting },
-          data: { pendingActivation: false, isActive: false },
-        });
-        await tx.portalActivationToken.updateMany({
-          where: { workspaceId, patientId, usedAt: null, revokedAt: null, ...(existing ? { portalAccountId: { not: existing.id } } : {}) },
-          data: { revokedAt: new Date() },
-        });
-        if (superseded.count) {
-          await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action:'PORTAL_PENDING_ACTIVATION_SUPERSEDED', entityType:'Patient', entityId:patientId, metadata:{ patientId, supersededAccounts: superseded.count, origin:'MANUAL_ENABLE' } } });
-        }
-      }
-
-      let account: any;
-      if (existing) {
-        // Reactivación: acotada al workspace y al paciente, nunca solo por id.
-        const scope = { id: existing.id, workspaceId, patientId };
-        const { count } = await tx.patientPortalAccount.updateMany({ where: scope, data: accountData });
-        if (!count) throw new NotFoundException('Cuenta de portal no encontrada');
-        await tx.portalActivationToken.updateMany({ where: { workspaceId, portalAccountId: existing.id, usedAt: null, revokedAt: null }, data: { revokedAt: new Date() } });
-        account = await tx.patientPortalAccount.findFirst({ where: scope, select });
-      } else {
-        account = await tx.patientPortalAccount.create({ data: { workspaceId, patientId, email, ...accountData }, select });
-      }
-      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action:'PORTAL_ACCOUNT_ENABLED', entityType:'PatientPortalAccount', entityId:account.id, metadata:{ patientId, accessorType } } });
-      return account;
-    });
-  }
-
-  // Sin emails ni nombres de tutor en la metadata: solo ids, tipo de cuenta, modo y motivo.
-  private async auditEnableRejected(workspaceId: string, actor: any, patientId: string, accessorType: string, reason: string, portalAccessMode: string) {
-    await this.prisma.auditLog.create({ data: { workspaceId, actorId: actor.sub, action:'PORTAL_ACCOUNT_ENABLE_REJECTED', entityType:'Patient', entityId:patientId, metadata:{ patientId, accessorType, portalAccessMode, reason } } });
-  }
-
-  async disable(workspaceId: string, actor: any, patientId: string) {
-    this.assertStaff(actor);
-    await this.prisma.$transaction(async (tx: any) => {
-      const result = await tx.patientPortalAccount.updateMany({ where:{ patientId, workspaceId }, data:{ isActive:false, pendingActivation:false } });
-      if (!result.count) throw new NotFoundException();
-      // Alta por QR: un enlace de activación pendiente tampoco puede seguir sirviendo.
-      await tx.portalActivationToken.updateMany({ where:{ workspaceId, patientId, usedAt:null, revokedAt:null }, data:{ revokedAt:new Date() } });
-      // Criterio 22 de la reserva desde el portal: sin portal no quedan solicitudes pendientes.
-      await withdrawPendingRequestsOfPatient(tx, workspaceId, patientId, actor.sub, 'PORTAL_ACCOUNT_DISABLED');
-      await tx.auditLog.create({ data:{ workspaceId, actorId:actor.sub, action:'PORTAL_ACCOUNT_DISABLED', entityType:'PatientPortalAccount', entityId:patientId, metadata:{ patientId } } });
-    });
-    return { ok:true };
-  }
 
   async login(dto: PortalLoginDto) {
     const email = dto.email.toLowerCase().trim();

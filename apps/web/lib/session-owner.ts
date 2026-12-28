@@ -10,22 +10,27 @@ import { isPublicPath } from './login-redirect';
  * puede quedar a nombre de otra persona.
  *
  * El id de usuario no está en ninguna cookie legible. Se pregunta a GET /auth/me solo si ha cambiado
- * `csrf_token`, que la API renueva en cada inicio de sesión y en cada renovación (unos 15 minutos).
+ * la cookie CSRF, que la API renueva en cada inicio de sesión y en cada renovación (unos 15 minutos).
  */
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
-export function csrfCookie(): string | null {
-  if (typeof document === 'undefined') return null;
-  const match = document.cookie?.match(/(?:^|; )csrf_token=([^;]*)/);
-  return match ? match[1] : null;
-}
-
 /** El equipo y el portal del paciente tienen sesiones distintas en el mismo navegador. */
 type Area = 'staff' | 'portal';
+
+/**
+ * El portal tiene su cookie, `portal_csrf_token`: así cerrar una sesión no deja a la otra sin poder guardar.
+ * Las sesiones del portal abiertas antes de tenerla usan todavía la común.
+ */
+export function csrfCookie(from: Area = 'staff'): string | null {
+  if (typeof document === 'undefined') return null;
+  const read = (name: string) => document.cookie?.match(new RegExp(`(?:^|; )${name}=([^;]+)`))?.[1] ?? null;
+  return (from === 'portal' ? read('portal_csrf_token') : null) ?? read('csrf_token');
+}
+
 let area: Area = 'staff';
 let owner: string | null = null;
-/** Valor de `csrf_token` con el que se comprobó por última vez que la sesión es de `owner`. */
+/** Valor de la cookie CSRF con el que se comprobó por última vez que la sesión es de `owner`. */
 let checkedCsrf: string | null = null;
 let checking: Promise<boolean> | null = null;
 let leaving = false;
@@ -50,7 +55,7 @@ export function noteOwner(userId: string | null, csrf: string | null, from: Area
   if (!userId) return;
   if (owner && area === from && owner !== userId) { reloadHidden(); return; }
   owner = userId; area = from;
-  if (csrf && csrf === csrfCookie()) checkedCsrf = csrf;
+  if (csrf && csrf === csrfCookie(from)) checkedCsrf = csrf;
 }
 
 /** De quién es el portal: el paciente y su tutor entran con cuentas distintas y no ven lo mismo. */
@@ -67,7 +72,7 @@ export function forgetOwner() { owner = null; checkedCsrf = null; }
  */
 export function sameOwner(): Promise<boolean> {
   if (leaving) return Promise.resolve(false);
-  const csrf = csrfCookie();
+  const csrf = csrfCookie(area);
   if (!owner || !csrf || csrf === checkedCsrf) return Promise.resolve(true);
   checking ??= (async () => {
     const response = await fetch(`${API_URL}${area === 'portal' ? '/portal/dashboard' : '/auth/me'}`, { credentials: 'include', cache: 'no-store' });

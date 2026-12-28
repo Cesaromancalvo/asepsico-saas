@@ -9,7 +9,8 @@ import { AvailabilityService } from '../src/scheduling/availability.service';
 import { PortalRateLimitGuard } from '../src/scheduling/portal-rate-limit.guard';
 import { SessionsService } from '../src/sessions/sessions.service';
 import { ClinicalProcessesService } from '../src/clinical-processes/clinical-processes.service';
-import { PortalService } from '../src/portal/portal.service';
+import { ClinicalAccessService } from '../src/clinical-access/clinical-access.service';
+import { PortalAccountsService } from '../src/portal-signup/portal-accounts.service';
 import { MemberRemovalService } from '../src/workspace-members/member-removal.service';
 import { CreateAvailabilityBlockDto, PortalCreateRequestDto, RejectAppointmentRequestDto } from '../src/scheduling/dto/scheduling.dto';
 
@@ -511,7 +512,7 @@ describe('Solicitudes (criterios 13–22)', () => {
     const prisma = seed();
     const slot = await firstSlot(prisma);
     await booking(prisma).createRequest(portal(), { therapistId: 't-a', startsAt: slot.startsAt.toISOString() });
-    await new PortalService(prisma, {} as any).disable(WS, assistant, 'p1');
+    await new PortalAccountsService(prisma, new ClinicalAccessService(prisma)).disable(WS, assistant, 'p1');
     expect(rows(prisma, 'appointmentRequest')[0]).toMatchObject({ status: 'WITHDRAWN', heldStartsAt: null });
     expect(audits(prisma, 'APPOINTMENT_REQUEST_WITHDRAWN')[0].metadata).toMatchObject({ cause: 'PORTAL_ACCOUNT_DISABLED' });
   });

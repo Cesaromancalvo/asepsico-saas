@@ -46,15 +46,19 @@ export interface PortalSignupRequestContract {
   professionalRemoved?: boolean;
 }
 
-/** POST /portal-signup-requests/:id/link | /create-patient y POST /patients/:id/portal-account/activation-link. */
+/** @deprecated Forma anterior, con el código siempre presente: ver PortalSignupDecisionContract y PortalActivationCodeResult (portal-account.ts). */
 export interface PortalSignupAcceptedContract {
   patientId?: string;
   portalAccountId: string;
-  /** Se muestra UNA vez a la consulta (QR o enlace) para que el paciente ponga su contraseña. Caduca a las 72 h. */
+  /** Se muestra UNA vez a la consulta (QR o enlace) para que el paciente ponga su contraseña. Caduca en 1 hora. */
   activation: { token: string; expiresAt: string; delivery: 'IN_PERSON_ONLY' };
 }
 
-/** Avisos al vincular (409 PORTAL_SIGNUP_CONFIRMATION_REQUIRED con warnings). Se reenvían en confirmWarnings tras comprobar la identidad en persona. */
+/**
+ * Avisos al vincular (409 PORTAL_SIGNUP_CONFIRMATION_REQUIRED con warnings). Se reenvían en confirmWarnings tras
+ * comprobar la identidad en persona. PORTAL_PREVIOUSLY_DISABLED ya no se devuelve: es un 409
+ * PORTAL_ACCOUNT_ALREADY_EXISTS (ver portal-account.ts).
+ */
 export type PortalSignupLinkWarning = 'EMAIL_MISMATCH' | 'PHONE_MISMATCH' | 'PORTAL_PREVIOUSLY_DISABLED';
 export interface PortalSignupLinkBody { patientId: string; confirmWarnings?: PortalSignupLinkWarning[] }
 
@@ -62,7 +66,7 @@ export interface PortalSignupLinkBody { patientId: string; confirmWarnings?: Por
 export interface PortalSignupBulkRejectBody { requestIds: string[] }
 export interface PortalSignupBulkRejectResult { rejected: number; notFound: number }
 
-/** POST /public/portal-signup/activate (público). Error genérico: 400 PORTAL_ACTIVATION_INVALID. */
+/** @deprecated Sin los textos del portal: ver PortalActivateAccountBody (portal-account.ts). */
 export interface PortalActivationBody { token: string; password: string }
 
 export type PortalSignupErrorCode =

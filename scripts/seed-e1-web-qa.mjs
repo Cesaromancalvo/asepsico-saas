@@ -130,7 +130,7 @@ async function main() {
   const cp3 = await A.t1.call('/clinical-processes', { method: 'POST', body: { patientId: p3.id, title: 'QAPROC-P3 proceso cerrado' } });
   const s3 = await A.t1.call('/sessions', { method: 'POST', body: { patientId: p3.id, clinicalProcessId: cp3.id, ...slot(4, 12), notes: 'QANOTASES-P3 nota de sesión' } });
   await sleep(30);
-  await A.t1.call(`/clinical-processes/${cp3.id}/status`, { method: 'PATCH', body: { status: 'CLOSED' } });
+  await A.t1.call(`/clinical-processes/${cp3.id}/status`, { method: 'PATCH', body: { status: 'CLOSED', cancelFutureSessions: true } });
 
   Object.assign(out, {
     patients: { p1: p1.id, p2: p2.id, p3: p3.id },
