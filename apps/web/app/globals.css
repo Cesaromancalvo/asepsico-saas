@@ -686,6 +686,8 @@
 .conversation-row:hover, .conversation-row.active { border-color: #7c6df2; background: #f7f5ff; }
 .conversation-row span { color: #4b5563; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-row small { color: var(--text-soft); }
+.conversation-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .conversation-row > :is(span, small) { grid-column: 1 / -1; } .conversation-row > strong { overflow-wrap: anywhere; }
+.conversation-unread { padding: 3px 11px; border-radius: 999px; background: #4F44AD; color: #fff; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
 .message-thread { display: flex; flex-direction: column; min-height: 620px; }
 .thread-header { display: flex; justify-content: space-between; gap: 18px; border-bottom: 1px solid var(--border); padding-bottom: 14px; }
 .thread-header h2 { margin: 0 0 4px; }
