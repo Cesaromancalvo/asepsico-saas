@@ -44,4 +44,20 @@ describe('Billing HTTP integration security', () => {
     await request(app.getHttpServer()).post('/api/v1/billing/payments').set('Cookie','csrf_token=x').set('x-csrf-token','x')
       .send({ invoiceId:'inv-1', amountCents:6000, method:'CRYPTO' }).expect(400);
   });
+
+  describe('fecha del pago', () => {
+    const pay = (paidAt: unknown) => request(app.getHttpServer()).post('/api/v1/billing/payments').set('Cookie','csrf_token=x').set('x-csrf-token','x')
+      .send({ invoiceId:'inv-1', amountCents:6000, method:'CARD', paidAt });
+    beforeEach(() => billing.recordPayment.mockClear());
+
+    it('admite un día «AAAA-MM-DD» y lo pasa tal cual', async () => {
+      await pay('2026-12-20').expect(201);
+      expect(billing.recordPayment).toHaveBeenCalledWith('ws-1', actor, expect.objectContaining({ paidAt: '2026-12-20' }));
+    });
+
+    it.each(['', '20/12/2026', '2026-W51', '2026-354', '2026-12-20T10:00:00Z', '2026-12-20T10:00', ' 2026-12-20', '2026-12-20\n', 20261220, ['2026-12-20']])('rechaza cualquier otro formato (%j)', async (value) => {
+      await pay(value).expect(400);
+      expect(billing.recordPayment).not.toHaveBeenCalled();
+    });
+  });
 });

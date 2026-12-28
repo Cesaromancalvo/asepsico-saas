@@ -5,6 +5,8 @@ import { AuthUser } from '../common/decorators/current-user.decorator';
 import { CreateInvoiceDto, CreateInvoiceLineDto } from './dto/create-invoice.dto';
 import { UpdateInvoiceDto } from './dto/update-invoice.dto';
 import { CreatePaymentDto } from './dto/create-payment.dto';
+import { DEFAULT_TIME_ZONE } from '../scheduling/time-zone.util';
+import { dayIn, resolvePaidAt } from './payment-date.util';
 import { invoiceForRole, paymentForRole, summaryConcept } from './invoice-concepts';
 
 /**
@@ -184,32 +186,41 @@ export class BillingService {
     });
   }
 
+  private async timeZoneOf(tx: any, workspaceId: string): Promise<string> {
+    const workspace = await tx.workspace.findFirst({ where: { id: workspaceId }, select: { timeZone: true } });
+    return workspace?.timeZone ?? DEFAULT_TIME_ZONE;
+  }
+
   async recordPayment(workspaceId: string, actor: AuthUser, dto: CreatePaymentDto) {
     this.assertBillingRole(actor);
     return (this.prisma as any).$transaction(async (tx: any) => {
       const invoice = await this.lockInvoice(tx, workspaceId, dto.invoiceId);
+      const timeZone = dto.paidAt ? await this.timeZoneOf(tx, workspaceId) : DEFAULT_TIME_ZONE;
       // Antes que el estado y el saldo: repetir el pago que liquidó el cobro devuelve ese pago.
       if (dto.idempotencyKey) {
         const existing = await tx.payment.findFirst({ where: { workspaceId, idempotencyKey: dto.idempotencyKey } });
         if (existing) {
           const sameOperation = existing.invoiceId === dto.invoiceId
             && existing.amountCents === dto.amountCents
-            && existing.method === dto.method;
+            && existing.method === dto.method
+            && (!dto.paidAt || dayIn(existing.paidAt, timeZone) === dto.paidAt);
           if (!sameOperation) throw idempotencyKeyReused();
           return paymentForRole(existing, actor.role);
         }
       }
       if (!['ISSUED','PARTIALLY_PAID','OVERDUE'].includes(invoice.status)) throw new BadRequestException('La factura no admite pagos');
       if (dto.amountCents > invoice.totalCents - invoice.activePaid) throw new BadRequestException('El pago supera el saldo pendiente');
+      const now = new Date();
+      const paidAt = dto.paidAt ? resolvePaidAt(dto.paidAt, now, timeZone) : now;
 
       const payment = await tx.payment.create({ data: {
         workspaceId, patientId: invoice.patientId, invoiceId: invoice.id, amountCents: dto.amountCents,
-        method: dto.method, paidAt: dto.paidAt ? new Date(dto.paidAt) : new Date(), reference: dto.reference,
+        method: dto.method, paidAt, reference: dto.reference,
         idempotencyKey: dto.idempotencyKey, notes: dto.notes, recordedById: actor.sub,
       }});
       const paidCents = invoice.activePaid + dto.amountCents;
       await this.scopedInvoiceUpdate(tx, { id: invoice.id, workspaceId }, { paidCents, status: paidCents === invoice.totalCents ? 'PAID' : 'PARTIALLY_PAID' });
-      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'PAYMENT_RECORDED', entityType: 'Payment', entityId: payment.id, metadata: { invoiceId: invoice.id, amountCents: dto.amountCents, method: dto.method } } });
+      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'PAYMENT_RECORDED', entityType: 'Payment', entityId: payment.id, metadata: { invoiceId: invoice.id, amountCents: dto.amountCents, method: dto.method, ...(dto.paidAt ? { paidOn: dto.paidAt } : {}) } } });
       return paymentForRole(payment, actor.role);
     }).catch((error: unknown) => {
       // La misma clave a la vez en otro cobro no espera a este bloqueo: la frena el índice único.
