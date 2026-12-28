@@ -2,18 +2,21 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { logout, SESSION_EXPIRED_EVENT } from '../lib/api';
+import { SESSION_EXPIRED_EVENT } from '../lib/api';
 import { currentPath, loginHref } from '../lib/login-redirect';
 import { pendingLabel, PENDING_REQUESTS_EVENT } from '../lib/booking';
 import { fetchPendingCount } from '../lib/booking-client';
-import { invalidateViewer, isAdminRole, isStaffWithProcessAccess, ROLE_LABEL, useViewer } from '../lib/clinical';
-import { invalidateTermsStatus, useTermsStatus } from '../lib/legal';
-import { invalidatePlatformAdmin, PANEL_PATH, usePlatformAdmin } from '../lib/platform-waitlist';
+import { isAdminRole, isStaffWithProcessAccess, ROLE_LABEL, useViewer } from '../lib/clinical';
+import { useTermsStatus } from '../lib/legal';
+import { PANEL_PATH, usePlatformAdmin } from '../lib/platform-waitlist';
 import { useTrialSpace } from '../lib/environment';
 import { PATIENT_REMINDERS_PATH } from '../lib/patient-reminders';
 import Icon, { IconName } from './Icon';
+import MobileAccount, { ACCOUNT_PATH } from './MobileAccount';
+import MobileNav from './MobileNav';
 import { BellButton, NotificationPanel, useNotificationBell } from './NotificationBell';
 import BrandMark from './BrandMark';
+import { useStaffLogout } from './useLogout';
 /** Tramo en que la barra lateral se pliega a iconos (design-system.css, 701–900 px). */
 export const SIDEBAR_COLLAPSED_QUERY = '(min-width: 701px) and (max-width: 900px)';
 /**
@@ -35,10 +38,11 @@ function useSidebarCollapsed(): boolean {
 // adminOnly: solo OWNER/ADMIN. processAccess: roles que entran en procesos y mensajes (no ASSISTANT).
 // trialOnly: solo en el espacio de prueba (fuera, la función sigue apagada y no se ofrece).
 // noAssistant: recepción no lo gestiona (el QR de alta es de cada profesional).
-type NavItem = { href: string; label: string; icon: IconName; adminOnly?: boolean; processAccess?: boolean; noAssistant?: boolean; trialOnly?: boolean; pendingBadge?: boolean };
+export type NavItem = { href: string; label: string; icon: IconName; adminOnly?: boolean; processAccess?: boolean; noAssistant?: boolean; trialOnly?: boolean; pendingBadge?: boolean };
 // Grupos (spec fase 2, D1): lo diario arriba y lo administrativo abajo. Mismos apartados, rutas y
 // visibilidad por rol que la lista plana anterior; solo cambia el orden.
-const navigationGroups: { id: string; label: string; items: NavItem[] }[] = [
+export type NavGroup = { id: string; label: string; items: NavItem[] };
+const navigationGroups: NavGroup[] = [
   {
     id: 'dia',
     label: 'Día a día',
@@ -84,6 +88,7 @@ const navigationGroups: { id: string; label: string; items: NavItem[] }[] = [
 export default function Sidebar() {
   const pathname = usePathname();
   const viewer = useViewer();
+  const staffLogout = useStaffLogout();
   const trial = useTrialSpace();
   const collapsed = useSidebarCollapsed();
   const tip = (label: string) => (collapsed ? label : undefined);
@@ -137,6 +142,7 @@ export default function Sidebar() {
     .map((group) => ({ ...group, items: group.items.filter(canSee) }))
     .filter((group) => group.items.length > 0);
   const displayName = [viewer?.firstName, viewer?.lastName].filter(Boolean).join(' ') || 'Profesional';
+  const roleName = viewer?.role ? ROLE_LABEL[viewer.role] : 'Profesional';
   const initials = displayName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase();
   function isActive(href: string) {
     if (href === '/') {
@@ -150,16 +156,6 @@ export default function Sidebar() {
       return pathname.startsWith(href) || pathname.startsWith('/settings/email-notifications');
     }
     return pathname.startsWith(href);
-  }
-  async function handleLogout() {
-    try {
-      await logout();
-      invalidateViewer();
-      invalidateTermsStatus();
-      invalidatePlatformAdmin();
-    } finally {
-      window.location.href = '/login';
-    }
   }
   return (
     <>
@@ -217,17 +213,17 @@ export default function Sidebar() {
             Tienes condiciones nuevas pendientes de aceptar. <Link href="/terms">Revisar y aceptar</Link>
           </p>
         )}
-        <div className="sidebar-profile" title={tip(`${displayName} · ${viewer?.role ? ROLE_LABEL[viewer.role] : 'Profesional'}`)}>
+        <div className="sidebar-profile" title={tip(`${displayName} · ${roleName}`)}>
           <div className="profile-avatar" aria-hidden="true">{initials}</div>
           <div>
             <strong>{displayName}</strong>
-            <small>{viewer?.role ? ROLE_LABEL[viewer.role] : 'Profesional'}</small>
+            <small>{roleName}</small>
           </div>
         </div>
         <button
           type="button"
           className="sidebar-link sidebar-logout"
-          onClick={handleLogout}
+          onClick={staffLogout.start}
           title={tip('Cerrar sesión')}
         >
           <span className="sidebar-icon"><Icon name="logout" /></span>
@@ -235,14 +231,19 @@ export default function Sidebar() {
         </button>
       </div>
     </aside>
-    {/* Móvil: la barra lateral es la barra inferior; marca y campana van en esta barra superior. */}
+    {/* Móvil (700 px o menos): en vez de la barra lateral, una barra inferior y «Más»; marca, campana y tu cuenta van en esta barra superior. */}
     <div className="mobile-topbar">
       <Link href="/" className="mobile-topbar-brand">
         <BrandMark />
         <span>{viewer?.workspaceName || 'AsePsico'}</span>
       </Link>
-      {viewer?.role && <BellButton bell={bell} placement="topbar" controlsId={bellPanelId} />}
+      <div className="mobile-topbar-actions">
+        {viewer?.role && <BellButton bell={bell} placement="topbar" controlsId={bellPanelId} />}
+        <MobileAccount name={displayName} role={roleName} initials={initials} accountActive={isActive(ACCOUNT_PATH)} pathname={pathname} termsPending={Boolean(terms?.acceptanceRequired)} onLogout={staffLogout.start} />
+      </div>
     </div>
+    <MobileNav groups={groups} known={Boolean(viewer?.role)} isActive={isActive} pending={pending} onOpen={() => bell.close(false)} />
+    {staffLogout.notice}
     <NotificationPanel bell={bell} id={bellPanelId} />
     {sessionExpired && (
       <div className="session-expired-banner" role="alert">

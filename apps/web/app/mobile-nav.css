@@ -1,0 +1,33 @@
+/* ==========================================================================
+   Navegación del móvil (700 px o menos): barra inferior de cinco sitios y panel «Más».
+   Tokens del design system (design-system.css).
+   ========================================================================== */
+.mobile-nav,.mobile-more:not([open]){display:none}
+@media(max-width:700px){
+  .mobile-nav{position:fixed;z-index:50;right:0;bottom:0;left:0;display:flex;gap:2px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--border);background:rgba(255,255,255,.96);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 -8px 24px rgba(43,41,56,.06)}
+}
+/* El sitio se reparte según el nombre: así «Solicitudes» cabe entero a 320 px. */
+.mobile-nav-item{position:relative;display:flex;min-width:44px;min-height:58px;flex:1 1 auto;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:6px 1px;border:0;border-radius:var(--radius-md);background:transparent;color:var(--text-soft);font:inherit;font-size:12px;font-weight:500;line-height:1.25;white-space:nowrap;cursor:pointer}
+.mobile-nav-item .icon,.mobile-nav-item svg{color:#8A86A3}
+.mobile-nav-item[aria-current="page"],.mobile-nav-more.is-current{background:var(--tint-2);color:var(--violet-ink);font-weight:600}
+.mobile-nav-item[aria-current="page"] svg,.mobile-nav-more.is-current svg{color:var(--violet)}
+.mobile-nav-item:focus-visible{outline:3px solid rgba(112,100,210,.45);outline-offset:-3px}
+.mobile-nav-badge{display:inline-grid;min-width:20px;height:20px;padding:0 6px;place-items:center;border-radius:999px;background:var(--violet-ink);color:#fff;font-size:var(--fs-xs);font-weight:600;line-height:1}
+.mobile-nav-item .mobile-nav-badge{position:absolute;top:3px;left:calc(50% + 4px)}
+
+/* ---------- Panel «Más» ---------- */
+.mobile-more{width:100%;max-width:none;max-height:none;margin:auto 0 0;padding:0;border:0;background:transparent;color:var(--text)}
+.mobile-more::backdrop{background:rgba(25,23,34,.48)}
+.mobile-more-sheet{display:flex;max-height:calc(100vh - 40px);max-height:calc(100dvh - 40px);flex-direction:column;overflow:hidden;border-radius:var(--radius-lg,20px) var(--radius-lg,20px) 0 0;background:var(--surface);box-shadow:var(--shadow-lg)}
+.mobile-more-header{display:flex;flex:none;align-items:center;justify-content:space-between;gap:12px;padding:12px 12px 8px 20px;border-bottom:1px solid var(--border)}
+.mobile-more-header h2{margin:0;color:var(--ink);font-size:var(--fs-lg);font-weight:600}
+.mobile-more-close{min-width:44px;min-height:44px;padding:0 12px;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--violet-ink);font:inherit;font-size:var(--fs-md);font-weight:600;cursor:pointer}
+.mobile-more-body{display:grid;gap:14px;overflow-y:auto;overscroll-behavior:contain;padding:14px 12px calc(20px + env(safe-area-inset-bottom))}
+.mobile-more-body h3{margin:0 8px 4px;color:var(--text-light);font-size:var(--fs-xs);font-weight:500}
+.mobile-more-link{display:flex;min-height:48px;align-items:center;gap:14px;padding:6px 8px;border-radius:var(--radius-sm);color:var(--ink);font-size:var(--fs-md);font-weight:500;text-decoration:none}
+.mobile-more-link svg{flex:none;color:#8A86A3}
+.mobile-more-link>span:first-of-type{flex:1;min-width:0}
+.mobile-more-link small{display:block;color:var(--text-light);font-size:var(--fs-xs);font-weight:400}
+.mobile-more-link[aria-current="page"]{background:var(--tint-2);color:var(--violet-ink);font-weight:600}
+.mobile-more-link[aria-current="page"] svg{color:var(--violet)}
+.mobile-more-close:focus-visible,.mobile-more-link:focus-visible{outline:3px solid rgba(112,100,210,.45);outline-offset:-3px}

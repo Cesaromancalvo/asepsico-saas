@@ -216,7 +216,7 @@ function ClinicalHome({ viewer }: { viewer: Viewer }) {
           </div>
           <div className="dashboard-actions">
             <Link href="/agenda?new=true" className="search-action"><Icon name="calendar" size={18} />Nueva cita</Link>
-            <Link href="/patients?new=true" className="primary-action"><Icon name="plus" size={18} />Nuevo paciente</Link>
+            <Link href="/patients" className="primary-action"><Icon name="plus" size={18} />Nuevo paciente</Link>
           </div>
         </header>
 
@@ -315,7 +315,7 @@ function ClinicalHome({ viewer }: { viewer: Viewer }) {
                 )) : <EmptyState icon="checkCircle" title="Todo al día" compact>No hay acciones pendientes.</EmptyState>}
               </div>
             </section>
-            <section className="dashboard-card quick-card"><p className="eyebrow">Acceso rápido</p><div className="quick-grid"><Link href="/agenda?new=true"><span><Icon name="calendar" size={18} /></span>Nueva cita</Link><Link href="/patients?new=true"><span><Icon name="users" size={18} /></span>Nuevo paciente</Link><Link href="/messages"><span><Icon name="message" size={18} /></span>Mensajes</Link><Link href="/management"><span><Icon name="wallet" size={18} /></span>Registrar cobro</Link></div></section>
+            <section className="dashboard-card quick-card"><p className="eyebrow">Acceso rápido</p><div className="quick-grid"><Link href="/agenda?new=true"><span><Icon name="calendar" size={18} /></span>Nueva cita</Link><Link href="/patients"><span><Icon name="users" size={18} /></span>Nuevo paciente</Link><Link href="/messages"><span><Icon name="message" size={18} /></span>Mensajes</Link><Link href="/management"><span><Icon name="wallet" size={18} /></span>Registrar cobro</Link></div></section>
           </aside>
         </div>
       </main>

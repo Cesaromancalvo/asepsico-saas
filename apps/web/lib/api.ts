@@ -1,4 +1,6 @@
 import { currentPath, loginHref, skipsLoginRedirect, sessionEndedLoginHref, termsHref } from './login-redirect';
+import { sameOwner } from './session-owner';
+import { oneTabAtATime } from './tab-lock';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1';
 
@@ -158,6 +160,15 @@ const AUTH_LAYER_401_MESSAGES = new Set(['Unauthorized', 'Token no válido para 
 // contraseña de reautenticación incorrecta. Nunca se renueva ni se repite (contaría el fallo dos veces).
 export const BUSINESS_401_CODES: ReadonlySet<string> = new Set(['PLATFORM_REAUTH_FAILED']);
 
+/** Peticiones de la propia identificación: no se comprueba de quién es la sesión. */
+const NO_OWNER_CHECK_PATHS = new Set([...NO_REFRESH_PATHS, '/auth/me', '/auth/logout']);
+
+/** Si la sesión ya es de otra persona, la petición no sale (ni se repite): la página se está recargando. */
+async function stopIfAnotherOwner(path: string): Promise<void> {
+  if (NO_OWNER_CHECK_PATHS.has(path) || (await sameOwner())) return;
+  await new Promise<never>(() => undefined);
+}
+
 async function readError(response: Response): Promise<{ message?: string; code?: string }> {
   const body = (await response.json().catch(() => ({}))) as { message?: unknown; code?: unknown };
   const code = typeof body.code === 'string' ? body.code : undefined;
@@ -195,12 +206,31 @@ export type ApiOptions = {
   background?: boolean;
 };
 
+/**
+ * Una sola renovación a la vez, también entre pestañas. Cada una gasta el refresh token: si dos renuevan a la
+ * vez, la API ve el mismo token dos veces, lo da por robado y cierra la sesión entera.
+ */
+let renewing: Promise<Response> | null = null;
+
+function renew(): Promise<Response> {
+  if (renewing) return renewing;
+  const before = readCookie('csrf_token');
+  renewing = oneTabAtATime('asepsico:renovar-sesion', async () => {
+    // Cada renovación cambia `csrf_token`: si mientras se esperaba el turno ha cambiado, ya lo ha hecho otra pestaña.
+    const now = readCookie('csrf_token');
+    return now && now !== before ? new Response(null, { status: 204 }) : request('/auth/refresh', { method: 'POST' });
+  }).finally(() => { renewing = null; });
+  return renewing;
+}
+
 export async function api<T>(path: string, init: RequestInit = {}, options: ApiOptions = {}): Promise<T> {
+  await stopIfAnotherOwner(path);
   let response = await request<T>(path, init);
   let refreshFailed = false;
   if (await shouldRefresh(path, response)) {
-    const refreshed = await request('/auth/refresh', { method: 'POST' });
+    const refreshed = await renew();
     if (refreshed.ok) {
+      await stopIfAnotherOwner(path); // la renovación usa la cookie del navegador: puede ser la de otra persona
       response = await request<T>(path, init);
     } else {
       refreshFailed = true;
@@ -238,12 +268,22 @@ export async function api<T>(path: string, init: RequestInit = {}, options: ApiO
  */
 export async function refreshSession(): Promise<boolean> {
   try {
-    return (await request('/auth/refresh', { method: 'POST' })).ok;
+    return (await renew()).ok;
   } catch {
     return false;
   }
 }
 
+/**
+ * Cierra la sesión en la API. Con el acceso caducado (15 min) contesta 401 sin cerrar nada y la sesión se
+ * podía seguir renovando desde ese navegador: se renueva y se repite, una vez. Lo mismo con el 403, cuando falta
+ * `csrf_token` o ya no es el bueno: al renovar llega uno nuevo. Lanza si no ha quedado cerrada.
+ */
 export async function logout() {
-  await request('/auth/logout', { method: 'POST' });
+  let response = await request('/auth/logout', { method: 'POST' });
+  if (response.status === 401 || response.status === 403) {
+    if ((await renew()).status === 401) return; // no queda sesión que cerrar
+    response = await request('/auth/logout', { method: 'POST' });
+  }
+  if (!response.ok) throw new ApiError('No se ha podido cerrar la sesión.', response.status);
 }

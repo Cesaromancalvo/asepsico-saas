@@ -11,6 +11,7 @@ import type {
   UpdateAvailabilityRequestContract,
 } from '@asepsico/contracts';
 import { api, ApiError } from './api';
+import { sameOwner } from './session-owner';
 import { PENDING_REQUESTS_EVENT } from './booking';
 
 /*
@@ -70,6 +71,8 @@ function csrfToken(): string {
 
 async function portalRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const mutation = !!init.method && init.method.toUpperCase() !== 'GET';
+  // Ha entrado otro paciente en este navegador: la petición no sale, la página se está recargando.
+  if (mutation && !(await sameOwner())) return new Promise<never>(() => undefined);
   const response = await fetch(`${API_URL}/portal/booking${path}`, {
     ...init,
     credentials: 'include',

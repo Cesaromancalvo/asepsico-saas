@@ -5,6 +5,8 @@ import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { isAdminRole, Viewer } from '@/lib/clinical';
 import { FOREIGN_HISTORY_MESSAGE, isForeignHistoryDenied, isOpeningReasonRequired, type ProcessOpeningReasonCode } from '@/lib/exceptional-access';
+import { PROCESS_LIMITS } from '@/lib/text-length';
+import LimitedTextarea, { LimitedInput } from './LimitedTextarea';
 import { OpeningReasonFieldset } from './OpeningReasonPicker';
 
 type Clinician = { userId: string; firstName: string | null; lastName: string | null; email: string | null; isClinician: boolean };
@@ -172,18 +174,18 @@ export default function NewProcessForm({ patientId, viewer, heading = 'Abrir pro
       )}
       <label className="field">
         Nombre del proceso
-        <input name="title" required minLength={2} maxLength={160} defaultValue="Proceso de intervención individual" aria-describedby={`${ids}-title-hint`} />
+        <LimitedInput name="title" required minLength={2} limit={PROCESS_LIMITS.title} defaultValue="Proceso de intervención individual" aria-describedby={`${ids}-title-hint`} />
         <small id={`${ids}-title-hint`} className="muted">Evita datos clínicos en el nombre: se muestra en vistas generales.</small>
       </label>
       {canWriteClinical ? (
         <>
           <label className="field">
             Motivo de consulta
-            <input key={`reason-${initialReason ?? ''}`} name="consultationReason" maxLength={4000} defaultValue={initialReason ?? ''} placeholder="Describe el motivo principal de consulta" />
+            <LimitedTextarea key={`reason-${initialReason ?? ''}`} name="consultationReason" rows={2} limit={PROCESS_LIMITS.consultationReason} defaultValue={initialReason ?? ''} placeholder="Describe el motivo principal de consulta" />
           </label>
           <label className="field">
             Objetivos iniciales
-            <textarea name="goals" rows={3} maxLength={6000} />
+            <LimitedTextarea name="goals" rows={3} limit={PROCESS_LIMITS.goals} />
           </label>
         </>
       ) : (
@@ -199,7 +201,7 @@ export default function NewProcessForm({ patientId, viewer, heading = 'Abrir pro
       </label>
       <label className="field">
         Frecuencia
-        <input name="frequency" maxLength={120} placeholder="Ej. Semanal" />
+        <LimitedInput name="frequency" limit={PROCESS_LIMITS.frequency} placeholder="Ej. Semanal" />
       </label>
       {needsOpeningReason && (
         <OpeningReasonFieldset

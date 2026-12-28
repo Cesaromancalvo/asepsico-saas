@@ -17,6 +17,7 @@ jest.mock('react', () => {
   return {
     ...actual,
     useState: (init: unknown) => [typeof init === 'function' ? (init as () => unknown)() : init, () => undefined],
+    useRef: (init: unknown) => ({ current: init }),
     useEffect: (fn: () => unknown) => { effects.push(fn); },
   };
 });

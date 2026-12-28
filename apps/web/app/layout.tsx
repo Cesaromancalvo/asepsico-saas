@@ -5,9 +5,11 @@ import './exceptional-access.css';
 import './portal-signup.css';
 import './platform-waitlist.css';
 import './staff-notifications.css';
+import './mobile-nav.css';
 import './pmf-m1-m2.css';
 import './citas-periodicas.css';
 import DemoBanner from '@/components/DemoBanner';
+import SessionGuard from '@/components/SessionGuard';
 
 // Poppins autoalojada (SIL OFL 1.1, ver public/fonts/OFL.txt) con next/font/local: Next copia los
 // woff2 a /_next/static/media, los precarga y genera un respaldo métrico ajustado (sin salto al cargar).
@@ -38,6 +40,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="es" className={poppins.variable}>
       <body>
+        <SessionGuard />
         {/* Aviso fijo del piloto demo: en todas las pantallas, antes del contenido. */}
         <DemoBanner />
         {children}
