@@ -112,3 +112,70 @@ it('equipo: el mismo texto de otra persona del equipo no cuenta como propio', as
   await send('Sí');
   expect(sent[1].key).toBe(sent[0].key);
 });
+
+/** Abre la pantalla con una caja de verdad: en el portal el texto vive en el <textarea>. */
+async function openBox(area: string, page: any) {
+  const box = { value: '' };
+  const view = mount(page, area === 'portal' ? (type) => (type === 'textarea' ? box : undefined) : undefined);
+  const settle = async () => { for (let i = 0; i < 3; i += 1) await view.settle(); };
+  await settle();
+  if (area === 'equipo') { view.find('button', (_p, text) => text.startsWith('Ana Ficticia')).props.onClick(); await settle(); }
+  const write = async (text: string) => { typed = box.value = text; if (area === 'equipo') { view.find('textarea').props.onChange({ target: { value: text } }); await settle(); } };
+  return {
+    view, write, settle,
+    inBox: () => (area === 'equipo' ? view.find('textarea').props.value : box.value),
+    submit: () => { void view.find('form').props.onSubmit({ preventDefault: () => undefined, currentTarget: { reset: () => { box.value = ''; } } }); },
+    reload: async () => { view.find('button', (_p, text) => text.startsWith(area === 'equipo' ? 'Bloquear respuestas' : 'Guardar progreso')).props.onClick(); await settle(); },
+  };
+}
+
+it.each(PAGES)('%s: sin respuesta pero ya en el hilo: «Tu mensaje sí se envió» y la caja queda vacía', async (area, page) => {
+  const { view, write, submit, settle, inBox } = await openBox(area, page);
+  await write(' Sí ');
+  answer = () => { thread = [message(area, 'm1', 'Sí')]; return lost(); };
+  submit(); await settle();
+  expect(view.text()).toContain('Tu mensaje sí se envió.');
+  expect(view.text()).not.toMatch(/No hemos podido confirmar|Failed to fetch/);
+  expect(inBox()).toBe('');
+});
+
+it.each(PAGES)('%s: si no está en el hilo, conserva el texto y dice que repetirlo no lo duplica; el aviso llega cuando aparece', async (area, page) => {
+  const { view, write, submit, settle, inBox, reload } = await openBox(area, page);
+  await write('Sí');
+  answer = lost;
+  submit(); await settle();
+  expect(view.text()).toContain('No hemos podido confirmar el envío. Vuelve a enviarlo sin cambiar el texto: si ya llegó, no se duplicará.');
+  expect(inBox()).toBe('Sí');
+  answer = saved201; thread = [message(area, 'm1', 'Sí')];
+  await reload();
+  expect(view.text()).toContain('Tu mensaje sí se envió.');
+  expect(inBox()).toBe('');
+});
+
+it.each(PAGES)('%s: un texto cambiado después no se borra, ni aunque solo cambie un espacio', async (area, page) => {
+  for (const changed of ['Sí, y otra cosa', 'Sí ']) {
+    thread = [];
+    const { view, write, submit, settle, inBox, reload } = await openBox(area, page);
+    await write('Sí');
+    answer = lost;
+    submit(); await settle();
+    await write(changed);
+    answer = saved201; thread = [message(area, 'm1', 'Sí')];
+    await reload();
+    expect(inBox()).toBe(changed);
+    expect(view.text()).toContain('Tu mensaje anterior sí se envió. Lo que hay ahora en la caja está sin enviar.');
+  }
+});
+
+it.each(PAGES)('%s: un envío normal, o rechazado, no saca el aviso', async (area, page) => {
+  const { view, write, submit, settle, inBox } = await openBox(area, page);
+  await write('Hola');
+  answer = () => new Response('{"message":"La conversación está cerrada"}', { status: 400 });
+  submit(); await settle();
+  expect(view.text()).toContain('La conversación está cerrada');
+  expect(inBox()).toBe('Hola');
+  answer = () => { thread = [message(area, 'm1', 'Hola')]; return saved201(); };
+  submit(); await settle();
+  expect(view.text()).not.toMatch(/sí se envió|cerrada$/);
+  expect(inBox()).toBe('');
+});
