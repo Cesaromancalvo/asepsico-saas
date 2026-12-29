@@ -72,7 +72,7 @@ describeDb('Mensajes leídos (PostgreSQL real)', () => {
     /** Cliente que apunta los campos que se piden de los mensajes. */
     const watched = (selects: string[]) => prisma.$extends({ query: {
       message: { async findMany({ args, query }) { selects.push(JSON.stringify(args.select ?? 'todo')); return query(args); } },
-      conversation: { async upsert({ args, query }) { selects.push(JSON.stringify(args.select ?? 'todo')); return query(args); } },
+      conversation: { async findFirst({ args, query }) { selects.push(JSON.stringify(args.select ?? 'todo')); return query(args); } },
     } }) as any;
 
     it('llevan quién escribió el último, cuándo y los no leídos; el texto solo sale al abrir el hilo', async () => {
