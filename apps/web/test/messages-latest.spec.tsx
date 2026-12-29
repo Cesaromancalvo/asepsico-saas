@@ -753,6 +753,13 @@ describe('Mensajes con respuestas desordenadas', () => {
       expect(focused).not.toHaveBeenCalled();
     });
 
+    it('las burbujas del paciente no llevan la clase de las tarjetas de paciente', async () => {
+      await start();
+      await pending('/messages/a').answer(with_('a', old));
+      expect(view.find('div', (p) => /^message-bubble/.test(p.className ?? '') && p.children[0].props.children === 'Paciente').props.className).toBe('message-bubble');
+      expect(view.find('div', (p) => /^message-bubble/.test(p.className ?? '') && p.children[0].props.children === 'Profesional').props.className).toBe('message-bubble professional');
+    });
+
     it('escritorio: todo leído, al último', async () => {
       await start();
       await pending('/messages/a').answer(with_('a', old));
