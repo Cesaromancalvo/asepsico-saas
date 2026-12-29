@@ -1,3 +1,4 @@
+import { MAYBE_SAVED, NO_CONNECTION, orConnectionError, serverErrorMessage } from './connection';
 import { isCsrfRejection } from './csrf';
 import { currentPath, loginHref, skipsLoginRedirect, sessionEndedLoginHref, termsHref } from './login-redirect';
 import { sameOwner } from './session-owner';
@@ -14,7 +15,7 @@ function readCookie(name: string): string | null {
 async function request<T>(path: string, init: RequestInit = {}): Promise<Response> {
   const csrfToken = readCookie('csrf_token');
   const isMutation = !!init.method && init.method.toUpperCase() !== 'GET';
-  return fetch(`${API_URL}${path}`, {
+  return orConnectionError(fetch(`${API_URL}${path}`, {
     ...init,
     credentials: 'include', // envía/recibe las cookies httpOnly de sesión
     headers: {
@@ -22,7 +23,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<Respons
       ...(isMutation && csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
       ...init.headers,
     },
-  });
+  }), saves(path, init) ? MAYBE_SAVED : NO_CONNECTION);
 }
 
 /** Error de la API con el código HTTP, para que las pantallas distingan 401, 429, 400… */
@@ -102,6 +103,11 @@ function sessionExpiredError(): ApiError {
 function isReadOnly(init: RequestInit): boolean {
   const method = (init.method ?? 'GET').toUpperCase();
   return method === 'GET' || method === 'HEAD';
+}
+
+/** `true` si la petición puede cambiar datos: sin respuesta no se sabe si lo hizo. Entrar y salir no guardan nada. */
+function saves(path: string, init: RequestInit): boolean {
+  return !isReadOnly(init) && !NO_REFRESH_PATHS.has(path) && path !== '/auth/logout';
 }
 
 /** `true` si en la pantalla actual un 401 sin sesión debe tratarse (área profesional, en el navegador). */
@@ -248,7 +254,7 @@ export async function api<T>(path: string, init: RequestInit = {}, options: ApiO
   if (!response.ok) {
     const body = (await response.clone().json().catch(() => ({}))) as Record<string, unknown>;
     const { message: apiMessage, code } = await readError(response);
-    let message = apiMessage ?? 'Error de conexión';
+    let message = serverErrorMessage(apiMessage, response.status, saves(path, init)) ?? 'Error de conexión';
     // El límite genérico por IP (Throttler) responde en inglés; el del MFA ya trae su texto.
     if (response.status === 429 && message.startsWith('ThrottlerException')) {
       message = 'Demasiadas peticiones seguidas. Espera un minuto y vuelve a intentarlo.';
@@ -266,7 +272,7 @@ export async function api<T>(path: string, init: RequestInit = {}, options: ApiO
   }
   // 204 sin cuerpo (p. ej. la supresión de un alta del panel de plataforma).
   if (response.status === 204) return undefined as T;
-  return response.json();
+  return orConnectionError(response.json(), saves(path, init) ? MAYBE_SAVED : NO_CONNECTION);
 }
 
 /**

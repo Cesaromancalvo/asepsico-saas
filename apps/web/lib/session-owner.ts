@@ -1,3 +1,4 @@
+import { orConnectionError } from './connection';
 import { isPublicPath } from './login-redirect';
 
 /*
@@ -74,12 +75,12 @@ export function sameOwner(): Promise<boolean> {
   const csrf = csrfCookie(area);
   if (!owner || !csrf || csrf === checkedCsrf) return Promise.resolve(true);
   checking ??= (async () => {
-    const response = await fetch(`${API_URL}${area === 'portal' ? '/portal/dashboard' : '/auth/me'}`, { credentials: 'include', cache: 'no-store' });
+    const response = await orConnectionError(fetch(`${API_URL}${area === 'portal' ? '/portal/dashboard' : '/auth/me'}`, { credentials: 'include', cache: 'no-store' }));
     if (response.status === 401) return true;
     // 403 (falta la verificación en dos pasos) y 428 (condiciones sin aceptar): la API no dice de quién es la
     // sesión. Se recarga y ella lleva a cada cual a su pantalla.
     if (response.ok || response.status === 403 || response.status === 428) {
-      const body = response.ok ? await response.json() : null;
+      const body = response.ok ? await orConnectionError(response.json()) : null;
       const current = area === 'portal' ? portalOwner(body) : ((body as { userId?: string } | null)?.userId ?? null);
       if (current === owner) { checkedCsrf = csrf; return true; }
       reloadHidden();

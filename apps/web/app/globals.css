@@ -344,6 +344,9 @@
   font-weight: 700;
 }
 
+/* Al llevarlo a la vista, que no quede bajo las barras fijas. */
+.agenda-form .agenda-error { scroll-margin: calc(var(--demo-banner-height, 0px) + 80px) 0 150px; }
+
 .agenda-summary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -16,6 +16,8 @@ let payments: Record<string, Payment[]>;
 let keys: string[];
 let fail: 'antes' | 'después' | null;
 let offline: boolean;
+let expired: boolean;
+let assign: jest.Mock;
 let days: unknown[];
 let clock: number;
 let view: ReturnType<typeof mount>;
@@ -27,14 +29,15 @@ const invoice = (id: string) => {
 };
 
 beforeEach(async () => {
-  payments = { A: [], B: [] }; keys = []; fail = null; offline = false; days = [];
+  payments = { A: [], B: [] }; keys = []; fail = null; offline = false; expired = false; assign = jest.fn(); days = [];
   clock = 1_800_000_000_000; // 15/01/2027, 9:00 en Madrid
   Date.now = () => (clock += 1000);
-  g.window = { location: { pathname: '/management/', search: '' } };
+  g.window = { location: { pathname: '/management/', search: '', assign }, setTimeout: () => 0 };
   g.requestAnimationFrame = () => 0;
   g.document = { cookie: '', activeElement: null, contains: () => false };
   g.fetch = async (url: string, init: RequestInit = {}) => {
     const path = url.replace(/^.*\/v1/, '');
+    if (expired) return json({ message: 'Unauthorized' }, 401);
     if (path === '/billing/payments') {
       const body = JSON.parse(String(init.body)); keys.push(body.idempotencyKey); days.push(body.paidAt);
       if (fail === 'antes') throw new TypeError('Failed to fetch');
@@ -349,5 +352,16 @@ it.each([['sin comprobarlo', false], ['después de comprobarlo', true]])('guarda
   view.find('button', (_p, text) => text === 'Comprobar pagos').props.onClick();
   await view.settle();
   expect(dialogText()).toContain('Tarjeta60,00');
+  expect(payments.A).toHaveLength(1);
+});
+
+it('sesión caducada con el diálogo abierto: no se va a la entrada, conserva el importe y después se paga una vez', async () => {
+  expired = true;
+  await pay('A', '60');
+  expect(assign).not.toHaveBeenCalled();
+  expect(dialogText()).toContain('Tu sesión ha caducado');
+  expect(view.find('input', (p) => p.autoComplete === 'off').props.value).toBe('60');
+  expired = false;
+  await send();
   expect(payments.A).toHaveLength(1);
 });
