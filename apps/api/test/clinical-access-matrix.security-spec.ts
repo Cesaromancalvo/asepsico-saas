@@ -331,7 +331,7 @@ describe('Mensajes con el paciente', () => {
     expect(prisma.message.findMany).not.toHaveBeenCalled();
   });
 
-  it.each(label(['owner-nc', 'admin-nc'] as ActorKey[]))('bandeja de %s: solo metadatos (sin vista previa ni no leídos)', async (_l, key) => {
+  it.each(label(['owner-nc', 'admin-nc'] as ActorKey[]))('bandeja de %s: solo metadatos (sin último mensaje ni no leídos)', async (_l, key) => {
     const rows: any[] = await new MessagesService(seedDb()).list(WS, actor(key));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: 'conv-1', status: 'OPEN', canReadMessages: false, messages: [], unreadCount: null });
@@ -339,10 +339,14 @@ describe('Mensajes con el paciente', () => {
     expectOnly(rows, []);
   });
 
-  it('bandeja de quien trata: vista previa y no leídos solo de su ventana', async () => {
-    const rows: any[] = await new MessagesService(seedDb()).list(WS, actor('t-active'));
-    expect(rows[0]).toMatchObject({ canReadMessages: true, unreadCount: 1 });
-    expectOnly(rows, [M.msgNew]);
+  it('bandeja de quien trata: último mensaje (sin texto) y no leídos solo de su ventana', async () => {
+    const prisma = seedDb();
+    // La BD en memoria no aplica `select`: aquí sí, porque es lo que deja fuera el texto.
+    const find = prisma.message.findMany;
+    prisma.message.findMany = jest.fn(async (args: any) => (await find(args)).map((row: any) => Object.fromEntries(Object.keys(args.select).map((key) => [key, row[key]]))));
+    const rows: any[] = await new MessagesService(prisma).list(WS, actor('t-active'));
+    expect(rows[0]).toMatchObject({ canReadMessages: true, unreadCount: 1, messages: [{ id: 'msg-new', senderType: 'PATIENT' }] });
+    expectOnly(rows, []);
   });
 
   it.each(label(NOT_TREATING.filter((k) => k !== 'assistant')))('%s no puede escribir al paciente → 403', async (_l, key) => {

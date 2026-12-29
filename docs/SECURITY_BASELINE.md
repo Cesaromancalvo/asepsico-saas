@@ -130,6 +130,9 @@ datos clínicos reales en producción.
   (quién atiende a quién es dato administrativo); un `THERAPIST` solo en los pacientes que trata
   ahora (el autor de un proceso cerrado no averigua quién le sustituye). `ASSISTANT` no accede a
   la bandeja (403), así que tampoco lo ve.
+- Texto de los mensajes: solo sale al abrir el hilo (`GET /messages/:id`), en el del portal y en la respuesta al
+  enviar. `GET /messages` y `POST /patients/:patientId/conversation` no lo piden a la base de datos ni lo
+  descifran: del último mensaje llevan quién lo escribió, cuándo y si está leído.
 - Soft delete y auditoría transaccional para altas, modificaciones y archivado de pacientes.
 
 ## Cifrado a nivel de campo (en reposo)

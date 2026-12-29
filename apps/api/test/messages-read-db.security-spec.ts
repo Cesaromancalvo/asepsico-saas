@@ -7,7 +7,7 @@ import { MessagesService } from '../src/messages/messages.service';
 
 /**
  * Mensajes contra PostgreSQL REAL: abrir la conversación marca como leídos solo los mensajes que
- * devuelve, y el envío comprueba el paciente del hilo que se está viendo. Como los demás *-db: solo con RACE_DATABASE_URL (BD DESECHABLE ya migrada); con
+ * devuelve, la bandeja no lleva el texto de ninguno, y el envío comprueba el paciente del hilo que se está viendo. Como los demás *-db: solo con RACE_DATABASE_URL (BD DESECHABLE ya migrada); con
  * RACE_DATABASE_REQUIRED=1 su ausencia hace fallar la suite. Datos 100 % ficticios.
  */
 const url = process.env.RACE_DATABASE_URL;
@@ -64,6 +64,55 @@ describeDb('Mensajes leídos (PostgreSQL real)', () => {
     // Al volver a abrir ya se devuelve, y entonces sí queda leído.
     expect((await service.thread(s.ws, s.therapist, s.conversationId)).messages.map((m: any) => m.id)).toEqual([shown.id, late.id]);
     expect((await service.list(s.ws, s.therapist))[0].unreadCount).toBe(0);
+  });
+
+  describe('bandeja y apertura de la conversación: sin el texto de ningún mensaje', () => {
+    const TEXTS = ['Texto ficticio del primero', 'Texto ficticio del segundo', 'Texto ficticio del último'];
+    const FILE = 'adjunto-ficticio.pdf';
+    /** Cliente que apunta los campos que se piden de los mensajes. */
+    const watched = (selects: string[]) => prisma.$extends({ query: {
+      message: { async findMany({ args, query }) { selects.push(JSON.stringify(args.select ?? 'todo')); return query(args); } },
+      conversation: { async findFirst({ args, query }) { selects.push(JSON.stringify(args.select ?? 'todo')); return query(args); } },
+    } }) as any;
+
+    it('llevan quién escribió el último, cuándo y los no leídos; el texto solo sale al abrir el hilo', async () => {
+      const s = await space();
+      let last!: { id: string; createdAt: Date };
+      for (const [i, text] of TEXTS.entries()) {
+        last = await s.message(i === 1 ? 'PROFESSIONAL' : 'PATIENT', { body: encryptField(text)!, attachmentName: encryptField(FILE), createdAt: new Date(Date.now() - (3 - i) * HOUR) });
+      }
+      const stored = await prisma.message.findMany({ where: { conversationId: s.conversationId } });
+      const secrets = [...TEXTS, FILE, ...stored.flatMap((m) => [m.body, m.attachmentName!])];
+      const selects: string[] = [];
+      const service = new MessagesService(watched(selects));
+      const lastMessage = { id: last.id, senderType: 'PATIENT', createdAt: last.createdAt, readByProfessionalAt: null, readByPatientAt: null };
+
+      const rows = await service.list(s.ws, s.therapist);
+      const found = await service.list(s.ws, s.therapist, 'Paciente');
+      const opened = await service.getOrCreate(s.ws, s.therapist, s.portal.patientId);
+      expect(rows).toEqual(found);
+      expect(rows).toEqual([expect.objectContaining({ canReadMessages: true, unreadCount: 2, messages: [lastMessage] })]);
+      expect(opened.messages).toEqual([lastMessage]);
+      for (const response of [rows, found, opened]) for (const secret of secrets) expect(JSON.stringify(response)).not.toContain(secret);
+      expect(selects).toHaveLength(3);
+      for (const select of selects) expect(select).not.toMatch(/todo|body|attachment/);
+
+      const thread = await service.thread(s.ws, s.therapist, s.conversationId);
+      expect(thread.messages.map((m: any) => m.body)).toEqual(TEXTS);
+    });
+
+    it('sin mensajes: lista vacía y cero sin leer, distinto de no poder leerlos', async () => {
+      const s = await space();
+      const service = new MessagesService(prisma as any);
+      expect(await service.list(s.ws, s.therapist)).toEqual([expect.objectContaining({ canReadMessages: true, unreadCount: 0, messages: [] })]);
+      expect((await service.getOrCreate(s.ws, s.therapist, s.portal.patientId)).messages).toEqual([]);
+
+      await s.message('PATIENT', { body: encryptField(TEXTS[0])! });
+      const owner = await prisma.user.create({ data: { email: `u${++n}-${run}@example.test`, passwordHash: 'hash-ficticio', firstName: 'Titular', lastName: 'Ficticia' } });
+      await prisma.workspaceMember.create({ data: { workspaceId: s.ws, userId: owner.id, role: 'OWNER' } });
+      const seen = await service.list(s.ws, { sub: owner.id, workspaceId: s.ws, role: 'OWNER', email: owner.email } as any);
+      expect(seen).toEqual([expect.objectContaining({ canReadMessages: false, unreadCount: null, messages: [] })]);
+    });
   });
 
   it('paciente: el mensaje que llega entre la lectura y el marcado sigue sin leer', async () => {
@@ -196,6 +245,77 @@ describeDb('Mensajes leídos (PostgreSQL real)', () => {
       expect(await parse(SendProfessionalMessageDto, { body: 'x', patientId: 'p' })).toBe(200);
       for (const patientId of [null, '', 5, 'x'.repeat(65)]) expect(await parse(SendProfessionalMessageDto, { body: 'x', patientId })).toBe(400);
       expect(await parse(SendMessageDto, { body: 'x', patientId: 'p' })).toBe(400);
+    });
+  });
+
+  describe('abrir la conversación desde el paciente', () => {
+    const service = () => new MessagesService(prisma as any);
+    const open = (s: any) => service().getOrCreate(s.ws, s.therapist, s.portal.patientId);
+
+    it.each(['OPEN', 'CLOSED', 'ARCHIVED'] as const)('%s: se devuelve sin cambiar nada', async (status) => {
+      const s = await space();
+      await s.message('PATIENT');
+      const at = new Date(Date.now() - HOUR);
+      const before = await prisma.conversation.update({ where: { id: s.conversationId }, data: { status, closedAt: status === 'CLOSED' ? at : null, archivedAt: status === 'ARCHIVED' ? at : null } });
+      expect(await open(s)).toMatchObject({ id: s.conversationId, status, messages: [{ senderType: 'PATIENT' }] });
+      expect(await prisma.conversation.findUnique({ where: { id: s.conversationId } })).toEqual(before);
+    });
+
+    it('cerrada o archivada solo se reabre con la acción expresa', async () => {
+      const s = await space();
+      for (const status of ['CLOSED', 'ARCHIVED'] as const) {
+        await service().update(s.ws, s.therapist, s.conversationId, { status });
+        await open(s);
+        await expect(service().send(s.ws, s.therapist, s.conversationId, { body: 'Mensaje ficticio' })).rejects.toMatchObject({ status: 400 });
+        await service().update(s.ws, s.therapist, s.conversationId, { status: 'OPEN' });
+        expect(await open(s)).toMatchObject({ status: 'OPEN', closedAt: null, archivedAt: null });
+      }
+    });
+
+    it('si no existe se crea abierta, una sola aunque se pida varias veces a la vez', async () => {
+      const s = await space();
+      await prisma.conversation.delete({ where: { id: s.conversationId } });
+      const opened = await Promise.all([1, 2, 3, 4].map(() => open(s)));
+      expect(new Set(opened.map((c) => c.id)).size).toBe(1);
+      expect(opened[0]).toMatchObject({ status: 'OPEN', messages: [] });
+      expect(await prisma.conversation.count({ where: { workspaceId: s.ws } })).toBe(1);
+    });
+  });
+
+  describe('cambiar el estado de la conversación', () => {
+    const at = () => new Date(Date.now() - HOUR);
+    const archived = async () => {
+      const s = await space();
+      const row = await prisma.conversation.update({ where: { id: s.conversationId }, data: { status: 'ARCHIVED', archivedAt: at() } });
+      return { ...s, row };
+    };
+    const current = (s: any) => prisma.conversation.findUnique({ where: { id: s.conversationId } });
+    const updates = (s: any) => prisma.auditLog.findMany({ where: { workspaceId: s.ws, action: 'CONVERSATION_UPDATED' } });
+    const reopen = (s: any, actor: any, client: any = prisma) => new MessagesService(client).update(s.ws, actor, s.conversationId, { status: 'OPEN' });
+
+    it('reabrir deja su anotación, con quién y el estado', async () => {
+      const s = await archived();
+      expect(await reopen(s, s.therapist)).toMatchObject({ id: s.conversationId, status: 'OPEN', archivedAt: null });
+      const audits = await updates(s);
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({ actorId: s.therapist.sub, entityType: 'Conversation', entityId: s.conversationId, metadata: { status: 'OPEN', patientCanReply: true } });
+    });
+
+    it('si la anotación falla, el estado no cambia', async () => {
+      const s = await archived();
+      const failing = prisma.$extends({ query: { auditLog: { async create() { throw new Error('fallo ficticio'); } } } });
+      await expect(reopen(s, s.therapist, failing)).rejects.toThrow('fallo ficticio');
+      expect(await current(s)).toEqual(s.row);
+      expect(await updates(s)).toEqual([]);
+    });
+
+    it.each([['THERAPIST', true], ['OWNER', true], ['OWNER', false], ['ASSISTANT', false]] as const)('%s (clínico: %s) que no trata al paciente: 403 y el estado no cambia', async (role, isClinician) => {
+      const s = await archived();
+      const user = await prisma.user.create({ data: { email: `u${++n}-${run}@example.test`, passwordHash: 'hash-ficticio', firstName: 'Otra persona', lastName: 'Ficticia' } });
+      await prisma.workspaceMember.create({ data: { workspaceId: s.ws, userId: user.id, role, isClinician } });
+      await expect(reopen(s, { sub: user.id, workspaceId: s.ws, role, email: user.email })).rejects.toMatchObject({ status: 403 });
+      expect(await current(s)).toEqual(s.row);
+      expect(await updates(s)).toEqual([]);
     });
   });
 });
