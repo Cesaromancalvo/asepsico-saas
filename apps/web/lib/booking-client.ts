@@ -71,8 +71,8 @@ export const PORTAL_SESSION_EVENT = 'asepsico:portal-session-expired';
 
 async function portalRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const mutation = !!init.method && init.method.toUpperCase() !== 'GET';
-  // Ha entrado otro paciente en este navegador: la petición no sale, la página se está recargando.
-  if (mutation && !(await sameOwner())) return new Promise<never>(() => undefined);
+  // Ha entrado otro paciente en este navegador: ni se envía ni se pide nada, la página se está recargando.
+  if (!(await sameOwner())) return new Promise<never>(() => undefined);
   const lost = mutation ? MAYBE_SAVED : NO_CONNECTION;
   const response = await orConnectionError(fetch(`${API_URL}/portal/booking${path}`, {
     ...init,

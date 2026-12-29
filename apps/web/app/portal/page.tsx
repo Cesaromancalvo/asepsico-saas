@@ -77,7 +77,8 @@ export default function PortalPage(){
   if(dashboard.status===401){if(data)setExpired(true);else router.replace('/portal/login');return}
   const body=await readJson(dashboard,false);
   if(!dashboard.ok)throw new Error(body.message||'No se pudo cargar el portal');
-  noteOwner(portalOwner(body),asked,'portal');
+  // Ha entrado otra persona: la página se recarga. Pedir su conversación la marcaría como leída.
+  if(!noteOwner(portalOwner(body),asked,'portal'))return;
   setData(body);
   if(!body.mustChangePassword){
    const [notifications,messages]=await orConnectionError(Promise.all([

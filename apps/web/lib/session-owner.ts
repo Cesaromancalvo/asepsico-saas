@@ -50,12 +50,14 @@ export function reloadHidden() {
   window.location.reload();
 }
 
-/** GET /auth/me (o el panel del portal) ha contestado. `csrf` es la cookie que había al pedirlo. */
-export function noteOwner(userId: string | null, csrf: string | null, from: Area = 'staff') {
-  if (!userId) return;
-  if (owner && area === from && owner !== userId) { reloadHidden(); return; }
+/** GET /auth/me (o el panel del portal) ha contestado. `csrf` es la cookie que había al pedirlo. `false` si es de otra persona o la página ya se está recargando: no hay que pedir nada más. */
+export function noteOwner(userId: string | null, csrf: string | null, from: Area = 'staff'): boolean {
+  if (leaving) return false;
+  if (!userId) return true;
+  if (owner && area === from && owner !== userId) { reloadHidden(); return false; }
   owner = userId; area = from;
   if (csrf && csrf === csrfCookie(from)) checkedCsrf = csrf;
+  return true;
 }
 
 /** De quién es el portal: el paciente y su tutor entran con cuentas distintas y no ven lo mismo. */
