@@ -1,3 +1,4 @@
+import { isCsrfRejection } from './csrf';
 import { currentPath, loginHref, skipsLoginRedirect, sessionEndedLoginHref, termsHref } from './login-redirect';
 import { sameOwner } from './session-owner';
 import { oneTabAtATime } from './tab-lock';
@@ -181,7 +182,10 @@ async function readMessage(response: Response): Promise<string | undefined> {
 }
 
 async function shouldRefresh(path: string, response: Response): Promise<boolean> {
-  if (response.status !== 401 || NO_REFRESH_PATHS.has(path)) return false;
+  if (NO_REFRESH_PATHS.has(path)) return false;
+  // Sin la cookie CSRF buena la API no ha hecho nada: al renovar llega otra y se puede repetir.
+  if (await isCsrfRejection(response)) return true;
+  if (response.status !== 401) return false;
   const { code } = await readError(response.clone());
   if (code && BUSINESS_401_CODES.has(code)) return false;
   if (!BUSINESS_401_PATHS.has(path)) return true;
@@ -193,6 +197,7 @@ async function shouldRefresh(path: string, response: Response): Promise<boolean>
  * Cliente de la API. Si una petición autenticada devuelve 401 (access token caducado),
  * intenta renovar la sesión una vez vía /auth/refresh y repite la petición original antes
  * de rendirse. Esto evita que el usuario tenga que volver a iniciar sesión cada 15 minutos.
+ * Lo mismo con el 403 de la cookie CSRF; si después sigue faltando, se trata como sesión caducada.
  * Si tras ese único intento la respuesta sigue siendo 401 SESSION_REVOKED (baja del equipo o
  * contraseña cambiada), se lleva al login con un aviso.
  * Los errores se lanzan como ApiError (con `status`).
@@ -238,7 +243,8 @@ export async function api<T>(path: string, init: RequestInit = {}, options: ApiO
   }
   // Sin sesión solo si la RENOVACIÓN ha fallado. Si renovó bien y el reintento sigue en 401, es un
   // 401 de negocio (contraseña incorrecta al exportar, SESSION_REQUIRED…) y se lanza tal cual.
-  const sessionLost = refreshFailed && response.status === 401;
+  const csrfRejected = await isCsrfRejection(response);
+  const sessionLost = csrfRejected || (refreshFailed && response.status === 401);
   if (!response.ok) {
     const body = (await response.clone().json().catch(() => ({}))) as Record<string, unknown>;
     const { message: apiMessage, code } = await readError(response);
@@ -253,6 +259,7 @@ export async function api<T>(path: string, init: RequestInit = {}, options: ApiO
       if (isReadOnly(init) && !options.background) return redirectToLoginAndWait<T>();
       throw sessionExpiredOnWrite();
     }
+    if (csrfRejected) throw sessionExpiredError();
     const error = new ApiError(message, response.status, code);
     error.body = body && typeof body === 'object' ? body : {};
     throw error;

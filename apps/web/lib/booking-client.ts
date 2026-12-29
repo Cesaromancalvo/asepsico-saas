@@ -11,6 +11,7 @@ import type {
   UpdateAvailabilityRequestContract,
 } from '@asepsico/contracts';
 import { api, ApiError } from './api';
+import { isCsrfRejection } from './csrf';
 import { csrfCookie, sameOwner } from './session-owner';
 import { PENDING_REQUESTS_EVENT } from './booking';
 
@@ -77,10 +78,11 @@ async function portalRequest<T>(path: string, init: RequestInit = {}): Promise<T
     headers: { 'Content-Type': 'application/json', ...(mutation ? { 'X-CSRF-Token': decodeURIComponent(csrfCookie('portal') ?? '') } : {}) },
   });
   if (!response.ok) {
-    if (response.status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event(PORTAL_SESSION_EVENT));
+    const status = (await isCsrfRejection(response)) ? 401 : response.status; // sin su cookie CSRF también hay que volver a entrar
+    if (status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event(PORTAL_SESSION_EVENT));
     const body = (await response.json().catch(() => ({}))) as { message?: unknown; code?: unknown };
     const message = Array.isArray(body.message) ? body.message.join('. ') : typeof body.message === 'string' ? body.message : '';
-    throw new ApiError(message, response.status, typeof body.code === 'string' ? body.code : undefined);
+    throw new ApiError(status === 401 ? '' : message, status, typeof body.code === 'string' ? body.code : undefined);
   }
   return response.json() as Promise<T>;
 }
