@@ -719,6 +719,86 @@ describe('Mensajes con respuestas desordenadas', () => {
     });
   });
 
+  describe('se llega al primer mensaje sin leer o, si no hay, al último', () => {
+    // Cada mensaje mide 100: el desplazamiento dice cuál queda arriba, con 8 de margen.
+    const message = (n: number, senderType: string, readByProfessionalAt: string | null) => ({ id: `m${n}`, body: `Texto ${n}`, senderType, createdAt: '2027-01-05T09:00:00.000Z', readByProfessionalAt });
+    const READ = '2027-01-05T10:00:00.000Z';
+    const old = Array.from({ length: 5 }, (_, n) => message(n, n % 2 ? 'PROFESSIONAL' : 'PATIENT', READ));
+    const fresh = [message(5, 'PATIENT', null), message(6, 'PROFESSIONAL', READ), message(7, 'PATIENT', null)];
+    const with_ = (id: string, messages: unknown[]) => ({ ...thread(id), messages });
+    let focused: jest.Mock;
+    let stream: { scrollTop: number };
+    let brought: number[];
+
+    const start = async (mobile = false) => {
+      focused = jest.fn(); brought = [];
+      const w = globals.window;
+      globals.document.documentElement = {};
+      w.matchMedia = () => ({ matches: mobile });
+      w.scrollTo = () => undefined;
+      w.innerHeight = 300;
+      w.history.pushState = () => undefined;
+      const child = (n: number) => ({ getBoundingClientRect: () => ({ top: n * 100 - stream.scrollTop, bottom: n * 100 + 90 - stream.scrollTop }), scrollIntoView: () => { brought.push(n); } });
+      const div = { scrollTop: 0, getBoundingClientRect: () => ({ top: 0 }), children: new Proxy({}, { get: (_t, n) => (Number(n) >= 0 ? child(Number(n)) : undefined) }) };
+      stream = div;
+      view = mount(<MessagesPage />, (type) => (type === 'div' ? div : { focus: focused, getBoundingClientRect: () => ({ bottom: 0 }), contains: () => false, querySelector: () => null, getClientRects: () => [] }));
+      await view.settle();
+      await choose('a');
+    };
+
+    it('escritorio: con mensajes sin leer, al primero; sin mover el foco', async () => {
+      await start();
+      await pending('/messages/a').answer(with_('a', [...old, ...fresh]));
+      expect(stream.scrollTop).toBe(492);
+      expect(focused).not.toHaveBeenCalled();
+    });
+
+    it('escritorio: todo leído, al último', async () => {
+      await start();
+      await pending('/messages/a').answer(with_('a', old));
+      expect(stream.scrollTop).toBe(392);
+    });
+
+    it('móvil: el mismo criterio, con el foco en el nombre', async () => {
+      await start(true);
+      await pending('/messages/a').answer(with_('a', [...old, ...fresh]));
+      expect(brought).toEqual([5]);
+      expect(focused).toHaveBeenCalledTimes(1);
+    });
+
+    it('sin el dato de lectura, al último', async () => {
+      await start();
+      await pending('/messages/a').answer(with_('a', [...old, ...fresh].map(({ readByProfessionalAt: _r, ...rest }) => rest)));
+      expect(stream.scrollTop).toBe(692);
+    });
+
+    it('al volver a una conversación espera a los mensajes nuevos, no se coloca con la copia anterior', async () => {
+      await start();
+      await pending('/messages/a').answer(with_('a', old));
+      await choose('b');
+      await choose('a');
+      stream.scrollTop = 0;
+      expect(shown()).not.toContain('Texto 4');
+      await pending('/messages/a').answer(with_('a', [...old, ...fresh]));
+      expect(stream.scrollTop).toBe(492);
+    });
+
+    it('tras enviar se ve lo nuevo; un cambio sin mensajes nuevos no mueve nada', async () => {
+      await start();
+      await pending('/messages/a').answer(with_('a', old));
+      await write('Texto escrito');
+      await submit();
+      await pending('/messages/a', 'POST').answer();
+      await pending('/messages/a').answer(with_('a', [...old, message(5, 'PROFESSIONAL', READ)]));
+      expect(stream.scrollTop).toBe(492);
+      stream.scrollTop = 0;
+      view.find('button', (_p, text) => text === 'Bloquear respuestas').props.onClick(); await view.settle();
+      await pending('/messages/a', 'PATCH').answer();
+      await pending('/messages/a').answer(with_('a', [...old, message(5, 'PROFESSIONAL', READ)]));
+      expect(stream.scrollTop).toBe(0);
+    });
+  });
+
   it('el envío lleva el paciente del hilo que se ve; si la API no lo reconoce, conserva el texto y recarga sin repetir', async () => {
     await open();
     await choose('b');

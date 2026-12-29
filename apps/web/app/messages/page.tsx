@@ -28,7 +28,7 @@ type Conversation = {
 type Thread = Omit<Conversation, 'messages' | 'canReadMessages' | 'unreadCount'> & {
   /** Autor de un proceso ya no activo: lee lo suyo, pero no escribe ni gestiona. */
   readOnly?: boolean;
-  messages: Array<{ id: string; body: string; senderType: 'PROFESSIONAL' | 'PATIENT'; createdAt: string; attachmentName?: string }>;
+  messages: Array<{ id: string; body: string; senderType: 'PROFESSIONAL' | 'PATIENT'; createdAt: string; attachmentName?: string; /** Como estaba antes de abrirla: la API los marca como leídos al darlos. */ readByProfessionalAt?: string | null }>;
 };
 
 type ProcessRef = { status?: string | null; therapist?: { firstName: string; lastName: string } | null };
@@ -64,6 +64,20 @@ function historyConversation(): string {
 function focusIsFree(list: HTMLElement | null) {
   const active = document.activeElement;
   return !active || active === document.body || Boolean(list?.contains(active)) || !active.getClientRects().length;
+}
+
+/**
+ * Lleva a la vista el primer mensaje del paciente sin leer o, si no hay, el último, sin mover el foco: abrir la
+ * conversación los da todos por leídos y uno nuevo no debe quedarse fuera de la pantalla.
+ */
+function showNewest(stream: HTMLElement | null, title: HTMLElement | null, messages: Thread['messages']) {
+  const unread = messages.findIndex((message) => message.senderType === 'PATIENT' && message.readByProfessionalAt === null);
+  const target = stream?.children[unread < 0 ? messages.length - 1 : unread];
+  if (!stream || !target) return;
+  if (!onePane()) { stream.scrollTop += target.getBoundingClientRect().top - stream.getBoundingClientRect().top - 8; return; }
+  // Entre el nombre, fijo arriba, y la barra de abajo (96). Como mucho se llega al final de la página.
+  const { top, bottom } = target.getBoundingClientRect();
+  if (bottom > window.innerHeight - 96 || top < (title?.getBoundingClientRect().bottom ?? 0)) target.scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 
 const STATUS_LABEL: Record<Conversation['status'], string> = { OPEN: 'Abierta', CLOSED: 'Cerrada', ARCHIVED: 'Archivada' };
@@ -122,7 +136,10 @@ function Messages() {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const streamRef = useRef<HTMLDivElement>(null);
   const shownPane = useRef('');
-  const focusTitle = useRef(false);
+  /** Se acaba de abrir una conversación y aún no se ha colocado. */
+  const arriving = useRef(false);
+  /** Mensajes que había la última vez: si llegan más (al enviar, al recargar), también se llevan a la vista. */
+  const shownCount = useRef(0);
 
   /**
    * Pide la lista con la búsqueda actual. No abre ninguna conversación: abrirla la marca como leída. Con
@@ -285,15 +302,16 @@ function Messages() {
   }, [selectedId, selected?.canReadMessages, metadataOnly]);
 
   // En el móvil la lista y la conversación se sustituyen: el foco va al nombre del paciente al abrir (en
-  // cuanto llega) y vuelve a su fila al cerrar. Con las dos a la vista no se mueve nada. Si la conversación es
-  // larga se baja hasta el último mensaje: el foco sigue en el nombre, que se queda fijo arriba (globals.css).
+  // cuanto llega) y vuelve a su fila al cerrar. Con las dos a la vista no se mueve el foco. En ambos casos
+  // se llega al mensaje que toca (`showNewest`), con el nombre siempre a la vista (globals.css).
   useEffect(() => {
     const previous = shownPane.current;
     shownPane.current = pane;
-    if (!onePane()) { focusTitle.current = false; return; }
+    const single = onePane();
     if (previous !== pane) {
-      focusTitle.current = Boolean(pane);
+      arriving.current = Boolean(pane);
       if (!pane) {
+        if (!single) return;
         // Cerrada desde la pantalla (volver, archivar, buscar): su entrada del historial tampoco se queda.
         if (historyConversation()) window.history.back();
         if (!focusIsFree(listRef.current)) return;
@@ -301,16 +319,19 @@ function Messages() {
         (row ?? listRef.current)?.focus();
         return;
       }
-      window.scrollTo(0, 0);
+      if (single) window.scrollTo(0, 0);
+      // Copia de una visita anterior: se espera a la nueva, que es la que trae los mensajes sin leer.
+      if (thread) { setLoaded(null); return; }
     }
-    if (!focusTitle.current || !titleRef.current) return;
-    focusTitle.current = false;
-    if (!focusIsFree(listRef.current)) return;
-    titleRef.current.focus({ preventScroll: true });
-    const last = streamRef.current?.lastElementChild;
-    // 96: la barra de abajo. Como mucho se llega al final de la página, con la caja para escribir.
-    if (last && last.getBoundingClientRect().bottom > window.innerHeight - 96) last.scrollIntoView({ block: 'start', behavior: 'instant' });
-  }, [pane, thread?.id, metadataOnly]);
+    if (arriving.current && titleRef.current) {
+      arriving.current = false;
+      shownCount.current = 0;
+      if (single && focusIsFree(listRef.current)) titleRef.current.focus({ preventScroll: true });
+    }
+    if (!thread) return;
+    if (thread.messages.length > shownCount.current) showNewest(streamRef.current, titleRef.current, thread.messages);
+    shownCount.current = thread.messages.length;
+  }, [pane, thread, metadataOnly]);
 
   // Cierre inmediato: `busyId` no se ve hasta el siguiente pintado y un doble clic llegaría antes.
   const writing = useRef(false);
@@ -439,8 +460,8 @@ function Messages() {
               {threadError?.id === thread.id && threadError.at === 'actions' && <div className="agenda-error" role="alert">{threadError.text}</div>}
               {readOnly && <div className="e1-notice" role="note"><div><strong>Solo lectura</strong><p>Tu proceso con este paciente ya no está activo: ves los mensajes de cuando le atendías, pero no puedes escribir ni gestionar la conversación.</p></div></div>}
               <div className="urgent-boundary"><strong>Importante:</strong> este canal no sustituye la atención urgente. Ante una emergencia, utiliza los recursos asistenciales correspondientes.</div>
-              <div className="message-stream" ref={streamRef}>{thread.messages.map(m => <div key={m.id} className={`message-bubble ${m.senderType === 'PROFESSIONAL' ? 'professional' : 'patient'}`}><span>{m.senderType === 'PROFESSIONAL' ? 'Profesional' : 'Paciente'}</span><p>{m.body}</p><small><time dateTime={m.createdAt}>{formatDateTime(m.createdAt)}</time></small></div>)}{!thread.messages.length && <p className="muted">Todavía no hay mensajes.</p>}</div>
-              {!readOnly && <form key={thread.id} className="message-composer" onSubmit={send}><label className="field">Nuevo mensaje<textarea name="body" value={drafts[thread.id] ?? ''} onChange={(event) => { const text = event.target.value; setDrafts((current) => ({ ...current, [thread.id]: text })); }} maxLength={4000} rows={4} placeholder="Escribe una indicación breve y clara…" disabled={thread.status !== 'OPEN'} required /></label>{threadError?.id === thread.id && threadError.at === 'send' && <p className="agenda-error" role="alert">{threadError.text}</p>}<div><small>No incluyas información innecesaria en notificaciones externas.</small><button className="button primary" disabled={Boolean(busyId) || thread.status !== 'OPEN'}>{busyId === thread.id ? 'Enviando…' : 'Enviar mensaje'}</button></div></form>}
+              <div className="message-stream" ref={streamRef} {...(onePane() ? {} : { tabIndex: 0, role: 'group', 'aria-label': 'Mensajes de la conversación' })}>{thread.messages.map(m => <div key={m.id} className={`message-bubble ${m.senderType === 'PROFESSIONAL' ? 'professional' : 'patient'}`}><span>{m.senderType === 'PROFESSIONAL' ? 'Profesional' : 'Paciente'}</span><p>{m.body}</p><small><time dateTime={m.createdAt}>{formatDateTime(m.createdAt)}</time></small></div>)}{!thread.messages.length && <p className="muted">Todavía no hay mensajes.</p>}</div>
+              {!readOnly && <form key={thread.id} className="message-composer" onSubmit={send}><label className="field">Nuevo mensaje<textarea name="body" value={drafts[thread.id] ?? ''} onChange={(event) => { const text = event.target.value; setDrafts((current) => ({ ...current, [thread.id]: text })); }} onKeyUp={(event) => { if (event.key === 'Tab') event.currentTarget.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }} maxLength={4000} rows={4} placeholder="Escribe una indicación breve y clara…" disabled={thread.status !== 'OPEN'} required /></label>{threadError?.id === thread.id && threadError.at === 'send' && <p className="agenda-error" role="alert">{threadError.text}</p>}<div><small>No incluyas información innecesaria en notificaciones externas.</small><button className="button primary" disabled={Boolean(busyId) || thread.status !== 'OPEN'}>{busyId === thread.id ? 'Enviando…' : 'Enviar mensaje'}</button></div></form>}
             </>}
           </article>
         </section>

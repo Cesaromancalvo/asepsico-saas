@@ -717,6 +717,13 @@
 .portal-messages { grid-column: 1 / -1; }
 .portal-message-stream { max-height: 420px; overflow: auto; display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
 @media (max-width: 900px) { .messages-layout { grid-template-columns: minmax(0, 1fr); } .messages-list { max-height: 280px; } .thread-header { flex-direction: column; } .message-bubble { max-width: 90%; } }
+/* Con las dos a la vista los mensajes se desplazan dentro de su hueco: el nombre, la lista y la caja no se van. */
+@media (min-width: 901px) {
+  .messages-layout { --alto: max(620px, calc(100vh - var(--demo-banner-height, 0px) - 232px)); min-height: var(--alto); }
+  .message-thread { align-self: start; min-height: var(--alto); }
+  .message-stream { flex: 1 1 auto; height: 0; min-height: 240px; }
+  .message-stream:focus-visible { outline: 3px solid rgba(112, 100, 210, .45); outline-offset: 2px; border-radius: var(--radius-sm); }
+}
 /* Lista y conversación no caben a la vez: se ve una u otra (mismo corte que ONE_PANE en messages/page.tsx). */
 .thread-back, .thread-opening { display: none; }
 .messages-list:focus, .thread-header h2:focus, .message-thread .empty-state strong:focus { outline: none; }
