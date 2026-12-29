@@ -85,7 +85,7 @@ describeDb('Envío repetido de un mensaje (PostgreSQL real)', () => {
       const s = await space();
       const attached = { body: TEXT, attachmentName: 'adjunto-ficticio.pdf', attachmentKey: 'ref-ficticia', mimeType: 'application/pdf' };
       const first = await send(s, attached, KEY);
-      expect(first).toMatchObject(attached);
+      expect(first).toMatchObject({ body: TEXT, attachmentName: attached.attachmentName, mimeType: attached.mimeType });
       const before = await conversation(s);
       expect(await send(s, { ...attached, body: `  ${TEXT} ` }, KEY)).toEqual(first);
       expect(await totals(s)).toEqual(times(1));
@@ -175,6 +175,21 @@ describeDb('Envío repetido de un mensaje (PostgreSQL real)', () => {
     await prisma.clinicalProcess.update({ where: { id: s.processId }, data: { status: 'CLOSED', endedAt: new Date() } });
     expect(await status(s.therapist, s.ws)).toBe(403);
     expect(await totals(s)).toEqual(times(1));
+  });
+
+  it('portal: la respuesta al enviar y al repetir lleva los mismos campos que el hilo, y ninguno más', async () => {
+    const s = await space();
+    const dto = { body: TEXT, attachmentName: 'adjunto-ficticio.pdf', attachmentKey: 'ref-ficticia', mimeType: 'application/pdf' };
+    const first = await portal(s, dto, KEY);
+    await new MessagesService(prisma as any).thread(s.ws, s.therapist, s.conversationId);
+    expect((await prisma.message.findUniqueOrThrow({ where: { id: first.id } })).readByProfessionalAt).not.toBeNull();
+    const again = await portal(s, dto, KEY);
+    const [inThread] = (await new MessagesService(prisma as any).portalThread(s.portal))!.messages;
+    for (const message of [first, again, await portal(s, dto)]) {
+      expect(Object.keys(message).sort()).toEqual(['attachmentName', 'body', 'createdAt', 'id', 'mimeType', 'readByPatientAt', 'senderType']);
+    }
+    expect(again).toEqual(first);
+    expect(again).toEqual(inThread);
   });
 
   it('portal: si el profesional bloquea las respuestas, la repetición también se rechaza', async () => {

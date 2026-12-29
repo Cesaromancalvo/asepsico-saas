@@ -10,7 +10,7 @@ import { patientHref, queryId } from '@/lib/routes';
 import { describeConversation } from '@/lib/conversation-row';
 import { formatShortDateTime } from '@/lib/date-format';
 import { useLatestRequest } from '@/lib/latest-request';
-import { sendKeyHeader, type SendKeys } from '@/lib/send-key';
+import { forgetLandedKey, sendKeyHeader, type SendKeys } from '@/lib/send-key';
 
 type Conversation = {
   id: string;
@@ -29,7 +29,7 @@ type Conversation = {
 type Thread = Omit<Conversation, 'messages' | 'canReadMessages' | 'unreadCount'> & {
   /** Autor de un proceso ya no activo: lee lo suyo, pero no escribe ni gestiona. */
   readOnly?: boolean;
-  messages: Array<{ id: string; body: string; senderType: 'PROFESSIONAL' | 'PATIENT'; createdAt: string; attachmentName?: string }>;
+  messages: Array<{ id: string; body: string; senderType: 'PROFESSIONAL' | 'PATIENT'; senderUserId?: string | null; createdAt: string; attachmentName?: string }>;
 };
 
 type ProcessRef = { status?: string | null; therapist?: { firstName: string; lastName: string } | null };
@@ -130,7 +130,9 @@ function Messages() {
       // La API los acaba de marcar como leídos: la fila deja de contarlos sin esperar a recargar la lista.
       // Con un tratamiento anterior (`readOnly`) la API no marca nada.
       if (!next.readOnly) setConversations((current) => current.map((row) => (row.id === id && row.unreadCount ? { ...row, unreadCount: 0 } : row)));
-      if (isLatest()) setLoaded(next);
+      if (!isLatest()) return;
+      forgetLandedKey(sendKeys.current, id, next.messages.filter((m) => m.senderType === 'PROFESSIONAL' && m.senderUserId === viewer?.userId));
+      setLoaded(next);
     } catch (err) {
       if (!isLatest() || id !== now.current.selectedId) return;
       setFailedId(id);
@@ -271,7 +273,7 @@ function Messages() {
     const body = text.trim();
     if (!body) return;
     // `patientId` sale del hilo pintado, nunca de la fila elegida: la API rechaza el envío si no es el suyo.
-    const result = await write(target, { method: 'POST', headers: sendKeyHeader(sendKeys.current, target.id, body), body: JSON.stringify({ body, patientId: target.patient.id }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: 'Comprueba la conversación antes de repetirlo.', at: 'send' });
+    const result = await write(target, { method: 'POST', headers: sendKeyHeader(sendKeys.current, target.id, body, target.messages), body: JSON.stringify({ body, patientId: target.patient.id }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: 'Comprueba la conversación antes de repetirlo.', at: 'send' });
     // No se repite solo: se conserva el texto y se vuelve a pedir el hilo para que se vea a quién se escribe.
     if (result.code === 'CONVERSATION_PATIENT_MISMATCH') await refresh(target.id);
     if (!result.ok) return;

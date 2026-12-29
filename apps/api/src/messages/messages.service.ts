@@ -27,6 +27,10 @@ const CONVERSATION_METADATA_SELECT = {
  */
 const LAST_MESSAGE_SELECT = { id: true, senderType: true, createdAt: true, readByProfessionalAt: true, readByPatientAt: true } as const;
 
+/** Lo único que el portal devuelve de un mensaje, en el hilo y al enviar. */
+const PORTAL_MESSAGE_SELECT = { id: true, senderType: true, body: true, attachmentName: true, mimeType: true, createdAt: true, readByPatientAt: true } as const;
+const toPortalMessage = (message: any) => Object.fromEntries(Object.keys(PORTAL_MESSAGE_SELECT).map((field) => [field, message[field]]));
+
 /** 409 al enviar: el hilo que se está viendo no es el de la conversación de destino. */
 export const CONVERSATION_PATIENT_MISMATCH = 'CONVERSATION_PATIENT_MISMATCH';
 
@@ -302,7 +306,7 @@ export class MessagesService {
   }
 
   async portalThread(portal: any) {
-    const conversation = await this.p().conversation.findFirst({ where: { workspaceId: portal.workspaceId, patientId: portal.patientId, status: { not: 'ARCHIVED' } }, include: { messages: { orderBy: { createdAt: 'asc' }, select: { id: true, senderType: true, body: true, attachmentName: true, mimeType: true, createdAt: true, readByPatientAt: true } } } });
+    const conversation = await this.p().conversation.findFirst({ where: { workspaceId: portal.workspaceId, patientId: portal.patientId, status: { not: 'ARCHIVED' } }, include: { messages: { orderBy: { createdAt: 'asc' }, select: PORTAL_MESSAGE_SELECT } } });
     if (!conversation) return null;
     await this.markReturnedAsRead({ id: conversation.id, workspaceId: portal.workspaceId, patientId: portal.patientId }, 'PROFESSIONAL', 'readByPatientAt', conversation.messages);
     return { ...conversation, messages: conversation.messages.map((message: any) => this.decryptMessage(message)) };
@@ -314,7 +318,7 @@ export class MessagesService {
     if (!conversation) throw new NotFoundException('Conversación no disponible');
     if (conversation.status !== 'OPEN' || !conversation.patientCanReply) throw new ForbiddenException('La mensajería está cerrada por tu profesional');
     // El autor es la cuenta del portal: el paciente y su tutor entran con cuentas distintas.
-    return this.save({ id: conversation.id, workspaceId: portal.workspaceId }, { senderType: 'PATIENT', readByPatientAt: new Date() }, dto, `portal:${portal.portalAccountId}`, key, async (tx, messageId) => {
+    const message = await this.save({ id: conversation.id, workspaceId: portal.workspaceId }, { senderType: 'PATIENT', readByPatientAt: new Date() }, dto, `portal:${portal.portalAccountId}`, key, async (tx, messageId) => {
       const processes = await tx.clinicalProcess.findMany({ where: { workspaceId: portal.workspaceId, patientId: portal.patientId, status: 'ACTIVE' }, select: { therapistId: true } });
       // Profesional dado de baja sin reasignar ("decidir después") → el aviso va a OWNER/ADMIN activos.
       const routes = await routeToActiveMembers(tx, portal.workspaceId, processes.map((process: any) => process.therapistId));
@@ -322,5 +326,6 @@ export class MessagesService {
       if (recipients.length) await tx.notification.createMany({ data: recipients.map((userId: string) => ({ workspaceId: portal.workspaceId, audience: 'PROFESSIONAL', userId, type: 'SYSTEM', title: 'Nuevo mensaje de paciente', body: 'Un paciente ha enviado un mensaje.', actionUrl: `/messages?patientId=${portal.patientId}`, status: 'SENT', scheduledAt: new Date(), sentAt: new Date(), dedupeKey: `message:${messageId}:professional:${userId}` })), skipDuplicates: true });
       await tx.auditLog.create({ data: { workspaceId: portal.workspaceId, actorId: null, action: 'PATIENT_MESSAGE_SENT', entityType: 'Message', entityId: messageId, metadata: { conversationId: conversation.id, patientId: portal.patientId, hasAttachment: Boolean(dto.attachmentKey) } } });
     });
+    return toPortalMessage(message);
   }
 }

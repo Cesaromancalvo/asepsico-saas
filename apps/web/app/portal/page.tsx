@@ -11,7 +11,7 @@ import { logoutPortal } from '@/lib/portal-logout';
 import { formatShortDateTime } from '@/lib/date-format';
 import { isCsrfRejection } from '@/lib/csrf';
 import { announceLogout, csrfCookie, forgetOwner, noteOwner, portalOwner, sameOwner } from '@/lib/session-owner';
-import { sendKeyHeader, type SendKeys } from '@/lib/send-key';
+import { forgetLandedKey, sendKeyHeader, type SendKeys } from '@/lib/send-key';
 
 const TASK_STATUS:Record<PortalTask['status'],{label:string;tone:string}>={PENDING:{label:'Pendiente',tone:'chip-violet'},IN_PROGRESS:{label:'En curso',tone:'chip-blue'},SUBMITTED:{label:'Entregada para revisión',tone:'chip-amber'},CHANGES_REQUESTED:{label:'Tu profesional ha solicitado cambios',tone:'chip-amber'},COMPLETED:{label:'Completada',tone:'chip-green'}};
 function CardTitle({icon,children}:{icon:IconName;children:React.ReactNode}){return <h2 className="portal-card-title"><span className="portal-card-icon"><Icon name={icon} size={18}/></span>{children}</h2>}
@@ -67,7 +67,7 @@ export default function PortalPage(){
     fetch(`${API}/portal/messages`,{credentials:'include'}),
    ]);
    if(notifications.ok)setItems(await notifications.json());
-   if(messages.ok){try{setConversation(await messages.json())}catch{setConversation(null)}}
+   if(messages.ok){try{const next:PortalConversation=await messages.json();forgetLandedKey(sendKeys.current,'portal',next?.messages.filter(m=>m.senderType==='PATIENT')??[]);setConversation(next)}catch{setConversation(null)}}
   }
  }
  useEffect(()=>{load().catch(e=>setError(e.message))},[]);
@@ -93,7 +93,7 @@ export default function PortalPage(){
   e.preventDefault();setBusy(true);setError('');setMessage('');
   const form=e.currentTarget;const fd=new FormData(form);const body=String(fd.get('body')||'').trim();
   if(!body){setBusy(false);return}
-  const r=await send('/portal/messages','POST',{body},sendKeyHeader(sendKeys.current,'portal',body));
+  const r=await send('/portal/messages','POST',{body},sendKeyHeader(sendKeys.current,'portal',body,conversation?.messages??[]));
   const result=await readJson(r);setBusy(false);
   if(!r.ok){fail(r,result.message||'No se pudo enviar el mensaje');return}
   sendKeys.current.delete('portal');form.reset();setMessage('Mensaje enviado. Tu profesional lo revisará cuando corresponda.');await load();
