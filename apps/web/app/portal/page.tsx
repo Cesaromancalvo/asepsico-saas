@@ -1,5 +1,5 @@
 'use client';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { chargeStatusLabel } from '@/lib/billing';
 import Icon, { EmptyState, IconName } from '@/components/Icon';
@@ -11,6 +11,7 @@ import { logoutPortal } from '@/lib/portal-logout';
 import { formatShortDateTime } from '@/lib/date-format';
 import { isCsrfRejection } from '@/lib/csrf';
 import { announceLogout, csrfCookie, forgetOwner, noteOwner, portalOwner, sameOwner } from '@/lib/session-owner';
+import { sendKeyHeader, type SendKeys } from '@/lib/send-key';
 
 const TASK_STATUS:Record<PortalTask['status'],{label:string;tone:string}>={PENDING:{label:'Pendiente',tone:'chip-violet'},IN_PROGRESS:{label:'En curso',tone:'chip-blue'},SUBMITTED:{label:'Entregada para revisión',tone:'chip-amber'},CHANGES_REQUESTED:{label:'Tu profesional ha solicitado cambios',tone:'chip-amber'},COMPLETED:{label:'Completada',tone:'chip-green'}};
 function CardTitle({icon,children}:{icon:IconName;children:React.ReactNode}){return <h2 className="portal-card-title"><span className="portal-card-icon"><Icon name={icon} size={18}/></span>{children}</h2>}
@@ -29,12 +30,12 @@ async function readJson(response:Response){return response.json().catch(()=>({})
  * recarga); si no hay respuesta, se dice y lo escrito sigue en pantalla. Sin su cookie CSRF hay que volver a
  * entrar, como con la sesión caducada: se contesta 401.
  */
-async function send(path:string,method:'POST'|'PATCH',body?:unknown):Promise<Response>{
+async function send(path:string,method:'POST'|'PATCH',body?:unknown,headers?:Record<string,string>):Promise<Response>{
  const failed=(message:string)=>new Response(JSON.stringify({message}),{status:503});
  let same:boolean;
  try{same=await sameOwner()}catch(e){return failed(e instanceof Error?e.message:'')}
  if(!same)return new Promise<never>(()=>undefined);
- try{const r=await fetch(`${API}${path}`,{method,credentials:'include',headers:{...(body?{'content-type':'application/json'}:{}),'x-csrf-token':csrf()},...(body?{body:JSON.stringify(body)}:{})});return await isCsrfRejection(r)?new Response('{}',{status:401}):r}
+ try{const r=await fetch(`${API}${path}`,{method,credentials:'include',headers:{...(body?{'content-type':'application/json'}:{}),'x-csrf-token':csrf(),...headers},...(body?{body:JSON.stringify(body)}:{})});return await isCsrfRejection(r)?new Response('{}',{status:401}):r}
  catch{return failed('No hemos podido confirmar que se haya guardado. Lo que has escrito sigue en pantalla: comprueba tu conexión.')}
 }
 
@@ -47,6 +48,7 @@ export default function PortalPage(){
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
  const [busy,setBusy]=useState(false);
+ const sendKeys=useRef<SendKeys>(new Map());
  /** La sesión ha dejado de valer con la página abierta (p. ej., otra contraseña): lo escrito sigue en pantalla, sin guardarse en el navegador. */
  const [expired,setExpired]=useState(false);
  const fail=(r:Response,text:string)=>r.status===401?setExpired(true):setError(text);
@@ -91,10 +93,10 @@ export default function PortalPage(){
   e.preventDefault();setBusy(true);setError('');setMessage('');
   const form=e.currentTarget;const fd=new FormData(form);const body=String(fd.get('body')||'').trim();
   if(!body){setBusy(false);return}
-  const r=await send('/portal/messages','POST',{body});
+  const r=await send('/portal/messages','POST',{body},sendKeyHeader(sendKeys.current,'portal',body));
   const result=await readJson(r);setBusy(false);
   if(!r.ok){fail(r,result.message||'No se pudo enviar el mensaje');return}
-  form.reset();setMessage('Mensaje enviado. Tu profesional lo revisará cuando corresponda.');await load();
+  sendKeys.current.delete('portal');form.reset();setMessage('Mensaje enviado. Tu profesional lo revisará cuando corresponda.');await load();
  }
 
  async function saveTask(task:PortalTask){

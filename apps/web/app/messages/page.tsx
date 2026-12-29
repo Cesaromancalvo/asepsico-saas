@@ -10,6 +10,7 @@ import { patientHref, queryId } from '@/lib/routes';
 import { describeConversation } from '@/lib/conversation-row';
 import { formatShortDateTime } from '@/lib/date-format';
 import { useLatestRequest } from '@/lib/latest-request';
+import { sendKeyHeader, type SendKeys } from '@/lib/send-key';
 
 type Conversation = {
   id: string;
@@ -236,6 +237,7 @@ function Messages() {
 
   // Cierre inmediato: `busyId` no se ve hasta el siguiente pintado y un doble clic llegaría antes.
   const writing = useRef(false);
+  const sendKeys = useRef<SendKeys>(new Map());
 
   /** Escribe en `target`, la conversación que se veía al pulsar, aunque después se elija otra. */
   async function write(target: Thread, init: RequestInit, texts: { failed: string; unconfirmed: string; link: 'a' | 'con'; check: string; at: 'send' | 'actions' }): Promise<{ ok: boolean; code?: string }> {
@@ -269,10 +271,11 @@ function Messages() {
     const body = text.trim();
     if (!body) return;
     // `patientId` sale del hilo pintado, nunca de la fila elegida: la API rechaza el envío si no es el suyo.
-    const result = await write(target, { method: 'POST', body: JSON.stringify({ body, patientId: target.patient.id }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: 'Comprueba la conversación antes de repetirlo.', at: 'send' });
+    const result = await write(target, { method: 'POST', headers: sendKeyHeader(sendKeys.current, target.id, body), body: JSON.stringify({ body, patientId: target.patient.id }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: 'Comprueba la conversación antes de repetirlo.', at: 'send' });
     // No se repite solo: se conserva el texto y se vuelve a pedir el hilo para que se vea a quién se escribe.
     if (result.code === 'CONVERSATION_PATIENT_MISMATCH') await refresh(target.id);
     if (!result.ok) return;
+    sendKeys.current.delete(target.id);
     setDrafts((current) => (current[target.id] === text ? { ...current, [target.id]: '' } : current));
     await refresh(target.id);
   }
