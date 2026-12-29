@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import { BillingService } from '../src/billing/billing.service';
+import { dayIn } from '../src/billing/payment-date.util';
 
 /**
  * Pagos simultáneos y repetidos sobre un cobro, con PostgreSQL REAL: el total no se supera, el saldo
@@ -180,5 +181,64 @@ describeDb('Pagos de un cobro (PostgreSQL real)', () => {
     await expect(pay(id, 5_000)).rejects.toThrow('fallo ficticio');
     await expect(reverse(first.id)).rejects.toThrow('fallo ficticio');
     expect(await state(id)).toEqual(before);
+  });
+
+  describe('fecha del pago', () => {
+    const DAY = 86_400_000;
+    const TZ = 'Europe/Madrid';
+    const payOn = (invoiceId: string, paidAt: string | undefined, idempotencyKey?: string, amountCents = 5_000) =>
+      billing.recordPayment(ws, actor, { invoiceId, amountCents, method: 'CARD', paidAt, idempotencyKey } as any) as Promise<any>;
+    const day = (daysAgo: number) => dayIn(new Date(Date.now() - daysAgo * DAY), TZ);
+    const audit = async (paymentId: string) => (await prisma.auditLog.findFirstOrThrow({ where: { workspaceId: ws, action: 'PAYMENT_RECORDED', entityId: paymentId } })).metadata;
+
+    it('un día pasado se guarda en ese día y consta en la auditoría; la fecha de emisión no cambia', async () => {
+      const id = await invoice();
+      const { issueDate } = await prisma.invoice.findUniqueOrThrow({ where: { id } });
+      const payment = await payOn(id, day(3));
+      expect(dayIn(payment.paidAt, TZ)).toBe(day(3));
+      expect(Date.now() - payment.createdAt.getTime()).toBeLessThan(60_000);
+      expect(await audit(payment.id)).toEqual({ invoiceId: id, amountCents: 5_000, method: 'CARD', paidOn: day(3) });
+      expect((await prisma.invoice.findUniqueOrThrow({ where: { id } })).issueDate).toEqual(issueDate);
+    });
+
+    it.each(['hoy', 'sin fecha'])('%s: queda la hora de ahora', async (which) => {
+      const before = Date.now();
+      const payment = await payOn(await invoice(), which === 'hoy' ? day(0) : undefined);
+      expect(payment.paidAt.getTime()).toBeGreaterThanOrEqual(before);
+      expect(payment.paidAt.getTime()).toBeLessThanOrEqual(Date.now());
+    });
+
+    it.each([
+      ['mañana', () => day(-1), 'PAYMENT_DATE_IN_FUTURE'],
+      ['hace más de un año', () => day(370), 'PAYMENT_DATE_TOO_OLD'],
+      ['un día que no existe', () => '2026-02-30', 'PAYMENT_DATE_INVALID'],
+    ])('%s: 400 y no se guarda nada', async (_, value, code) => {
+      const id = await invoice();
+      await expect(payOn(id, value())).rejects.toMatchObject({ status: 400, response: { code } });
+      expect(await state(id)).toEqual({ status: 'ISSUED', paidCents: 0, active: 0, count: 0 });
+    });
+
+    it('«hoy» es el del espacio, no el del servidor', async () => {
+      // Dos zonas separadas 25 h: siempre están en días distintos.
+      const id = await invoice();
+      const ahead = dayIn(new Date(), 'Pacific/Kiritimati');
+      try {
+        await prisma.workspace.update({ where: { id: ws }, data: { timeZone: 'Pacific/Pago_Pago' } });
+        await expect(payOn(id, ahead)).rejects.toMatchObject({ response: { code: 'PAYMENT_DATE_IN_FUTURE' } });
+        await prisma.workspace.update({ where: { id: ws }, data: { timeZone: 'Pacific/Kiritimati' } });
+        await expect(payOn(id, ahead)).resolves.toMatchObject({ amountCents: 5_000 });
+      } finally {
+        await prisma.workspace.update({ where: { id: ws }, data: { timeZone: TZ } });
+      }
+    });
+
+    it('repetir con la misma clave y fecha devuelve el pago; con otra fecha, 400', async () => {
+      const id = await invoice();
+      const first = await payOn(id, day(2), `${id}-f`);
+      await expect(payOn(id, day(2), `${id}-f`)).resolves.toMatchObject({ id: first.id });
+      await expect(payOn(id, undefined, `${id}-f`)).resolves.toMatchObject({ id: first.id });
+      await expect(payOn(id, day(1), `${id}-f`)).rejects.toMatchObject({ status: 400 });
+      expect((await state(id)).count).toBe(1);
+    });
   });
 });

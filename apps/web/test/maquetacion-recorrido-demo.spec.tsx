@@ -31,7 +31,8 @@ describe('Mensajes: formato de fecha único', () => {
 
   it('la lista etiqueta la fecha como «Última actividad» y los mensajes usan el mismo formato', () => {
     const page = readFileSync(join(__dirname, '..', 'app', 'messages', 'page.tsx'), 'utf8');
-    expect(page).toContain('Última actividad: {formatDateTime(c.lastActivityAt ?? c.updatedAt)}');
+    const row = readFileSync(join(__dirname, '..', 'lib', 'conversation-row.ts'), 'utf8');
+    expect(row).toContain('Última actividad: ${formatShortDateTime(row.lastActivityAt ?? row.updatedAt)}');
     expect(page).not.toContain("toLocaleString('es-ES')");
     const portal = readFileSync(join(__dirname, '..', 'app', 'portal', 'page.tsx'), 'utf8');
     expect(portal).toContain('formatShortDateTime(m.createdAt)');

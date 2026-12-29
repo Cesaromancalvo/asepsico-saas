@@ -7,6 +7,7 @@ import { api, ApiError, apiErrorCode } from '../../lib/api';
 import { fetchPatientClinicalAccess, isForbidden, isStaffWithProcessAccess, processLabel, therapistName, useViewer } from '../../lib/clinical';
 import Sidebar from '../../components/Sidebar';
 import { patientHref, queryId } from '@/lib/routes';
+import { describeConversation } from '@/lib/conversation-row';
 import { formatShortDateTime } from '@/lib/date-format';
 import { useLatestRequest } from '@/lib/latest-request';
 
@@ -17,8 +18,9 @@ type Conversation = {
   updatedAt: string;
   lastActivityAt?: string;
   patient: { id: string; firstName: string; lastName: string };
-  messages: Array<{ id: string; body: string; senderType: 'PROFESSIONAL' | 'PATIENT'; createdAt: string }>;
-  // E1: vista previa y no leídos solo si trata al paciente. Si no, solo metadatos.
+  // Último mensaje, sin usar su texto. Puede faltar: ver lib/conversation-row.ts.
+  messages?: Array<{ senderType?: string; createdAt?: string }>;
+  // E1: último mensaje y no leídos solo si trata al paciente. Si no, solo metadatos.
   canReadMessages?: boolean;
   unreadCount: number | null;
 };
@@ -49,6 +51,15 @@ const STATUS_LABEL: Record<Conversation['status'], string> = { OPEN: 'Abierta', 
 
 // Mismo formato en la lista, en los metadatos y en cada mensaje: «25 oct 2026, 22:03».
 const formatDateTime = (value?: string | null) => formatShortDateTime(value);
+
+function ConversationInfo({ row }: { row: Conversation }) {
+  const { who, when, unread } = describeConversation(row);
+  return <>
+    {unread && <b className="conversation-unread">{unread}</b>}
+    {who && <span>{who}</span>}
+    <small>{STATUS_LABEL[row.status]} · {when}</small>
+  </>;
+}
 
 // Export estático: useSearchParams() exige un <Suspense> por encima.
 export default function MessagesPage() {
@@ -316,8 +327,7 @@ function Messages() {
             {loadingList && <p className="muted" role="status">Cargando conversaciones…</p>}
             {conversations.map(c => <button key={c.id} type="button" aria-current={selectedId === c.id ? 'true' : undefined} className={`conversation-row ${selectedId === c.id ? 'active' : ''}`} onClick={() => choose(c.id)}>
               <strong>{c.patient.firstName} {c.patient.lastName}</strong>
-              <span>{c.canReadMessages === false ? 'Contenido reservado a su terapeuta' : (c.messages[0]?.body || 'Sin mensajes todavía')}</span>
-              <small>{STATUS_LABEL[c.status]} · Última actividad: {formatDateTime(c.lastActivityAt ?? c.updatedAt)}{c.unreadCount ? ` · ${c.unreadCount} sin leer` : ''}</small>
+              <ConversationInfo row={c} />
             </button>)}
             {!loadingList && !conversations.length && <div className="empty-state"><strong>No hay conversaciones</strong><p>Las conversaciones se crean desde la ficha del paciente.</p></div>}
           </aside>

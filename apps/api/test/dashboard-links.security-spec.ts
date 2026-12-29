@@ -22,6 +22,7 @@ function dashboardWith(unread: Array<{ id: string; patientId: string }>, extra: 
     },
     session: { findMany: jest.fn(async () => []), count: jest.fn(async () => 0) },
     patient: { count: jest.fn(async () => 2), findMany: jest.fn(async () => extra.withoutNextSession ?? []) },
+    clinicalProcess: { findMany: jest.fn(async () => []) },
     therapeuticTask: { findMany: jest.fn(async () => extra.tasks ?? []) },
     message: {
       findMany: jest.fn(async () => unread.map(({ id, patientId }) => ({
@@ -56,7 +57,7 @@ describe('Dashboard: todas las rutas existen en la web', () => {
 
   it('avisos de cada tipo y primeros pasos', async () => {
     const result: any = await dashboardWith([{ id: 'm1', patientId: patient.id }], {
-      tasks: [{ id: 't1', title: 'Tarea ficticia', patient }], withoutNextSession: [patient],
+      tasks: [{ id: 't1', patient }], withoutNextSession: [patient],
     }).get(actor);
     // Uno de cada tipo: si se añade otro, tiene que entrar en esta comprobación.
     expect(result.attention.map((item: any) => item.type)).toEqual(['TASK_REVIEW', 'MESSAGE', 'FOLLOW_UP']);

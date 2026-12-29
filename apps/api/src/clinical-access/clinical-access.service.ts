@@ -163,6 +163,26 @@ export class ClinicalAccessService {
   }
 
   /**
+   * Alcance de cada paciente que el actor TRATA ahora (el mismo que resolveScope, en una sola consulta).
+   * Para recuentos de varios pacientes a la vez. Vacío si no es clínico.
+   */
+  async treatingScopes(workspaceId: string, actor: AuthUser): Promise<Map<string, ClinicalScope>> {
+    if (!(await this.isClinician(workspaceId, actor))) return new Map();
+    const processes = await this.prisma.clinicalProcess.findMany({
+      where: { workspaceId, therapistId: actor.sub },
+      select: { patientId: true, ...SCOPE_PROCESS_SELECT },
+    });
+    const byPatient = new Map<string, typeof processes>();
+    for (const process of processes) byPatient.set(process.patientId, [...(byPatient.get(process.patientId) ?? []), process]);
+    const scopes = new Map<string, ClinicalScope>();
+    for (const [patientId, own] of byPatient) {
+      const scope = scopeOf(actor, own);
+      if (scope?.level === 'TREATING') scopes.set(patientId, scope);
+    }
+    return scopes;
+  }
+
+  /**
    * Exige acceso de TRATAMIENTO (proceso ACTIVO propio con el paciente). Es la comprobación por
    * defecto de todo endpoint clínico: lecturas no atribuibles a un autor y todas las escrituras.
    * Devuelve la fila del paciente (acotada al workspace).
@@ -275,23 +295,9 @@ export class ClinicalAccessService {
   private async decideByProcesses(workspaceId: string, actor: AuthUser, patientId: string): Promise<ClinicalScope | null> {
     const processes = await this.prisma.clinicalProcess.findMany({
       where: { workspaceId, patientId, therapistId: actor.sub },
-      select: { id: true, status: true, createdAt: true, endedAt: true, pausedAt: true, updatedAt: true },
+      select: SCOPE_PROCESS_SELECT,
     });
-    if (!processes.length) return null;
-
-    const active = processes.filter((process) => process.status === 'ACTIVE');
-    return {
-      level: active.length ? 'TREATING' : 'FORMER_AUTHOR',
-      actorId: actor.sub,
-      ownProcessIds: processes.map((process) => process.id),
-      activeProcessIds: active.map((process) => process.id),
-      processWindows: processes.map((process) => ({
-        from: new Date(process.createdAt),
-        // Proceso activo: ventana abierta. Cerrado o de alta: hasta endedAt. En pausa: hasta pausedAt
-        // (updatedAt solo como último recurso, para datos sin ninguna de las dos fechas).
-        to: process.status === 'ACTIVE' ? null : new Date(process.endedAt ?? process.pausedAt ?? process.updatedAt),
-      })),
-    };
+    return scopeOf(actor, processes);
   }
 
   /**
@@ -336,6 +342,27 @@ export function isClinicalProfile(profile: MemberClinicalProfile): boolean {
   if (profile.role === 'THERAPIST') return true;
   if (profile.role === 'OWNER' || profile.role === 'ADMIN') return profile.isClinician === true;
   return false;
+}
+
+const SCOPE_PROCESS_SELECT = { id: true, status: true, createdAt: true, endedAt: true, pausedAt: true, updatedAt: true } as const;
+type ScopeProcess = { id: string; status: string; createdAt: Date; endedAt: Date | null; pausedAt: Date | null; updatedAt: Date };
+
+/** Alcance que dan los procesos PROPIOS del actor con un paciente; null si no tiene ninguno. */
+function scopeOf(actor: AuthUser, processes: ScopeProcess[]): ClinicalScope | null {
+  if (!processes.length) return null;
+  const active = processes.filter((process) => process.status === 'ACTIVE');
+  return {
+    level: active.length ? 'TREATING' : 'FORMER_AUTHOR',
+    actorId: actor.sub,
+    ownProcessIds: processes.map((process) => process.id),
+    activeProcessIds: active.map((process) => process.id),
+    processWindows: processes.map((process) => ({
+      from: new Date(process.createdAt),
+      // Proceso activo: ventana abierta. Cerrado o de alta: hasta endedAt. En pausa: hasta pausedAt
+      // (updatedAt solo como último recurso, para datos sin ninguna de las dos fechas).
+      to: process.status === 'ACTIVE' ? null : new Date(process.endedAt ?? process.pausedAt ?? process.updatedAt),
+    })),
+  };
 }
 
 /** Filtro Prisma de mensajes dentro de las ventanas de los procesos propios. */

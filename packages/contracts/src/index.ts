@@ -287,3 +287,4 @@ export * from './patient-reminders';
 export * from './session-preparation';
 export * from './session-series';
 export * from './portal-account';
+export * from './payment-date';

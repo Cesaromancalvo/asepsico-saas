@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
 
-/* Gestión → «Registrar pago»: volver a registrarlo tras un fallo no lo duplica. Datos ficticios. */
+/* Gestión → «Registrar pago»: volver a registrarlo tras un fallo no lo duplica, y con qué fecha se guarda. Datos ficticios. */
 
 jest.mock('../components/Sidebar', () => ({ __esModule: true, default: () => null }));
 let mockConfirm: (reason: string) => Promise<string | null>;
@@ -11,12 +11,13 @@ import { mount } from './mini-render';
 
 type Payment = { id: string; amountCents: number; method: string; paidAt: string; key: string; reversedAt?: string };
 const g = globalThis as any;
-const saved = { window: g.window, document: g.document, fetch: g.fetch, now: Date.now };
+const saved = { window: g.window, document: g.document, fetch: g.fetch, raf: g.requestAnimationFrame, now: Date.now };
 let payments: Record<string, Payment[]>;
 let keys: string[];
 let fail: 'antes' | 'después' | null;
 let offline: boolean;
-let answers: string[];
+let days: unknown[];
+let clock: number;
 let view: ReturnType<typeof mount>;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const invoice = (id: string) => {
@@ -26,21 +27,22 @@ const invoice = (id: string) => {
 };
 
 beforeEach(async () => {
-  payments = { A: [], B: [] }; keys = []; fail = null; offline = false; answers = [];
-  let clock = 1_800_000_000_000;
+  payments = { A: [], B: [] }; keys = []; fail = null; offline = false; days = [];
+  clock = 1_800_000_000_000; // 15/01/2027, 9:00 en Madrid
   Date.now = () => (clock += 1000);
-  g.window = { location: { pathname: '/management/', search: '' }, prompt: () => answers.shift() ?? null };
-  g.document = { cookie: '' };
+  g.window = { location: { pathname: '/management/', search: '' } };
+  g.requestAnimationFrame = () => 0;
+  g.document = { cookie: '', activeElement: null, contains: () => false };
   g.fetch = async (url: string, init: RequestInit = {}) => {
     const path = url.replace(/^.*\/v1/, '');
     if (path === '/billing/payments') {
-      const body = JSON.parse(String(init.body)); keys.push(body.idempotencyKey);
+      const body = JSON.parse(String(init.body)); keys.push(body.idempotencyKey); days.push(body.paidAt);
       if (fail === 'antes') throw new TypeError('Failed to fetch');
       // Como BillingService.recordPayment.
       if (invoice(body.invoiceId).status === 'PAID') return json({ message: 'La factura no admite pagos' }, 400);
       const existing = Object.values(payments).flat().find((payment) => payment.key === body.idempotencyKey);
-      if (existing && existing.method !== body.method) return json({ message: 'La clave de idempotencia ya se utilizó para otra operación' }, 400);
-      const payment = existing ?? { id: `p${keys.length}`, amountCents: body.amountCents, method: body.method, paidAt: '2027-01-05', key: body.idempotencyKey };
+      if (existing && (existing.method !== body.method || existing.paidAt.slice(0, 10) !== body.paidAt)) return json({ message: 'La clave de idempotencia ya se utilizó para otra operación' }, 400);
+      const payment = existing ?? { id: `p${keys.length}`, amountCents: body.amountCents, method: body.method, paidAt: `${body.paidAt}T11:00:00.000Z`, key: body.idempotencyKey };
       if (!existing) payments[body.invoiceId].push(payment);
       if (fail === 'después') throw new TypeError('Failed to fetch');
       return json(payment);
@@ -52,17 +54,42 @@ beforeEach(async () => {
     if (path === '/billing/summary') return json({ invoicedCents: 0, collectedCents: 0, outstandingCents: 0, overdueCount: 0 });
     return json({ data: [] });
   };
-  view = mount(<ManagementPage />);
+  view = mount(<ManagementPage />, (type) => {
+    const node = {
+      open: false,
+      showModal() { node.open = true; },
+      close() { node.open = false; view.find('dialog', (p) => /payment-dialog/.test(p.className)).props.onClose(); },
+    };
+    return type === 'dialog' ? node : {};
+  });
   await view.settle();
 });
-afterEach(() => { Date.now = saved.now; Object.assign(g, { window: saved.window, document: saved.document, fetch: saved.fetch }); });
+afterEach(() => { Date.now = saved.now; Object.assign(g, { window: saved.window, document: saved.document, fetch: saved.fetch, requestAnimationFrame: saved.raf }); });
 
-async function pay(id: 'A' | 'B', amount: string, method = 'CARD') {
-  answers = [amount, method];
+const dialogText = () => { const read = (node: any): string => (typeof node === 'string' ? node : node.children.map(read).join('')); return read(view.find('dialog', (p) => /payment-dialog/.test(p.className))); };
+const dateField = () => view.find('input', (p) => p.type === 'date' && p.max !== undefined);
+
+/** Abre «Registrar pago» en ese cobro (cierra antes el diálogo si sigue abierto por un fallo). */
+async function open(id: 'A' | 'B') {
+  if (dialogText()) { view.find('button', (_p, text) => text === 'Cancelar').props.onClick(); await view.settle(); }
   const rows = view.find('div', (p) => p.className === 'billing-list').children as any[];
   const find = (node: any): any => (typeof node === 'string' ? null : node.type === 'button' && node.children.join('') === 'Registrar pago' ? node : node.children.map(find).find(Boolean));
   find(rows[id === 'A' ? 0 : 1]).props.onClick();
+  await view.settle();
+}
+async function send() {
+  const isPayment = (node: any): any => (typeof node === 'string' ? null : node.type === 'form' ? node : node.children.map(isPayment).find(Boolean));
+  void isPayment(view.find('dialog', (p) => /payment-dialog/.test(p.className))).props.onSubmit({ preventDefault: () => undefined });
   await view.settle(); await view.settle();
+}
+async function pay(id: 'A' | 'B', amount: string, method = 'CARD', day?: string) {
+  await open(id);
+  view.change('input', (p) => p.autoComplete === 'off', amount);
+  const select = view.find('select', (p) => ['CARD', 'CASH'].includes(p.value));
+  select.props.onChange({ target: { value: method } });
+  if (day !== undefined) dateField().props.onChange({ target: { value: day } });
+  await view.settle();
+  await send();
 }
 
 it('si falla, el mismo pago vuelve a salir con la misma clave; otro cobro u otro importe, con otra', async () => {
@@ -166,4 +193,161 @@ it('al revertir un pago se olvidan las claves de ese cobro', async () => {
   expect(payments.A[0].reversedAt).toBeTruthy();
   await pay('A', '50');
   expect(new Set(keys).size).toBe(3);
+});
+
+it('sin tocar la fecha se guarda con la de hoy en la consulta, no en el navegador', async () => {
+  clock = Date.parse('2027-01-15T23:30:00Z'); // en Madrid ya es 16
+  await pay('A', '60');
+  expect(days).toEqual(['2027-01-16']);
+  expect(view.text()).toContain('Pago registrado.');
+  expect(view.text()).not.toContain('Fecha:');
+});
+
+it('la última fecha usada se conserva en el siguiente pago, se lee junto al botón y se puede volver a hoy', async () => {
+  await pay('A', '60', 'CARD', '2027-01-10');
+  expect(view.text()).toContain('Pago registrado. Fecha: 10 de enero de 2027.');
+  await open('B');
+  expect(dateField().props.value).toBe('2027-01-10');
+  expect(dialogText()).toContain('Se guardará con fecha 10 de enero de 2027.');
+  view.find('button', (_p, text) => text === 'Poner hoy').props.onClick();
+  await view.settle();
+  expect(dialogText()).toContain('Se guardará con fecha de hoy.');
+  await send();
+  expect(days).toEqual(['2027-01-10', '2027-01-15']);
+});
+
+it('una fecha elegida y no guardada no se arrastra', async () => {
+  await open('A');
+  dateField().props.onChange({ target: { value: '2027-01-10' } });
+  await view.settle();
+  await open('B');
+  expect(dateField().props.value).toBe('2027-01-15');
+});
+
+it('al cambiar de día la fecha vuelve a hoy', async () => {
+  await pay('A', '60', 'CARD', '2027-01-10');
+  clock += 24 * 3600_000;
+  await open('B');
+  expect(dateField().props.value).toBe('2027-01-16');
+});
+
+it('si el día cambia con el diálogo abierto, no se guarda sin volver a mirar la fecha', async () => {
+  await open('A');
+  clock += 24 * 3600_000;
+  await send();
+  expect(keys).toEqual([]);
+  expect(dialogText()).toContain('Ha cambiado el día');
+  await send();
+  expect(days).toEqual(['2027-01-16']);
+});
+
+it('otra fecha es otro intento; volver a la de antes recupera su clave', async () => {
+  fail = 'antes';
+  await pay('A', '60', 'CARD', '2027-01-10');
+  await pay('A', '60', 'CARD', '2027-01-11');
+  await pay('A', '60', 'CARD', '2027-01-10');
+  expect(keys[1]).not.toBe(keys[0]);
+  expect(keys[2]).toBe(keys[0]);
+});
+
+it('Argos: el primer intento se guarda sin respuesta y se cambia la fecha: queda un solo pago', async () => {
+  fail = 'después'; offline = true;
+  await pay('A', '60', 'CARD', '2027-01-10');
+  // Sin poder comprobarlo, ni el importe ni la fecha se pueden cambiar, tampoco al cerrar y volver a abrir.
+  await open('A');
+  expect(dateField().props).toMatchObject({ value: '2027-01-10', readOnly: true });
+  expect(view.find('input', (p) => p.autoComplete === 'off').props).toMatchObject({ value: '60', readOnly: true });
+  fail = null; offline = false;
+  view.find('button', (_p, text) => text === 'Comprobar pagos').props.onClick();
+  await view.settle();
+  expect(dialogText()).toContain('10 de enero de 2027 · Tarjeta60,00');
+  expect(dateField().props.readOnly).toBe(false);
+  // Aunque cambie la fecha y lo envíe sin fijarse, no se registra otro.
+  dateField().props.onChange({ target: { value: '2027-01-11' } });
+  await view.settle();
+  await send();
+  expect(dialogText()).toContain('El pago anterior sí se guardó');
+  expect(payments.A).toHaveLength(1);
+  expect(keys).toHaveLength(1);
+  // Si de verdad es otro pago, el siguiente envío sí lo registra.
+  await send();
+  expect(payments.A).toHaveLength(2);
+});
+
+it('sin conexión para comprobarlo, un pago con otra fecha no se envía', async () => {
+  fail = 'después'; offline = true;
+  await pay('A', '60', 'CARD', '2027-01-10');
+  view.find('button', (_p, text) => text === 'Comprobar pagos').props.onClick();
+  await view.settle();
+  expect(dialogText()).toContain('No se han podido cargar los pagos');
+  dateField().props.onChange({ target: { value: '2027-01-11' } });
+  await view.settle();
+  await send();
+  expect(keys).toHaveLength(1);
+  expect(dialogText()).toContain('No se ha enviado nada');
+});
+
+it('el pago llega al servidor después de mirar la lista: se vuelve a mirar antes de enviar otro', async () => {
+  fail = 'antes';
+  await pay('A', '60', 'CARD', '2027-01-10');
+  fail = null;
+  payments.A.push({ id: 'tarde', amountCents: 6000, method: 'CARD', paidAt: '2027-01-10T11:00:00.000Z', key: keys[0] });
+  dateField().props.onChange({ target: { value: '2027-01-11' } });
+  await view.settle();
+  await send();
+  expect(keys).toHaveLength(1);
+  expect(payments.A).toHaveLength(1);
+});
+
+it.each([['', 'Escribe una fecha válida.'], ['2027-01-16', 'posterior a hoy'], ['2026-01-14', 'más de un año']])('la fecha «%s» no se envía y se explica', async (day, text) => {
+  await pay('A', '60', 'CARD', day);
+  expect(keys).toEqual([]);
+  expect(dialogText()).toContain(text);
+});
+
+it('si la API rechaza la fecha, se explica dentro del diálogo y sigue abierto', async () => {
+  const real = g.fetch;
+  g.fetch = async (url: string, init: RequestInit = {}) => (url.endsWith('/billing/payments') ? json({ code: 'PAYMENT_DATE_IN_FUTURE', message: 'La fecha del pago no puede ser posterior a hoy' }, 400) : real(url, init));
+  await pay('A', '60');
+  expect(dialogText()).toContain('La fecha del pago no puede ser posterior a hoy');
+});
+
+const methodField = () => view.find('select', (p) => ['CARD', 'CASH'].includes(p.value));
+
+it('con un intento sin comprobar, el método tampoco se puede cambiar; al comprobarlo, sí', async () => {
+  fail = 'después'; offline = true;
+  await pay('A', '60', 'CASH');
+  expect(methodField().props).toMatchObject({ value: 'CASH', disabled: true });
+  await open('A');
+  expect(methodField().props).toMatchObject({ value: 'CASH', disabled: true });
+  fail = null; offline = false;
+  view.find('button', (_p, text) => text === 'Comprobar pagos').props.onClick();
+  await view.settle();
+  expect(methodField().props.disabled).toBe(false);
+});
+
+it.each([['sin comprobarlo', false], ['después de comprobarlo', true]])('guardado sin respuesta, se repite con otro método (%s), la API lo rechaza y la lista no carga: no dice que no se ha registrado', async (_name, checked) => {
+  fail = 'después'; offline = true;
+  await pay('A', '60');
+  fail = null;
+  if (checked) {
+    offline = false;
+    view.find('button', (_p, text) => text === 'Comprobar pagos').props.onClick();
+    await view.settle();
+    offline = true;
+  }
+  methodField().props.onChange({ target: { value: 'CASH' } });
+  await view.settle();
+  await send();
+  expect(keys).toHaveLength(2);
+  expect(dialogText()).not.toContain('No se ha registrado');
+  expect(dialogText()).toContain('No hemos podido confirmar que el pago se haya registrado');
+  expect(dialogText()).toContain('Comprobar pagos');
+  expect(methodField().props.disabled).toBe(true);
+  // Al volver la conexión se ve el que se guardó, y sigue habiendo uno.
+  offline = false;
+  view.find('button', (_p, text) => text === 'Comprobar pagos').props.onClick();
+  await view.settle();
+  expect(dialogText()).toContain('Tarjeta60,00');
+  expect(payments.A).toHaveLength(1);
 });
