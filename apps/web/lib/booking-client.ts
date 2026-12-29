@@ -11,6 +11,7 @@ import type {
   UpdateAvailabilityRequestContract,
 } from '@asepsico/contracts';
 import { api, ApiError } from './api';
+import { MAYBE_SAVED, NO_CONNECTION, orConnectionError, serverErrorMessage } from './connection';
 import { isCsrfRejection } from './csrf';
 import { csrfCookie, sameOwner } from './session-owner';
 import { PENDING_REQUESTS_EVENT } from './booking';
@@ -72,19 +73,20 @@ async function portalRequest<T>(path: string, init: RequestInit = {}): Promise<T
   const mutation = !!init.method && init.method.toUpperCase() !== 'GET';
   // Ha entrado otro paciente en este navegador: la petición no sale, la página se está recargando.
   if (mutation && !(await sameOwner())) return new Promise<never>(() => undefined);
-  const response = await fetch(`${API_URL}/portal/booking${path}`, {
+  const lost = mutation ? MAYBE_SAVED : NO_CONNECTION;
+  const response = await orConnectionError(fetch(`${API_URL}/portal/booking${path}`, {
     ...init,
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...(mutation ? { 'X-CSRF-Token': decodeURIComponent(csrfCookie('portal') ?? '') } : {}) },
-  });
+  }), lost);
   if (!response.ok) {
     const status = (await isCsrfRejection(response)) ? 401 : response.status; // sin su cookie CSRF también hay que volver a entrar
     if (status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event(PORTAL_SESSION_EVENT));
     const body = (await response.json().catch(() => ({}))) as { message?: unknown; code?: unknown };
     const message = Array.isArray(body.message) ? body.message.join('. ') : typeof body.message === 'string' ? body.message : '';
-    throw new ApiError(status === 401 ? '' : message, status, typeof body.code === 'string' ? body.code : undefined);
+    throw new ApiError(status === 401 ? '' : serverErrorMessage(message, status, mutation) ?? '', status, typeof body.code === 'string' ? body.code : undefined);
   }
-  return response.json() as Promise<T>;
+  return orConnectionError(response.json() as Promise<T>, lost);
 }
 
 export const portalOptions = () => portalRequest<PortalBookingOptionsContract>('/options');

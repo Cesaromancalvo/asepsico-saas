@@ -23,9 +23,11 @@ const occurrence = { date: '2027-01-12', startsAt: '2027-01-12T09:00:00.000Z', e
 let view: ReturnType<typeof mount>;
 let posts: { path: string; body: any }[];
 let clock: number;
+let loads: string[];
+let answer: (() => Response) | null;
 
 beforeEach(async () => {
-  posts = [];
+  posts = []; loads = []; answer = null;
   clock = new Date(2027, 0, 5, 9, 2).getTime(); // martes
   jest.useFakeTimers({ now: clock, doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask', 'setTimeout', 'setInterval', 'performance'] });
   const nothing = () => undefined;
@@ -49,8 +51,10 @@ beforeEach(async () => {
     const path = String(url).replace(/^.*\/v1/, '');
     if (init?.method === 'POST') {
       posts.push({ path, body: JSON.parse(String(init.body)) });
+      if (answer) return answer();
       return new Response(JSON.stringify({ seriesId: 'x', timeZone: 'Europe/Madrid', total: 1, available: 1, requested: 1, dates: [occurrence], created: [{ id: 's1', ...occurrence }], skipped: [] }), { status: 200 });
     }
+    if (path.startsWith('/sessions?')) loads.push(path);
     return new Response(JSON.stringify(path.startsWith('/patients') ? { data: [patient], total: 1 } : { data: [], total: 0 }), { status: 200 });
   };
   view = mount(<AgendaPage />);
@@ -105,5 +109,46 @@ describe('Programar una cita', () => {
     await writeTime('1125');
     await submit();
     expect(posts).toEqual([{ path: '/sessions', body: expect.objectContaining({ startsAt: new Date('2027-01-05T11:25').toISOString() }) }]);
+  });
+
+  /** Texto del formulario: el aviso tiene que estar dentro, no en la cabecera de la agenda. */
+  const formText = () => { const read = (node: any): string => (typeof node === 'string' ? node : node.children.map(read).join(' ')); return read(view.find('form')); };
+  const patientChosen = () => view.find('select', (p) => p.name === 'patientId').props.value;
+
+  it('si se corta la conexión, lo dice junto al botón, conserva el formulario y recarga la agenda', async () => {
+    answer = () => { throw new TypeError('Failed to fetch'); };
+    loads = [];
+    await submit();
+    expect(formText()).toContain('No sabemos si la cita se ha guardado. Mira la agenda antes de repetir.');
+    expect(view.text()).not.toMatch(/Failed to fetch|se ha creado correctamente/);
+    expect(patientChosen()).toBe('p1');
+    expect(startsAt()).toBe('2027-01-05T09:05');
+    expect(loads).toHaveLength(1);
+    // Repetir y que salga bien quita el aviso.
+    answer = null;
+    await submit();
+    expect(view.text()).toContain('La sesión se ha creado correctamente.');
+    expect(view.text()).not.toContain('No sabemos si');
+  });
+
+  it('sin confirmar, enseña la semana de esa cita, que es donde hay que mirar', async () => {
+    await nextWeek(); await nextWeek();
+    answer = () => new Response('{"message":"Internal server error"}', { status: 500 });
+    loads = [];
+    await submit();
+    expect(loads).toHaveLength(1);
+    expect(decodeURIComponent(loads[0])).toContain(`from=${new Date(2027, 0, 4).toISOString()}`);
+    expect(startsAt()).toBe('2027-01-05T09:05');
+    expect(formText()).toContain('No sabemos si la cita se ha guardado.');
+  });
+
+  it('un rechazo (horario ocupado) se lee junto al botón tal cual, sin recargar', async () => {
+    answer = () => new Response('{"message":"Ese horario ya está ocupado."}', { status: 409 });
+    loads = [];
+    await submit();
+    expect(formText()).toContain('Ese horario ya está ocupado.');
+    expect(formText()).not.toContain('No sabemos si');
+    expect(loads).toEqual([]);
+    expect(patientChosen()).toBe('p1');
   });
 });

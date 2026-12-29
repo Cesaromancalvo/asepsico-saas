@@ -9,6 +9,7 @@ import PortalBooking from '@/components/PortalBooking';
 import { PORTAL_SESSION_EVENT } from '@/lib/booking-client';
 import { logoutPortal } from '@/lib/portal-logout';
 import { formatShortDateTime } from '@/lib/date-format';
+import { orConnectionError, serverErrorMessage } from '@/lib/connection';
 import { isCsrfRejection } from '@/lib/csrf';
 import { announceLogout, csrfCookie, forgetOwner, noteOwner, portalOwner, sameOwner } from '@/lib/session-owner';
 import { forgetLandedKey, LANDED, LANDED_EARLIER, markUnconfirmed, REPEAT_IS_SAFE, sendKeyHeader, type SendKeys } from '@/lib/send-key';
@@ -24,7 +25,7 @@ type PortalTask={id:string;title:string;instructions?:string;status:'PENDING'|'I
 type Dashboard={accessorType?:string;patient:{id?:string;firstName:string;lastName:string};sessions:any[];tasks:PortalTask[];consents:any[];invoices:any[];resources:Array<{id:string;sharedAt:string;resource:{id:string;title:string;description?:string;type:'LINK'|'FILE';category:string;url?:string;fileName?:string}}> ;mustChangePassword:boolean};
 const money=(c:number,cur='EUR')=>new Intl.NumberFormat('es-ES',{style:'currency',currency:cur}).format(c/100);
 function csrf(){return decodeURIComponent(csrfCookie('portal')??'')}
-async function readJson(response:Response){return response.json().catch(()=>({}));}
+async function readJson(response:Response,writing=true){const body=await response.json().catch(()=>({}));return response.ok?body:{...body,message:serverErrorMessage(body.message,response.status,writing)}}
 /**
  * Todo lo que se envía desde el portal. Si en este navegador ha entrado otro paciente, no sale (la página se
  * recarga); si no hay respuesta, se dice y lo escrito sigue en pantalla. Sin su cookie CSRF hay que volver a
@@ -69,18 +70,18 @@ export default function PortalPage(){
 
  async function load(){
   const asked=csrfCookie('portal');
-  const dashboard=await fetch(`${API}/portal/dashboard`,{credentials:'include'});
+  const dashboard=await orConnectionError(fetch(`${API}/portal/dashboard`,{credentials:'include'}));
   if(dashboard.status===401){if(data)setExpired(true);else router.replace('/portal/login');return}
-  const body=await readJson(dashboard);
+  const body=await readJson(dashboard,false);
   if(!dashboard.ok)throw new Error(body.message||'No se pudo cargar el portal');
   noteOwner(portalOwner(body),asked,'portal');
   setData(body);
   if(!body.mustChangePassword){
-   const [notifications,messages]=await Promise.all([
+   const [notifications,messages]=await orConnectionError(Promise.all([
     fetch(`${API}/portal/notifications`,{credentials:'include'}),
     fetch(`${API}/portal/messages`,{credentials:'include'}),
-   ]);
-   if(notifications.ok)setItems(await notifications.json());
+   ]));
+   if(notifications.ok)setItems(await orConnectionError(notifications.json()));
    if(messages.ok){try{showConversation(await messages.json())}catch{setConversation(null)}}
   }
  }

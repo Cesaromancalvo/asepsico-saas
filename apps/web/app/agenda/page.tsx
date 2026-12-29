@@ -15,6 +15,7 @@ import Sidebar from '../../components/Sidebar';
 import { DateField, HeldTimeNotice, TimeField } from '@/components/DateTimeFields';
 import Icon, { IconName } from '../../components/Icon';
 import { api } from '@/lib/api';
+import { isUnconfirmed } from '@/lib/clinical-history';
 import { isStaffWithProcessAccess, processLabel, useViewer } from '@/lib/clinical';
 import { queryId, sessionHref } from '@/lib/routes';
 import RescheduleSessionForm from '@/components/RescheduleSessionForm';
@@ -152,6 +153,8 @@ const MODALITY_LABELS: Record<TherapyModality, string> = {
   ONLINE: 'Online',
   HYBRID: 'Híbrida',
 };
+
+const UNCONFIRMED_SESSION = 'No sabemos si la cita se ha guardado. Mira la agenda antes de repetir.';
 
 function startOfWeek(date: Date) {
   const result = new Date(date);
@@ -303,6 +306,11 @@ export default function AgendaPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  /** Fallo al crear una cita suelta: se lee junto al botón, no arriba. No lo borra recargar la agenda. */
+  const [createError, setCreateError] = useState('');
+  const createErrorRef = useRef<HTMLParagraphElement>(null);
+  const showAfterLoad = useRef(false);
+  const errorRef = useRef<HTMLDivElement>(null);
   const [successMessage, setSuccessMessage] =
     useState('');
   // Citas que se repiten: opciones, vista previa de las fechas y resultado de la última operación.
@@ -453,6 +461,15 @@ export default function AgendaPage() {
     }
     setRequestedPatientId('');
   }, [requestedPatientId, patients, loading]);
+
+  // El aviso de «Crear» se ve entero, también después de que la agenda recargada mueva la página.
+  const showCreateError = () => createErrorRef.current?.scrollIntoView({ block: 'nearest' });
+  useEffect(() => { if (createError) showCreateError(); }, [createError]);
+  useEffect(() => {
+    if (loading || !showAfterLoad.current) return;
+    showAfterLoad.current = false;
+    showCreateError();
+  }, [loading]);
 
   // Al abrir un formulario, se lleva a la vista (en el móvil queda por encima de la semana).
   useEffect(() => {
@@ -633,6 +650,7 @@ export default function AgendaPage() {
     setNewSessionOpen(false);
     setSelectedPatientId('');
     setError('');
+    setCreateError('');
     setSuccessMessage('');
   }
 
@@ -665,12 +683,12 @@ export default function AgendaPage() {
     ) as SessionType;
 
     if (!patientId) {
-      setError('Selecciona un paciente.');
+      setCreateError('Selecciona un paciente.');
       return;
     }
 
     if (!startsAtValue) {
-      setError(
+      setCreateError(
         'Selecciona la fecha y hora de inicio.',
       );
       return;
@@ -680,7 +698,7 @@ export default function AgendaPage() {
       Number.isNaN(duration) ||
       duration <= 0
     ) {
-      setError(
+      setCreateError(
         'La duración de la sesión no es válida.',
       );
       return;
@@ -691,7 +709,7 @@ export default function AgendaPage() {
     );
 
     if (!patient) {
-      setError(
+      setCreateError(
         'El paciente seleccionado no es válido.',
       );
       return;
@@ -703,7 +721,7 @@ export default function AgendaPage() {
     const startsAt = new Date(startsAtValue);
 
     if (Number.isNaN(startsAt.getTime())) {
-      setError(
+      setCreateError(
         'La fecha de inicio no es válida.',
       );
       return;
@@ -761,6 +779,7 @@ export default function AgendaPage() {
     try {
       setSaving(true);
       setError('');
+      setCreateError('');
       setSuccessMessage('');
 
       await api('/sessions', {
@@ -777,12 +796,17 @@ export default function AgendaPage() {
       );
 
       await loadAgenda();
-    } catch (createError) {
-      setError(
-        createError instanceof Error
-          ? createError.message
-          : 'No se pudo crear la sesión.',
-      );
+    } catch (err) {
+      if (!isUnconfirmed(err)) {
+        setCreateError(err instanceof Error && err.message ? err.message : 'No se pudo crear la sesión.');
+        return;
+      }
+      setCreateError(UNCONFIRMED_SESSION);
+      showAfterLoad.current = true;
+      // Se deja a la vista la semana de esa cita, recién cargada: es donde hay que mirar.
+      const week = startOfWeek(startsAt);
+      if (week.getTime() !== shownWeek.current.weekStart.getTime()) setWeekStart(week);
+      else await loadAgenda();
     } finally {
       setSaving(false);
     }
@@ -809,11 +833,16 @@ export default function AgendaPage() {
 
       await loadAgenda();
     } catch (closeError) {
+      if (isUnconfirmed(closeError)) await loadAgenda();
       setError(
-        closeError instanceof Error
-          ? closeError.message
-          : 'No se pudo actualizar la sesión.',
+        isUnconfirmed(closeError)
+          ? 'No sabemos si el cambio de la cita se ha guardado. Mira cómo está en la agenda antes de repetirlo.'
+          : closeError instanceof Error
+            ? closeError.message
+            : 'No se pudo actualizar la sesión.',
       );
+      // La cita puede estar mucho más abajo que el aviso.
+      setTimeout(() => errorRef.current?.scrollIntoView({ block: 'center' }), 0);
     }
   }
 
@@ -1118,6 +1147,7 @@ export default function AgendaPage() {
 
         {error && (
           <div
+            ref={errorRef}
             className="dashboard-card agenda-error"
             role="alert"
           >
@@ -1236,6 +1266,7 @@ export default function AgendaPage() {
                     if (!selectedPatientId && drafts['']) setDrafts({ [chosen]: drafts[''] });
                     setSelectedPatientId(chosen);
                     setError('');
+                    setCreateError('');
                     setSuccessMessage('');
                   }}
                 >
@@ -1487,6 +1518,12 @@ export default function AgendaPage() {
                   <p className="cp-note" role="status">
                     {previewStale && !seriesError ? 'Has cambiado los datos. Vuelve a ver las fechas antes de crear las citas.' : ''}
                   </p>
+                </div>
+              )}
+
+              {!repeat && createError && (
+                <div className="agenda-form-notes cp-feedback">
+                  <p ref={createErrorRef} className="agenda-error" role="alert">{createError}</p>
                 </div>
               )}
 
