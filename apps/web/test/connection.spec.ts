@@ -40,6 +40,15 @@ describe('sin respuesta de la API', () => {
   });
 });
 
+it('el límite de peticiones se dice en español, también en el portal; el mensaje propio de la API se respeta', async () => {
+  g.fetch = async () => new Response('{"message":"ThrottlerException: Too Many Requests"}', { status: 429 });
+  for (const run of [() => api('/patients'), () => api('/auth/login', { method: 'POST' }), () => portalOptions()]) {
+    expect((await caught(run())).message).toBe('Demasiadas peticiones seguidas. Espera un minuto y vuelve a intentarlo.');
+  }
+  g.fetch = async () => new Response('{"message":"Demasiados intentos fallidos. Espera 5 minutos."}', { status: 429 });
+  expect((await caught(api('/auth/login', { method: 'POST' }))).message).toBe('Demasiados intentos fallidos. Espera 5 minutos.');
+});
+
 it('el aviso de sesión caducada va en el diálogo modal de encima, no en uno abierto sin tapar la página', () => {
   const dialog = (name: string, modal: boolean) => ({ name, matches: (selector: string) => selector === ':modal' && modal });
   const page = (...open: unknown[]) => ({ querySelectorAll: () => open }) as any;

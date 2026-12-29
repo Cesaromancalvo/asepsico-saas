@@ -179,3 +179,13 @@ it.each(PAGES)('%s: un envío normal, o rechazado, no saca el aviso', async (are
   expect(view.text()).not.toMatch(/sí se envió|cerrada$/);
   expect(inBox()).toBe('');
 });
+
+it('portal: el límite de peticiones se dice en español junto al botón y conserva el texto', async () => {
+  const { view, write, submit, settle, inBox } = await openBox('portal', <PortalPage />);
+  await write('Hola');
+  answer = () => new Response('{"message":"ThrottlerException: Too Many Requests"}', { status: 429 });
+  submit(); await settle();
+  expect(view.text()).toContain('Demasiadas peticiones seguidas. Espera un minuto y vuelve a intentarlo.');
+  expect(view.text()).not.toContain('Throttler');
+  expect(inBox()).toBe('Hola');
+});

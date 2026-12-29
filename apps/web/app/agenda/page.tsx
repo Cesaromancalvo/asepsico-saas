@@ -395,10 +395,16 @@ export default function AgendaPage() {
   // recarga tras guardar puede empezar cuando ya se está viendo otra semana.
   const shownWeek = useRef({ weekStart, weekEnd });
   shownWeek.current = { weekStart, weekEnd };
+  const formOpen = useRef(false);
+  formOpen.current = newSessionOpen || Boolean(reschedulingId);
   const loadTurn = useRef(0);
 
-  /** Carga la semana en pantalla. Solo cuenta la última petición, también para el error y el «Cargando». */
-  async function loadAgenda() {
+  /**
+   * Carga la semana en pantalla. Solo cuenta la última petición, también para el error y el «Cargando».
+   * Devuelve si se ha podido cargar. Con `background`, la sesión caducada no lleva a la entrada: se avisa y se
+   * sigue aquí. Es lo normal con un formulario abierto, para no perder lo escrito.
+   */
+  async function loadAgenda(background = formOpen.current): Promise<boolean> {
     const turn = ++loadTurn.current;
     const { weekStart: from, weekEnd: to } = shownWeek.current;
     try {
@@ -410,23 +416,29 @@ export default function AgendaPage() {
         await Promise.all([
           api<Page<Patient>>(
             '/patients?status=ACTIVE&pageSize=100',
+            {},
+            { background },
           ),
           api<Page<Session>>(
             `/sessions?from=${from.toISOString()}&to=${to.toISOString()}&pageSize=100`,
+            {},
+            { background },
           ),
         ]);
 
-      if (turn !== loadTurn.current) return;
+      if (turn !== loadTurn.current) return true;
       setPatients(patientsPage.data);
       setSessions(sessionsPage.data);
+      return true;
     } catch (loadError) {
-      if (turn !== loadTurn.current) return;
+      if (turn !== loadTurn.current) return true;
       setLoadFailed(true);
       setError(
         loadError instanceof Error
           ? loadError.message
           : 'No se pudo cargar la agenda.',
       );
+      return false;
     } finally {
       if (turn === loadTurn.current) setLoading(false);
     }
@@ -833,10 +845,12 @@ export default function AgendaPage() {
 
       await loadAgenda();
     } catch (closeError) {
-      if (isUnconfirmed(closeError)) await loadAgenda();
+      const updated = !isUnconfirmed(closeError) || await loadAgenda(true);
       setError(
         isUnconfirmed(closeError)
-          ? 'No sabemos si el cambio de la cita se ha guardado. Mira cómo está en la agenda antes de repetirlo.'
+          ? updated
+            ? 'No sabemos si el cambio de la cita se ha guardado. Mira cómo está en la agenda antes de repetirlo.'
+            : 'No sabemos si el cambio de la cita se ha guardado, y la agenda no se ha podido actualizar. Pulsa «Reintentar» y mira cómo está antes de repetirlo.'
           : closeError instanceof Error
             ? closeError.message
             : 'No se pudo actualizar la sesión.',

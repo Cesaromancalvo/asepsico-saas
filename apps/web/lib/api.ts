@@ -1,4 +1,4 @@
-import { MAYBE_SAVED, NO_CONNECTION, orConnectionError, serverErrorMessage } from './connection';
+import { MAYBE_SAVED, NO_CONNECTION, orConnectionError, readableMessage } from './connection';
 import { isCsrfRejection } from './csrf';
 import { currentPath, loginHref, skipsLoginRedirect, sessionEndedLoginHref, termsHref } from './login-redirect';
 import { sameOwner } from './session-owner';
@@ -254,11 +254,7 @@ export async function api<T>(path: string, init: RequestInit = {}, options: ApiO
   if (!response.ok) {
     const body = (await response.clone().json().catch(() => ({}))) as Record<string, unknown>;
     const { message: apiMessage, code } = await readError(response);
-    let message = serverErrorMessage(apiMessage, response.status, saves(path, init)) ?? 'Error de conexión';
-    // El límite genérico por IP (Throttler) responde en inglés; el del MFA ya trae su texto.
-    if (response.status === 429 && message.startsWith('ThrottlerException')) {
-      message = 'Demasiadas peticiones seguidas. Espera un minuto y vuelve a intentarlo.';
-    }
+    const message = readableMessage(apiMessage, response.status, saves(path, init)) ?? 'Error de conexión';
     redirectToTermsIfRequired(response.status, code);
     if (!NO_REFRESH_PATHS.has(path)) redirectToLoginIfRevoked(response.status, code);
     if (sessionLost && code !== SESSION_REVOKED && handlesLostSession()) {

@@ -9,7 +9,7 @@ import PortalBooking from '@/components/PortalBooking';
 import { PORTAL_SESSION_EVENT } from '@/lib/booking-client';
 import { logoutPortal } from '@/lib/portal-logout';
 import { formatShortDateTime } from '@/lib/date-format';
-import { orConnectionError, serverErrorMessage } from '@/lib/connection';
+import { orConnectionError, readableMessage } from '@/lib/connection';
 import { isCsrfRejection } from '@/lib/csrf';
 import { announceLogout, csrfCookie, forgetOwner, noteOwner, portalOwner, sameOwner } from '@/lib/session-owner';
 import { forgetLandedKey, LANDED, LANDED_EARLIER, markUnconfirmed, REPEAT_IS_SAFE, sendKeyHeader, type SendKeys } from '@/lib/send-key';
@@ -25,7 +25,7 @@ type PortalTask={id:string;title:string;instructions?:string;status:'PENDING'|'I
 type Dashboard={accessorType?:string;patient:{id?:string;firstName:string;lastName:string};sessions:any[];tasks:PortalTask[];consents:any[];invoices:any[];resources:Array<{id:string;sharedAt:string;resource:{id:string;title:string;description?:string;type:'LINK'|'FILE';category:string;url?:string;fileName?:string}}> ;mustChangePassword:boolean};
 const money=(c:number,cur='EUR')=>new Intl.NumberFormat('es-ES',{style:'currency',currency:cur}).format(c/100);
 function csrf(){return decodeURIComponent(csrfCookie('portal')??'')}
-async function readJson(response:Response,writing=true){const body=await response.json().catch(()=>({}));return response.ok?body:{...body,message:serverErrorMessage(body.message,response.status,writing)}}
+async function readJson(response:Response,writing=true){const body=await response.json().catch(()=>({}));return response.ok?body:{...body,message:readableMessage(body.message,response.status,writing)}}
 /**
  * Todo lo que se envía desde el portal. Si en este navegador ha entrado otro paciente, no sale (la página se
  * recarga); si no hay respuesta, se dice y lo escrito sigue en pantalla. Sin su cookie CSRF hay que volver a

@@ -11,6 +11,7 @@ jest.mock('@/lib/clinical', () => ({
 }));
 
 import AgendaPage from '../app/agenda/page';
+import { resetSessionRedirectForTests } from '../lib/api';
 import { mount } from './mini-render';
 
 const globals = globalThis as any;
@@ -23,16 +24,23 @@ const occurrence = { date: '2027-01-12', startsAt: '2027-01-12T09:00:00.000Z', e
 let view: ReturnType<typeof mount>;
 let posts: { path: string; body: any }[];
 let clock: number;
+/** Al cerrar una cita se corta esa petición, o se queda sin red también la recarga. */
+let closing: 'solo esa' | 'todo';
 let loads: string[];
+let expired: boolean;
+let offline: boolean;
+let assign: jest.Mock;
+let week: any[];
 let answer: (() => Response) | null;
 
 beforeEach(async () => {
-  posts = []; loads = []; answer = null;
+  resetSessionRedirectForTests();
+  posts = []; loads = []; answer = null; expired = false; offline = false; assign = jest.fn(); week = [];
   clock = new Date(2027, 0, 5, 9, 2).getTime(); // martes
   jest.useFakeTimers({ now: clock, doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask', 'setTimeout', 'setInterval', 'performance'] });
   const nothing = () => undefined;
   globals.window = {
-    innerWidth: 1440, innerHeight: 900, location: { search: '?new=true', pathname: '/agenda/' }, history: { replaceState: nothing },
+    innerWidth: 1440, innerHeight: 900, location: { search: '?new=true', pathname: '/agenda/', assign }, confirm: () => true, dispatchEvent: () => true, history: { replaceState: nothing },
     matchMedia: () => ({ matches: false, addEventListener: nothing, removeEventListener: nothing }),
     addEventListener: nothing, removeEventListener: nothing, setInterval: () => 0, clearInterval: nothing, setTimeout: () => 0, clearTimeout: nothing,
     requestAnimationFrame: () => 0, cancelAnimationFrame: nothing,
@@ -49,13 +57,17 @@ beforeEach(async () => {
   };
   globals.fetch = async (url: string, init?: RequestInit) => {
     const path = String(url).replace(/^.*\/v1/, '');
+    if (path === '/auth/refresh') return new Response('{}', { status: 401 });
     if (init?.method === 'POST') {
       posts.push({ path, body: JSON.parse(String(init.body)) });
       if (answer) return answer();
       return new Response(JSON.stringify({ seriesId: 'x', timeZone: 'Europe/Madrid', total: 1, available: 1, requested: 1, dates: [occurrence], created: [{ id: 's1', ...occurrence }], skipped: [] }), { status: 200 });
     }
+    if (init?.method === 'PATCH') { offline = offline || closing === 'todo'; throw new TypeError('Failed to fetch'); }
     if (path.startsWith('/sessions?')) loads.push(path);
-    return new Response(JSON.stringify(path.startsWith('/patients') ? { data: [patient], total: 1 } : { data: [], total: 0 }), { status: 200 });
+    if (expired) return new Response('{"message":"Unauthorized"}', { status: 401 });
+    if (offline) throw new TypeError('Failed to fetch');
+    return new Response(JSON.stringify(path.startsWith('/patients') ? { data: [patient], total: 1 } : { data: week, total: week.length }), { status: 200 });
   };
   view = mount(<AgendaPage />);
   await view.settle();
@@ -150,5 +162,33 @@ describe('Programar una cita', () => {
     expect(formText()).not.toContain('No sabemos si');
     expect(loads).toEqual([]);
     expect(patientChosen()).toBe('p1');
+  });
+
+  it.each([['la misma semana', 0], ['otra semana', 2]])('sin respuesta y con la sesión caducada (%s): no va a la entrada y conserva lo escrito', async (_name, weeks) => {
+    for (let i = 0; i < weeks; i += 1) await nextWeek();
+    answer = () => { expired = true; throw new TypeError('Failed to fetch'); };
+    loads = [];
+    await submit();
+    expect(loads.length).toBeGreaterThan(0);
+    expect(assign).not.toHaveBeenCalled();
+    expect(formText()).toContain('No sabemos si la cita se ha guardado.');
+    expect(patientChosen()).toBe('p1');
+    expect(startsAt()).toBe('2027-01-05T09:05');
+  });
+
+  it.each([
+    ['solo esa', 'No sabemos si el cambio de la cita se ha guardado. Mira cómo está en la agenda antes de repetirlo.'],
+    ['todo', 'No sabemos si el cambio de la cita se ha guardado, y la agenda no se ha podido actualizar. Pulsa «Reintentar»'],
+  ])('cerrar una cita sin respuesta (se corta: %s)', async (cut, text) => {
+    closing = cut as typeof closing;
+    week = [{ id: 's9', startsAt: '2027-01-04T09:00:00.000Z', endsAt: '2027-01-04T09:50:00.000Z', status: 'SCHEDULED', type: 'INDIVIDUAL', therapistId: 't1', therapist: { id: 't1', firstName: 'Marta', lastName: 'Ficticia' }, patient: { id: 'p1', firstName: 'Lucía', lastName: 'Inventada' }, patientId: 'p1' }];
+    await nextWeek();
+    view.find('button', (props) => props['aria-label'] === 'Semana anterior').props.onClick();
+    await view.settle();
+    view.find('button', (props) => props.className === 'appt-complete').props.onClick();
+    await view.settle();
+    expect(view.text()).toContain(text);
+    expect(view.text().includes('Reintentar')).toBe(cut === 'todo');
+    expect(view.text()).not.toMatch(/Failed to fetch/);
   });
 });

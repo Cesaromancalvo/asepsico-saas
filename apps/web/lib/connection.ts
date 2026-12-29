@@ -24,8 +24,12 @@ export async function orConnectionError<T>(pending: Promise<T>, message?: string
   }
 }
 
-/** Los fallos internos llegan de la API como «Internal server error». */
-export function serverErrorMessage(message: string | undefined, status: number, writing: boolean): string | undefined {
+/**
+ * Textos genéricos del servidor, que llegan en inglés: los fallos internos («Internal server error») y el límite
+ * de peticiones por IP («ThrottlerException…»). Los mensajes propios de la API se dejan tal cual.
+ */
+export function readableMessage(message: string | undefined, status: number, writing: boolean): string | undefined {
+  if (status === 429) return !message || message.startsWith('ThrottlerException') ? 'Demasiadas peticiones seguidas. Espera un minuto y vuelve a intentarlo.' : message;
   if (status < 500 || (message && !/^(internal server error|bad gateway|service unavailable|gateway timeout)$/i.test(message))) return message;
   return `Ha habido un problema en AsePsico. ${writing ? 'Comprueba si el cambio se ha guardado antes de repetirlo.' : 'Vuelve a intentarlo en un momento.'}`;
 }
