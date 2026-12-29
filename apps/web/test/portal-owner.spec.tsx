@@ -26,7 +26,7 @@ beforeEach(async () => {
   session = { id: 'ana', type: 'PATIENT', csrf: 'c1' }; sent = []; reload = jest.fn();
   g.window = { location: { pathname: '/portal/', reload }, addEventListener: (type: string, fn: () => void) => { listeners[type] = fn; }, removeEventListener: () => undefined, dispatchEvent: (event: Event) => { listeners[event.type]?.(); return true; } };
   listeners = {};
-  g.document = { documentElement: { style: {} }, get cookie() { return `csrf_token=${session.csrf}`; }, getElementById: () => ({ value: 'Escrito por Ana' }) };
+  g.document = { documentElement: { style: {} }, get cookie() { return `portal_csrf_token=${session.csrf}`; }, getElementById: () => ({ value: 'Escrito por Ana' }) };
   g.FormData = class { get() { return 'Escrito por Ana'; } };
   g.fetch = async (url: string, init: RequestInit = {}) => {
     const path = url.replace(/^.*\/v1/, '');

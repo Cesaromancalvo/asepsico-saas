@@ -20,12 +20,11 @@ type Area = 'staff' | 'portal';
 
 /**
  * El portal tiene su cookie, `portal_csrf_token`: así cerrar una sesión no deja a la otra sin poder guardar.
- * Las sesiones del portal abiertas antes de tenerla usan todavía la común.
  */
 export function csrfCookie(from: Area = 'staff'): string | null {
   if (typeof document === 'undefined') return null;
-  const read = (name: string) => document.cookie?.match(new RegExp(`(?:^|; )${name}=([^;]+)`))?.[1] ?? null;
-  return (from === 'portal' ? read('portal_csrf_token') : null) ?? read('csrf_token');
+  const name = from === 'portal' ? 'portal_csrf_token' : 'csrf_token';
+  return document.cookie?.match(new RegExp(`(?:^|; )${name}=([^;]+)`))?.[1] ?? null;
 }
 
 let area: Area = 'staff';
