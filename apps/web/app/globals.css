@@ -717,6 +717,19 @@
 .portal-messages { grid-column: 1 / -1; }
 .portal-message-stream { max-height: 420px; overflow: auto; display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
 @media (max-width: 900px) { .messages-layout { grid-template-columns: minmax(0, 1fr); } .messages-list { max-height: 280px; } .thread-header { flex-direction: column; } .message-bubble { max-width: 90%; } }
+/* Lista y conversación no caben a la vez: se ve una u otra (mismo corte que ONE_PANE en messages/page.tsx). */
+.thread-back, .thread-opening { display: none; }
+.messages-list:focus, .thread-header h2:focus, .message-thread .empty-state strong:focus { outline: none; }
+@media (max-width: 900px) {
+  .messages-layout { min-height: 0; align-content: start; gap: 12px; }
+  .messages-list { max-height: none; overflow: visible; }
+  .message-thread { min-height: 0; }
+  .messages-page:not(.conversation-open) .message-thread, .conversation-opening .message-thread, .conversation-open .messages-list { display: none; }
+  .conversation-open > .page-header { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .thread-back { display: inline-flex; min-height: 44px; align-items: center; justify-self: start; gap: 8px; padding: 0 12px 0 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--violet-ink); font: inherit; font-weight: 600; cursor: pointer; }
+  .thread-back:focus-visible { outline: 3px solid rgba(112, 100, 210, .45); }
+  .thread-opening { display: block; margin: 0; padding: 18px 4px; }
+}
 
 /* Sprint 13: dashboard profesional y onboarding */
 .dashboard-loading,.dashboard-error{padding:34px}.dashboard-error h1{margin-top:0}.onboarding-card{display:grid;grid-template-columns:minmax(0,.85fr) minmax(320px,1.15fr);gap:28px;padding:24px;margin-bottom:20px;background:var(--surface)}

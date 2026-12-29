@@ -494,6 +494,100 @@ describe('Mensajes con respuestas desordenadas', () => {
     });
   });
 
+  describe('estado de la conversación', () => {
+    const show = async (extra: object) => {
+      await open();
+      await pending('/messages/a').answer({ ...thread('a'), ...extra });
+    };
+
+    it.each([true, false])('cerrada: no dice si el paciente puede responder ni deja cambiarlo (patientCanReply: %s)', async (patientCanReply) => {
+      await show({ status: 'CLOSED', patientCanReply });
+      expect(shown()).toContain('Conversación cerrada');
+      expect(shown()).not.toMatch(/puede responder|bloqueadas|Bloquear respuestas|Permitir respuestas/);
+      expect(shown()).toContain('Reabrir conversación');
+    });
+
+    it('abierta: lo dice y deja cambiarlo', async () => {
+      await show({ patientCanReply: true });
+      expect(shown()).toContain('Conversación abierta · El paciente puede responder');
+      expect(shown()).toContain('Bloquear respuestas');
+    });
+
+    it('abierta con las respuestas bloqueadas: lo dice y deja permitirlas', async () => {
+      await show({ patientCanReply: false });
+      expect(shown()).toContain('Conversación abierta · Respuestas del paciente bloqueadas');
+      expect(shown()).toContain('Permitir respuestas');
+    });
+  });
+
+  describe('en el móvil se ve la lista o la conversación', () => {
+    const page = () => String(view.find('main').props.className).split(' ');
+    const back = async () => { view.find('button', (p) => p.className === 'thread-back').props.onClick(); await view.settle(); };
+
+    it('desde la ficha se ve la conversación desde el principio, sin pasar por la lista', async () => {
+      await open(`?patientId=${P('a')}`);
+      expect(page()).toEqual(expect.arrayContaining(['conversation-open', 'conversation-opening']));
+      expect(shown()).toContain('Cargando conversación…');
+      await pending(`/patients/${P('a')}/conversation`, 'POST').answer({ id: 'a', status: 'OPEN' });
+      await pending('/messages/a').answer(thread('a'));
+      expect(page()).toContain('conversation-open');
+      expect(page()).not.toContain('conversation-opening');
+    });
+
+    it('sin elegir ninguna se ve la lista, y al volver a ella se conserva lo escrito', async () => {
+      mockSearch = '';
+      view = mount(<MessagesPage />);
+      await view.settle();
+      expect(page()).toEqual(['messages-page']);
+      await choose('a');
+      await pending('/messages/a').answer(thread('a'));
+      await write('A medias');
+      await back();
+      expect(page()).toEqual(['messages-page']);
+      expect(shown()).not.toContain('HILO-DE-Ana');
+      await choose('a');
+      await pending('/messages/a').answer(thread('a'));
+      expect(draft()).toBe('A medias');
+    });
+
+    it('volver mientras se carga deja la lista: la conversación no se abre después', async () => {
+      await open(`?patientId=${P('a')}`);
+      await back();
+      await pending(`/patients/${P('a')}/conversation`, 'POST').answer({ id: 'a', status: 'OPEN' });
+      expect(page()).toEqual(['messages-page']);
+      expect(calls.some((c) => c.path === '/messages/a')).toBe(false);
+    });
+
+    it('si la conversación de la ficha no se puede cargar, queda la lista con el error', async () => {
+      await open(`?patientId=${P('a')}`);
+      await pending(`/patients/${P('a')}/conversation`, 'POST').answer({ message: 'FALLO-AL-ABRIR' }, 500);
+      expect(page()).toEqual(['messages-page']);
+      expect(shown()).toContain('FALLO-AL-ABRIR');
+    });
+
+    it('al archivarla queda la lista, ya sin su fila aunque la recarga no haya llegado', async () => {
+      await open();
+      await pending('/messages/a').answer(thread('a'));
+      view.find('button', (_p, text) => text === 'Archivar').props.onClick();
+      await view.settle();
+      const reload = globals.fetch;
+      globals.fetch = (url: string, init?: RequestInit) => (init?.method ? reload(url, init) : new Promise(() => undefined));
+      await pending('/messages/a', 'PATCH').answer();
+      expect(page()).toEqual(['messages-page']);
+      expect(() => view.find('button', (p) => p['data-conversation'] === 'a')).toThrow();
+      expect(view.find('button', (p) => p['data-conversation'] === 'b')).toBeTruthy();
+    });
+
+    it('de una archivada también se vuelve a la lista', async () => {
+      await open(`?patientId=${P('a')}`);
+      await pending(`/patients/${P('a')}/conversation`, 'POST').answer({ id: 'a', status: 'ARCHIVED' });
+      expect(page()).toContain('conversation-open');
+      await back();
+      expect(page()).toEqual(['messages-page']);
+      expect(shown()).not.toContain('Conversación archivada');
+    });
+  });
+
   it('el envío lleva el paciente del hilo que se ve; si la API no lo reconoce, conserva el texto y recarga sin repetir', async () => {
     await open();
     await choose('b');

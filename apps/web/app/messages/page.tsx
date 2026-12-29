@@ -47,6 +47,15 @@ function professionalFrom(patient: PatientSummary): string {
   return 'Sin profesional asignado';
 }
 
+/** Hasta este ancho se ve la lista o la conversación, no las dos. El mismo corte que en globals.css. */
+const ONE_PANE = '(max-width: 900px)';
+
+/** Quien ya está en otro sitio de la pantalla (un menú, un aviso) no pierde el foco. */
+function focusIsFree(list: HTMLElement | null) {
+  const active = document.activeElement;
+  return !active || active === document.body || Boolean(list?.contains(active)) || !active.getClientRects().length;
+}
+
 const STATUS_LABEL: Record<Conversation['status'], string> = { OPEN: 'Abierta', CLOSED: 'Cerrada', ARCHIVED: 'Archivada' };
 
 // Mismo formato en la lista, en los metadatos y en cada mensaje: «25 oct 2026, 22:03».
@@ -98,6 +107,11 @@ function Messages() {
   // Lo que hay ahora en pantalla, para lo que termina después de un cambio.
   const now = useRef({ selectedId, search });
   now.current = { selectedId, search };
+  // Para llevar el foco a la conversación o a la lista cuando solo cabe una de las dos (ver `ONE_PANE`).
+  const listRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const shownPane = useRef('');
+  const focusTitle = useRef(false);
 
   /**
    * Pide la lista con la búsqueda actual. No abre ninguna conversación: abrirla la marca como leída. Con
@@ -213,6 +227,11 @@ function Messages() {
   const selected = useMemo(() => conversations.find((c) => c.id === selectedId), [conversations, selectedId]);
   const metadataOnly = selected?.canReadMessages === false && historyRequested !== selectedId;
 
+  /** Lo que hay abierto: una conversación, el aviso de que está archivada o nada. */
+  const pane = selectedId ? `conversation:${selectedId}` : archived ? `archived:${archived.id}` : '';
+  /** Se viene de la ficha o de un aviso y aún no se sabe qué conversación es: en el móvil no se enseña antes la lista. */
+  const opening = !pane && Boolean(requestedPatientId) && loadingList;
+
   // Al cambiar de conversación el hilo anterior desaparece en el mismo pintado, no cuando llegue el otro.
   const thread = selected && !metadataOnly && loaded?.id === selectedId ? loaded : null;
 
@@ -233,6 +252,27 @@ function Messages() {
     }
     void loadThread(selectedId);
   }, [selectedId, selected?.canReadMessages, metadataOnly]);
+
+  // En el móvil la lista y la conversación se sustituyen: el foco va al nombre del paciente al abrir (en
+  // cuanto llega) y vuelve a su fila al cerrar. Con las dos a la vista no se mueve nada.
+  useEffect(() => {
+    const previous = shownPane.current;
+    shownPane.current = pane;
+    if (!window.matchMedia?.(ONE_PANE).matches) { focusTitle.current = false; return; }
+    if (previous !== pane) {
+      focusTitle.current = Boolean(pane);
+      if (!pane) {
+        if (!focusIsFree(listRef.current)) return;
+        const row = listRef.current?.querySelector<HTMLElement>(`[data-conversation="${previous.replace(/^\w+:/, '')}"]`);
+        (row ?? listRef.current)?.focus();
+        return;
+      }
+      window.scrollTo(0, 0);
+    }
+    if (!focusTitle.current || !titleRef.current) return;
+    focusTitle.current = false;
+    if (focusIsFree(listRef.current)) titleRef.current.focus({ preventScroll: true });
+  }, [pane, thread?.id, metadataOnly]);
 
   // Cierre inmediato: `busyId` no se ve hasta el siguiente pintado y un doble clic llegaría antes.
   const writing = useRef(false);
@@ -283,6 +323,8 @@ function Messages() {
     if (!(await write(target, { method: 'PATCH', body: JSON.stringify(patch) }, { failed: 'No se ha guardado el cambio en la conversación', unconfirmed: 'No hemos podido confirmar el cambio en la conversación', link: 'con', check: 'Compruébala antes de repetirlo.', at: 'actions' })).ok) return;
     if (patch.status === 'ARCHIVED') {
       // Sale de la bandeja: si seguía abierta se cierra; si ya se ve otra, no se toca.
+      // Su fila se quita ya, sin esperar a la recarga: si no, el foco iría a una fila a punto de desaparecer.
+      setConversations((current) => current.filter((row) => row.id !== target.id));
       setSelectedId((current) => (current === target.id ? '' : current));
       await loadList(undefined, true).catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron cargar los mensajes'));
       return;
@@ -308,37 +350,41 @@ function Messages() {
   }
 
   const readOnly = thread?.readOnly === true;
+  const isOpen = thread?.status === 'OPEN';
+  const reserved = viewer !== null && !canUseMessages;
 
   return (
     <div className="app-layout">
       <Sidebar />
-      <main className="messages-page">
+      <main className={`messages-page${!reserved && (pane || opening) ? ' conversation-open' : ''}${opening ? ' conversation-opening' : ''}`}>
         <header className="page-header">
           <div><span className="eyebrow">Continuidad entre sesiones</span><h1>Mensajes</h1><p>Comunicación asíncrona y estructurada. No es un canal de urgencias.</p></div>
         </header>
         {error && <div className="agenda-error" role="alert">{error}</div>}
         {threadError && threadError.id !== thread?.id && <div className="agenda-error" role="alert">{threadError.away}</div>}
-        {viewer && !canUseMessages ? (
+        {reserved ? (
           <div className="e1-notice info" role="note"><div><strong>Mensajería reservada al equipo clínico</strong><p>Los mensajes con pacientes solo los gestionan sus profesionales. Si un paciente necesita algo administrativo (citas, cobros), consúltalo con su terapeuta.</p></div></div>
         ) : (
         <section className="messages-layout">
-          <aside className="messages-list" aria-label="Conversaciones">
+          <aside className="messages-list" aria-label="Conversaciones" ref={listRef} tabIndex={-1}>
             <label className="field">Buscar paciente<input value={search} onChange={e => searchFor(e.target.value)} placeholder="Nombre o apellidos" /></label>
             {loadingList && <p className="muted" role="status">Cargando conversaciones…</p>}
-            {conversations.map(c => <button key={c.id} type="button" aria-current={selectedId === c.id ? 'true' : undefined} className={`conversation-row ${selectedId === c.id ? 'active' : ''}`} onClick={() => choose(c.id)}>
+            {conversations.map(c => <button key={c.id} type="button" data-conversation={c.id} aria-current={selectedId === c.id ? 'true' : undefined} className={`conversation-row ${selectedId === c.id ? 'active' : ''}`} onClick={() => choose(c.id)}>
               <strong>{c.patient.firstName} {c.patient.lastName}</strong>
               <ConversationInfo row={c} />
             </button>)}
             {!loadingList && !conversations.length && <div className="empty-state"><strong>No hay conversaciones</strong><p>Las conversaciones se crean desde la ficha del paciente.</p></div>}
           </aside>
+          {(pane || opening) && <button type="button" className="thread-back" onClick={() => choose('')}><span aria-hidden="true">←</span> Todas las conversaciones</button>}
+          {opening && <p className="thread-opening muted" role="status">Cargando conversación…</p>}
           <article className="message-thread" aria-live="polite">
             {archived && !selectedId ? <div className="empty-state">
-              <strong>Conversación archivada</strong>
+              <strong ref={titleRef} tabIndex={-1}>Conversación archivada</strong>
               <p>No aparece en la bandeja, pero conserva su historial. Reábrela para leerla o escribir.</p>
               {reopenError && <p className="agenda-error" role="alert">{reopenError}</p>}
               <button type="button" className="button" disabled={Boolean(busyId)} onClick={() => void reopen()}>{busyId === archived.id ? 'Reabriendo…' : 'Reabrir'}</button>
             </div> : selected && metadataOnly ? <>
-              <header className="thread-header"><div><h2><Link href={patientHref(selected.patient.id)}>{selected.patient.firstName} {selected.patient.lastName}</Link></h2><p>Solo datos de gestión de la conversación</p></div></header>
+              <header className="thread-header"><div><h2 ref={titleRef} tabIndex={-1}><Link href={patientHref(selected.patient.id)}>{selected.patient.firstName} {selected.patient.lastName}</Link></h2><p>Solo datos de gestión de la conversación</p></div></header>
               <div className="e1-notice info" role="note"><div><strong>Solo su terapeuta puede leer los mensajes</strong><p>Puedes ver que la conversación existe, su estado y su última actividad, pero no su contenido.</p></div></div>
               <dl className="e1-meta">
                 <div><dt>Profesional</dt><dd>{professional?.patientId === selected.patient.id ? professional.name : 'Cargando…'}</dd></div>
@@ -347,9 +393,9 @@ function Messages() {
               </dl>
               {viewer?.isClinician && <div className="e1-actions"><p className="muted" style={{ margin: 0 }}>¿Atendiste antes a este paciente? Puedes consultar los mensajes de tu tratamiento, en solo lectura.</p><button type="button" className="button secondary" onClick={openOwnHistory}>Ver mis mensajes anteriores</button></div>}
             </> : !thread ? <div className="empty-state"><strong>{selected && failedId !== selectedId ? 'Cargando conversación…' : 'Selecciona una conversación'}</strong>{!(selected && failedId !== selectedId) && <p>Aquí verás el historial completo.</p>}</div> : <>
-              <header className="thread-header"><div><h2><Link href={patientHref(thread.patient.id)}>{thread.patient.firstName} {thread.patient.lastName}</Link></h2><p>{thread.status === 'OPEN' ? 'Conversación abierta' : 'Conversación cerrada'} · {thread.patientCanReply ? 'El paciente puede responder' : 'Respuestas del paciente bloqueadas'}</p></div>{!readOnly && <div className="thread-actions">
-                <button className="button secondary" disabled={Boolean(busyId)} onClick={() => updateConversation({ patientCanReply: !thread.patientCanReply })}>{thread.patientCanReply ? 'Bloquear respuestas' : 'Permitir respuestas'}</button>
-                <button className="button secondary" disabled={Boolean(busyId)} onClick={() => updateConversation({ status: thread.status === 'OPEN' ? 'CLOSED' : 'OPEN' })}>{thread.status === 'OPEN' ? 'Cerrar conversación' : 'Reabrir conversación'}</button>
+              <header className="thread-header"><div><h2 ref={titleRef} tabIndex={-1}><Link href={patientHref(thread.patient.id)}>{thread.patient.firstName} {thread.patient.lastName}</Link></h2><p>{!isOpen ? 'Conversación cerrada' : thread.patientCanReply ? 'Conversación abierta · El paciente puede responder' : 'Conversación abierta · Respuestas del paciente bloqueadas'}</p></div>{!readOnly && <div className="thread-actions">
+                {isOpen && <button className="button secondary" disabled={Boolean(busyId)} onClick={() => updateConversation({ patientCanReply: !thread.patientCanReply })}>{thread.patientCanReply ? 'Bloquear respuestas' : 'Permitir respuestas'}</button>}
+                <button className="button secondary" disabled={Boolean(busyId)} onClick={() => updateConversation({ status: isOpen ? 'CLOSED' : 'OPEN' })}>{isOpen ? 'Cerrar conversación' : 'Reabrir conversación'}</button>
                 <button className="button secondary" disabled={Boolean(busyId)} onClick={() => { if (window.confirm('La conversación dejará de aparecer en la bandeja, pero conservará su historial. ¿Archivar?')) void updateConversation({ status: 'ARCHIVED' }); }}>Archivar</button>
               </div>}</header>
               {threadError?.id === thread.id && threadError.at === 'actions' && <div className="agenda-error" role="alert">{threadError.text}</div>}
