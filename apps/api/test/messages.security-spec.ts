@@ -8,7 +8,7 @@ const therapist:any={sub:'t1',workspaceId:'w1',role:'THERAPIST'};
 const assistant:any={sub:'a1',workspaceId:'w1',role:'ASSISTANT'};
 
 function mock(team = FAKE_TEAM){
-  return {
+  const p:any={
     workspaceMember:{findMany:fakeMembersFindMany(team)},
     patient:{findFirst:jest.fn()},
     clinicalProcess:{findFirst:jest.fn(),findMany:jest.fn()},
@@ -16,7 +16,9 @@ function mock(team = FAKE_TEAM){
     message:{findMany:jest.fn(),updateMany:jest.fn(),create:jest.fn(),count:jest.fn()},
     notification:{createMany:jest.fn()},
     auditLog:{create:jest.fn()},
-  } as any;
+  };
+  p.$transaction=(run:any)=>run(p);
+  return p;
 }
 
 describe('Structured messages security and persistence',()=>{

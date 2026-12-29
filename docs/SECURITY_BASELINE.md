@@ -132,6 +132,10 @@ datos clínicos reales en producción.
 - Texto de los mensajes: solo sale al abrir el hilo (`GET /messages/:id`), en el del portal y en la respuesta al
   enviar. `GET /messages` y `POST /patients/:patientId/conversation` no lo piden a la base de datos ni lo
   descifran: del último mensaje llevan quién lo escribió, cuándo y si está leído.
+- Envío de mensajes (`POST /messages/:id` y `POST /portal/messages`): mensaje, aviso y auditoría en una
+  transacción. La cabecera opcional `Idempotency-Key` identifica el envío dentro de su espacio, conversación y
+  autor: repetirlo devuelve el mensaje guardado sin otro aviso ni otra anotación, con los mismos permisos que la
+  primera vez, y con otro contenido responde 409 `MESSAGE_KEY_REUSED`. Test: `messages-key-db.security-spec.ts`.
 - Soft delete y auditoría transaccional para altas, modificaciones y archivado de pacientes.
 
 ## Cifrado a nivel de campo (en reposo)
