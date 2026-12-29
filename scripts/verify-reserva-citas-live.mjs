@@ -53,7 +53,8 @@ async function call(jar, path, { method = 'GET', body, csrf = true } = {}) {
   const headers = { 'x-forwarded-for': jar.ip };
   if (jar.size) headers.cookie = cookieHeader(jar);
   if (body !== undefined) headers['content-type'] = 'application/json';
-  if (!['GET', 'HEAD'].includes(method) && csrf && jar.get('csrf_token')) headers['x-csrf-token'] = decodeURIComponent(jar.get('csrf_token'));
+  const token = jar.get(path.startsWith('/portal/') ? 'portal_csrf_token' : 'csrf_token');
+  if (!['GET', 'HEAD'].includes(method) && csrf && token) headers['x-csrf-token'] = decodeURIComponent(token);
   const res = await fetch(API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   capture(res, jar);
   const data = await res.json().catch(() => ({}));
@@ -106,7 +107,7 @@ async function createPatient(owner, label, therapist, portalAdmin) {
   await ok(newJar(), '/public/portal-signup/activate', { method: 'POST', body: { token: activation.token, password, privacyNoticeAcknowledged: true, portalTermsAccepted: true, ...info.notices } });
   const jar = newJar();
   await ok(jar, '/portal/auth/login', { method: 'POST', body: { email, password } });
-  assert(jar.get('portal_access_token') && jar.get('csrf_token'), 'el login del portal debe dejar cookie de sesión y de CSRF');
+  assert(jar.get('portal_access_token') && jar.get('portal_csrf_token'), 'el login del portal debe dejar cookie de sesión y de CSRF');
   return { id: patient.id, email, accountId: account.id, jar };
 }
 

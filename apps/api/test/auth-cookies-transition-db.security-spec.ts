@@ -92,7 +92,7 @@ class BrowserJar {
   header(path: string, host = API_HOST) { return this.matching(host, path).map((c) => `${c.name}=${c.value}`).join('; '); }
   /** Lo que ve document.cookie en la web (app.asepsico.es): sin httpOnly. */
   documentCookie(host = WEB_HOST) { return this.matching(host, '/').filter((c) => !c.httpOnly).map((c) => `${c.name}=${c.value}`).join('; '); }
-  csrfFromWeb() { return decodeURIComponent(this.documentCookie().split('; ').find((x) => x.startsWith('csrf_token='))?.split('=')[1] ?? ''); }
+  csrfFromWeb(name = 'csrf_token') { return decodeURIComponent(this.documentCookie().split('; ').find((x) => x.startsWith(`${name}=`))?.split('=')[1] ?? ''); }
   find(name: string) { this.purge(); return this.cookies.filter((c) => c.name === name); }
 }
 
@@ -114,7 +114,7 @@ describeDb('Transición de cookies de sesión (Domain=.asepsico.es → host-only
     let r = request(app.getHttpServer())[method](path).set('Host', API_HOST).set('Origin', `https://${WEB_HOST}`);
     const cookie = jar.header(path);
     if (cookie) r = r.set('Cookie', cookie);
-    if (csrf) r = r.set('x-csrf-token', jar.csrfFromWeb());
+    if (csrf) r = r.set('x-csrf-token', jar.csrfFromWeb(path.startsWith('/api/v1/portal/') ? 'portal_csrf_token' : 'csrf_token'));
     const res = body === undefined ? await r : await r.send(body);
     jar.store(res.headers['set-cookie']);
     return res;
@@ -223,16 +223,16 @@ describeDb('Transición de cookies de sesión (Domain=.asepsico.es → host-only
     expect(fresh[2].replacedBy).toBeNull();
   });
 
-  it('portal: login con csrf_token antiguo (host-only en api. y con Domain) y mensaje con CSRF sin 403', async () => {
+  it('portal: con otros csrf_token en el navegador, entra, no los toca y escribe con su propia cookie', async () => {
     const jar = new BrowserJar();
-    // csrf_token host-only en api. (de antes de COOKIE_DOMAIN) y otro antiguo con Domain.
+    // Uno host-only en api. (de antes de COOKIE_DOMAIN) y otro con Domain, como el de la sesión profesional.
     jar.preload({ name: 'csrf_token', value: 'csrf-host-only-antiguo', domain: API_HOST, hostOnly: true, path: '/', httpOnly: false, expiresAt: jar.now + 600_000 });
     jar.preload({ name: 'csrf_token', value: 'csrf-domain-antiguo', domain: 'asepsico.es', hostOnly: false, path: '/', httpOnly: false, expiresAt: jar.now + 600_000 });
 
     const login = await send(jar, 'post', '/api/v1/portal/auth/login', { email: PORTAL_EMAIL, password: PORTAL_PASSWORD });
     expect(login.status).toBe(201);
-    expect(jar.find('csrf_token').map((c) => [c.domain, c.hostOnly])).toEqual([['asepsico.es', false]]);
-    expect(jar.csrfFromWeb()).not.toMatch(/antiguo/);
+    expect(jar.find('csrf_token').map((c) => c.value)).toEqual(['csrf-host-only-antiguo', 'csrf-domain-antiguo']);
+    expect(jar.find('portal_csrf_token').map((c) => [c.domain, c.hostOnly])).toEqual([['asepsico.es', false]]);
 
     const msg = await send(jar, 'post', '/api/v1/portal/messages', { body: 'Mensaje ficticio de prueba' }, true);
     expect(msg.status).toBe(201);
