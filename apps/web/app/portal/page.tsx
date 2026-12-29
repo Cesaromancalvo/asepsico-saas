@@ -85,7 +85,9 @@ export default function PortalPage(){
    if(messages.ok){try{showConversation(await messages.json())}catch{setConversation(null)}}
   }
  }
- useEffect(()=>{load().catch(e=>setError(e.message))},[]);
+ /** Lo enviado ya está guardado: si no se puede actualizar la pantalla, se dice y nada más. */
+ const reload=()=>load().catch(e=>setError(e.message));
+ useEffect(()=>{void reload()},[]);
  useEffect(()=>{const on=()=>setExpired(true);window.addEventListener(PORTAL_SESSION_EVENT,on);return()=>window.removeEventListener(PORTAL_SESSION_EVENT,on)},[]);
 
  const portalLogout=useLogout(logoutPortal,()=>{announceLogout('portal');forgetOwner();router.replace('/portal/login')});
@@ -96,7 +98,7 @@ export default function PortalPage(){
   const r=await send('/portal/password','PATCH',{currentPassword:fd.get('currentPassword'),newPassword:next});
   const body=await readJson(r);setBusy(false);
   if(!r.ok){fail(r,body.message||'No se pudo cambiar la contraseña');return}
-  form.reset();setMessage('Contraseña actualizada correctamente.');await load();
+  form.reset();setMessage('Contraseña actualizada correctamente.');await reload();
  }
  async function mark(id:string){
   const r=await send(`/portal/notifications/${id}/read`,'PATCH');
@@ -118,21 +120,21 @@ export default function PortalPage(){
    return;
   }
   if(!r.ok){if(r.status===401)setExpired(true);else setSending({landed:false,text:result.message||'No se pudo enviar el mensaje'});return}
-  sendKeys.current.delete('portal');form.reset();setMessage('Mensaje enviado. Tu profesional lo revisará cuando corresponda.');await load();
+  sendKeys.current.delete('portal');form.reset();setMessage('Mensaje enviado. Tu profesional lo revisará cuando corresponda.');await reload();
  }
 
  async function saveTask(task:PortalTask){
   const el=document.getElementById(`task-response-${task.id}`) as HTMLTextAreaElement|null;
   const patientFeedback=el?.value?.trim()||'';setBusy(true);setError('');setMessage('');
   const r=await send(`/portal/tasks/${task.id}/progress`,'PATCH',{patientFeedback});
-  const body=await readJson(r);setBusy(false);if(!r.ok){fail(r,body.message||'No se pudo guardar el progreso');return false}setMessage('Progreso guardado. Puedes continuar más tarde.');await load();return true;
+  const body=await readJson(r);setBusy(false);if(!r.ok){fail(r,body.message||'No se pudo guardar el progreso');return false}setMessage('Progreso guardado. Puedes continuar más tarde.');await reload();return true;
  }
  async function submitTask(task:PortalTask){
   const el=document.getElementById(`task-response-${task.id}`) as HTMLTextAreaElement|null;
   if(el && el.value.trim()!==String(task.patientFeedback||'').trim()&&!await saveTask(task))return; // sin guardar la respuesta no se entrega
   setBusy(true);setError('');setMessage('');
   const r=await send(`/portal/tasks/${task.id}/submit`,'POST');const body=await readJson(r);setBusy(false);
-  if(!r.ok){fail(r,body.message||'No se pudo entregar la tarea');return}setMessage('Tarea entregada. Tu profesional la revisará.');await load();
+  if(!r.ok){fail(r,body.message||'No se pudo entregar la tarea');return}setMessage('Tarea entregada. Tu profesional la revisará.');await reload();
  }
 
  const again=expired&&<div className="session-expired-banner" role="alert"><p><strong>Tienes que volver a entrar.</strong> Tu sesión se ha cerrado, pero lo que has escrito sigue en esta pantalla. Entra en otra pestaña y vuelve aquí para enviarlo.</p><div className="session-expired-actions"><a className="primary-action" href="/portal/login/" target="_blank" rel="noopener noreferrer">Volver a entrar<span className="sr-only"> (se abre en otra pestaña)</span></a><button type="button" className="search-action" onClick={()=>setExpired(false)}>Ya he entrado</button></div></div>;
