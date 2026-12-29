@@ -710,12 +710,13 @@
 .message-bubble { max-width: 74%; padding: 12px 14px; border-radius: var(--radius-md); background: #f3f4f6; align-self: flex-start; }
 .message-bubble.professional { align-self: flex-end; background: #ede9fe; }
 .message-bubble span, .message-bubble small { display: block; font-size: var(--fs-xs); color: var(--text-soft); }
-.message-bubble p { margin: 5px 0; white-space: pre-wrap; }
+.message-bubble p { margin: 5px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message-composer { border-top: 1px solid var(--border); padding-top: 14px; }
-.message-composer > div { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
+.message-composer > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; align-items: center; }
+.message-composer > div > small { flex: 1 1 160px; }
 .portal-messages { grid-column: 1 / -1; }
 .portal-message-stream { max-height: 420px; overflow: auto; display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
-@media (max-width: 900px) { .messages-layout { grid-template-columns: 1fr; } .messages-list { max-height: 280px; } .thread-header { flex-direction: column; } .message-bubble { max-width: 90%; } }
+@media (max-width: 900px) { .messages-layout { grid-template-columns: minmax(0, 1fr); } .messages-list { max-height: 280px; } .thread-header { flex-direction: column; } .message-bubble { max-width: 90%; } }
 
 /* Sprint 13: dashboard profesional y onboarding */
 .dashboard-loading,.dashboard-error{padding:34px}.dashboard-error h1{margin-top:0}.onboarding-card{display:grid;grid-template-columns:minmax(0,.85fr) minmax(320px,1.15fr);gap:28px;padding:24px;margin-bottom:20px;background:var(--surface)}
@@ -808,6 +809,7 @@ html{scroll-padding-top:var(--demo-banner-height,0px)}
 /* Registrar un pago: importe, método y fecha; la fecha que se va a guardar, justo encima del botón. */
 .payment-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}.payment-fields .field{min-width:0}.payment-fields .field :is(input,select){width:100%;min-width:0;height:50px;min-height:50px}.payment-day{grid-column:1/-1}
 .payment-fields .field select{-webkit-appearance:none;appearance:none;padding-right:34px;background:var(--surface) url('/img/chevron-down.svg') no-repeat right 10px center/20px}
+.payment-fields .field select:disabled{background-color:var(--surface-soft);color:var(--text-soft);opacity:1;cursor:default}
 .payment-day input[type=date]{display:block;-webkit-appearance:none;appearance:none;text-align:left}
 .payment-dialog .reason-dialog-error{margin:0 0 12px}
 .payment-check{display:grid;gap:10px;margin-bottom:12px;padding:12px 14px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);color:var(--ink);font-size:var(--fs-md);line-height:1.5}.payment-check p,.payment-check ul{margin:0;padding:0;list-style:none}.payment-check li{display:flex;justify-content:space-between;gap:12px}.payment-check .button{min-height:44px}.payment-fields input[readonly]{background:var(--surface-soft);color:var(--text-soft)}

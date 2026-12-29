@@ -14,7 +14,7 @@ type Props = {
   timeZone: string;
   /** Fecha con la que se abre (hoy o la última usada). */
   initialDay: string;
-  /** Intento anterior de este cobro que quedó sin respuesta. Sin `checked`, importe y fecha no se cambian. */
+  /** Intento anterior de este cobro que quedó sin respuesta. Sin `checked`, importe, método y fecha no se cambian. */
   unconfirmed?: { input: PaymentInput; checked: boolean };
   /** Vuelve a cargar los pagos del cobro. Devuelve el error, o null si han llegado. */
   onCheck: () => Promise<string | null>;
@@ -120,7 +120,7 @@ export default function PaymentDialog({ charge, timeZone, initialDay, unconfirme
           <input ref={amountRef} inputMode="decimal" autoComplete="off" readOnly={locked} value={amount} aria-describedby={describedBy} onChange={(event) => { setAmount(event.target.value); setError(''); }} />
         </label>
         <label className="field">Método
-          <select value={method} onChange={(event) => setMethod(event.target.value as PaymentInput['method'])}>
+          <select disabled={locked} value={method} onChange={(event) => setMethod(event.target.value as PaymentInput['method'])}>
             {Object.entries(PAYMENT_METHOD_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
@@ -131,7 +131,7 @@ export default function PaymentDialog({ charge, timeZone, initialDay, unconfirme
       {error && <p id={`${id}-error`} className="agenda-error reason-dialog-error" role="alert">{error}</p>}
       {unconfirmed && <div className="payment-check" role="status">
         {locked
-          ? <><p>Para cambiar el importe o la fecha, comprueba antes si se guardó.</p><button type="button" className="button secondary" disabled={busy} onClick={() => void check()}>Comprobar pagos</button></>
+          ? <><p>Para cambiar los datos, comprueba antes si se guardó.</p><button type="button" className="button secondary" disabled={busy} onClick={() => void check()}>Comprobar pagos</button></>
           : <><strong>Pagos que constan en este cobro</strong>{charge.payments.length
             ? <ul>{charge.payments.map((payment) => <li key={payment.id}><span>{formatDay(dayIn(payment.paidAt, timeZone))} · {PAYMENT_METHOD_LABELS[payment.method] ?? payment.method}</span><span>{money(payment.amountCents)}</span></li>)}</ul>
             : <p>Ninguno por ahora.</p>}</>}

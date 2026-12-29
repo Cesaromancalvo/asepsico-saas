@@ -142,7 +142,7 @@ export default function ManagementPage() {
     } finally { setBusy(false); }
   }
 
-  /** «Comprobar pagos»: recarga la lista y, si llega, deja cambiar el importe y la fecha. */
+  /** «Comprobar pagos»: recarga la lista y, si llega, deja cambiar los datos. */
   async function checkPayments(invoiceId: string): Promise<string | null> {
     if (!await load().catch(() => null)) return 'No se han podido cargar los pagos. Comprueba tu conexión e inténtalo de nuevo.';
     setUnconfirmed((all) => ({ ...all, [invoiceId]: all[invoiceId] && { ...all[invoiceId], checked: true } }));
@@ -186,9 +186,11 @@ export default function ManagementPage() {
       const current = (await load().catch(() => null))?.find((row) => row.id === invoice.id);
       const saved = current?.payments.find((payment) => payment.amountCents === amountCents && !before.includes(payment.id) && dayIn(payment.paidAt, timeZone) === day);
       if (saved) { settlePayments(invoice.id); setMessage(already(saved)); return null; }
-      if (isUnconfirmed(e)) {
+      // Un rechazo tampoco aclara nada si había un intento sin confirmar y no se ha podido mirar la lista:
+      // la API rechaza la clave repetida justo cuando ese intento sí se guardó.
+      if (isUnconfirmed(e) || (previous && !current)) {
         setUnconfirmed((all) => ({ ...all, [invoice.id]: { attempt, input: { amountCents, method, day }, before: previous?.before ?? before, checked: Boolean(current) } }));
-        return 'No hemos podido confirmar que el pago se haya registrado. Vuelve a registrarlo con el mismo importe y la misma fecha: si ya se guardó, no se duplicará.';
+        return 'No hemos podido confirmar que el pago se haya registrado. Vuelve a registrarlo sin cambiar los datos: si ya se guardó, no se duplicará.';
       }
       if (current) settlePayments(invoice.id); // rechazado y no está en la lista: esa clave ya no protege nada
       return !(e instanceof Error) || !e.message || /idempotencia/i.test(e.message) ? 'No se ha registrado el pago. Vuelve a registrarlo.' : e.message;

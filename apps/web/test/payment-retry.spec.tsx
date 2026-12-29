@@ -311,3 +311,43 @@ it('si la API rechaza la fecha, se explica dentro del diálogo y sigue abierto',
   await pay('A', '60');
   expect(dialogText()).toContain('La fecha del pago no puede ser posterior a hoy');
 });
+
+const methodField = () => view.find('select', (p) => ['CARD', 'CASH'].includes(p.value));
+
+it('con un intento sin comprobar, el método tampoco se puede cambiar; al comprobarlo, sí', async () => {
+  fail = 'después'; offline = true;
+  await pay('A', '60', 'CASH');
+  expect(methodField().props).toMatchObject({ value: 'CASH', disabled: true });
+  await open('A');
+  expect(methodField().props).toMatchObject({ value: 'CASH', disabled: true });
+  fail = null; offline = false;
+  view.find('button', (_p, text) => text === 'Comprobar pagos').props.onClick();
+  await view.settle();
+  expect(methodField().props.disabled).toBe(false);
+});
+
+it.each([['sin comprobarlo', false], ['después de comprobarlo', true]])('guardado sin respuesta, se repite con otro método (%s), la API lo rechaza y la lista no carga: no dice que no se ha registrado', async (_name, checked) => {
+  fail = 'después'; offline = true;
+  await pay('A', '60');
+  fail = null;
+  if (checked) {
+    offline = false;
+    view.find('button', (_p, text) => text === 'Comprobar pagos').props.onClick();
+    await view.settle();
+    offline = true;
+  }
+  methodField().props.onChange({ target: { value: 'CASH' } });
+  await view.settle();
+  await send();
+  expect(keys).toHaveLength(2);
+  expect(dialogText()).not.toContain('No se ha registrado');
+  expect(dialogText()).toContain('No hemos podido confirmar que el pago se haya registrado');
+  expect(dialogText()).toContain('Comprobar pagos');
+  expect(methodField().props.disabled).toBe(true);
+  // Al volver la conexión se ve el que se guardó, y sigue habiendo uno.
+  offline = false;
+  view.find('button', (_p, text) => text === 'Comprobar pagos').props.onClick();
+  await view.settle();
+  expect(dialogText()).toContain('Tarjeta60,00');
+  expect(payments.A).toHaveLength(1);
+});
