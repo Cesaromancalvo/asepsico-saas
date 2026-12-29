@@ -41,6 +41,7 @@ La numeración se corresponde con los archivos `SPRINT_X_*.md` incluidos en el r
 | Sprint 20 | «Mover cita», contraseñas por soporte y cierre de la lista de espera v5 (28–30/10/2026) | `SPRINT_20_MOVER_CITA_Y_CIERRE_LISTA_ESPERA.md` | Implementado (PR #48–#52 en `main`, `4057655`); sin migraciones | PR #51: 1695 tests de seguridad con PostgreSQL real y 241 de web, build y punta a punta en verde; CI con los 2 checks en verde en el último commit de cada PR y en `4057655`; revisión de seguridad aprobada en #51 y #52 y condiciones incorporadas en #50; botón de mover cita presente en la web publicada (solo `GET`) | BETA (solo demo, sin datos reales) |
 | Sprint 21 | Avisos al equipo, lista de espera v6, privacidad de la web y recepción sin datos del proceso clínico (02–08/11/2026) | `SPRINT_21_AVISOS_LISTA_ESPERA_V6_Y_RECEPCION.md` | Implementado (PR #54–#60 en `main`, `18dcec7`); migración 40 aplicada en producción el 07/11/2026 | #54: integración con BD real 80/80; #55: web 271/271; #58: 1721 tests de seguridad (06/11); sin recuentos para #56, #57, #59 y #60; CI con los 2 checks en verde en el último commit de cada PR y en `18dcec7`; revisión de seguridad aprobada en #54, #55, #58 y #59; smoke 9b con `ASSISTANT` en el CI | BETA (solo demo, sin datos reales); comprobación en producción con una cuenta de recepción pendiente |
 | Sprint 22 | Citas periódicas (22/12/2026) | `SPRINT_22_CITAS_PERIODICAS.md` | Implementado (PR #85 en `main`, `f21a697`, 22/12/2026) y publicado; migración 47 aplicada en producción el 23/12/2026 | En local: 2287 tests de API con PostgreSQL real, 523 de web, typecheck, build y smoke en verde; 76 comprobaciones HTTP y 56 de navegador; revisión de seguridad aprobada; CI con los 2 checks en verde en la PR y en `f21a697` | BETA (solo demo, sin datos reales); comprobación en producción pendiente |
+| Sprint 23 | Portal con código QR en consulta, verificación en dos pasos y selector de fecha y hora (28/12/2026) | `SPRINT_23_PORTAL_QR_Y_SELECTOR_DE_FECHA.md` | Implementado (PR #92 en `main`, `aded9c9`, 28/12/2026) y publicado; sin migraciones | 2465 tests de API y 799 de web en verde; revisión de seguridad aprobada; CI con los 2 checks en verde en `aded9c9` | BETA (solo demo, sin datos reales); recorrido en producción pendiente |
 
 ## Evidencia acumulada relevante
 
@@ -59,6 +60,7 @@ La numeración se corresponde con los archivos `SPRINT_X_*.md` incluidos en el r
 - Sprint 20 (PR #48–#52): según el PR #51, **1695** tests de seguridad con PostgreSQL real y **241** de web, build y punta a punta en verde. Dos checks del CI en verde en el último commit de cada PR y en el merge `4057655` (30/10/2026). Sin recuentos para #48, #50 y #52.
 - Sprint 21 (PR #54–#60): según las descripciones de los PR, #54 con integración con base de datos real **80/80** y `test:security` sin fallos; #55 con web **271/271** e integración **80/80**; #58 con **1721** tests de seguridad (06/11, los de base de datos en el CI). Dos checks del CI en verde en el último commit de cada PR y en el merge `18dcec7` (consulta del 08/11/2026). Sin recuentos para #56, #57, #59 y #60.
 - Sprint 22 (citas periódicas, PR #85): sobre `b0f60ea`, **102 suites y 2287 tests** de API con PostgreSQL real, **40 suites y 523 tests** de web, typecheck, build y smoke en verde, **76** comprobaciones HTTP y **56** de navegador. Tras los dos últimos textos de pantalla (`4e56553`), typecheck, 523 tests de web y build en verde. Dos checks del CI en verde en el último commit de la PR (`970412a`), en la fusión `f21a697` y en `main` a 28/12/2026 (`734840c`).
+- Sprint 23 (portal con código QR, PR #92): sobre `789f704`, **2465** tests de API y **799** de web en verde. Dos checks del CI en verde en la fusión `aded9c9` (28/12/2026).
 
 ### Backup y restauración
 
@@ -277,7 +279,7 @@ Estado: **Implementado (PR #85 en `main`, `f21a697`, 22/12/2026) y publicado**. 
 
 Pendiente: recorrido completo en producción con datos ficticios; comprobación en Safari, Firefox y un móvil físico, y con lector de pantalla. No tiene en cuenta los bloqueos de disponibilidad, como las vacaciones (la vista previa lo avisa).
 
-### Después del Sprint 22 (sin documento de sprint propio)
+### Entre el Sprint 22 y el Sprint 23 (sin documento de sprint propio)
 
 Fusionados en `main` del 23 al 28/12/2026. El detalle vive en cada PR; no se marcan aquí como validados.
 
@@ -287,6 +289,16 @@ Fusionados en `main` del 23 al 28/12/2026. El detalle vive en cada PR; no se mar
 - **#89 (24/12, `fc2b472`):** mensajes, panel y portal: más protección y enlaces correctos.
 - **#90 (25/12, `e14f311`):** web: móvil (botón «Más» y «Cerrar sesión»), mensajes, historia clínica y cobros.
 - **#91 (28/12, `734840c`):** mejoras de sesión en la aplicación y el portal, con cookie CSRF propia del portal, y registro de cobros.
+
+### Sprint 23 — Portal con código QR, verificación en dos pasos y selector de fecha y hora (28/12/2026)
+
+Estado: **Implementado (PR #92 en `main`, `aded9c9`, 28/12/2026) y publicado**. BETA solo para demo (sin datos de pacientes reales). Documento: `SPRINT_23_PORTAL_QR_Y_SELECTOR_DE_FECHA.md`.
+
+- El equipo prepara la cuenta del portal; el código lo da en persona solo quien trata al paciente, que elige su propia contraseña. Un solo uso y 1 hora.
+- Al activar la verificación en dos pasos, el segundo factor, los códigos de recuperación y la sesión nueva se guardan en la misma operación.
+- Selector propio de fecha y hora al crear, repetir y mover citas, y detalles del móvil. Sin migraciones.
+
+Pendiente: recorrido completo en producción con datos ficticios, un móvil físico y un lector de pantalla. Antes de pacientes reales, revisión legal de los textos del portal.
 
 ### Fase B — Hardening RGPD y preparación jurídica
 
