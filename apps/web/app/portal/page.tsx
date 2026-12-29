@@ -12,7 +12,7 @@ import { formatShortDateTime } from '@/lib/date-format';
 import { orConnectionError, readableMessage } from '@/lib/connection';
 import { isCsrfRejection } from '@/lib/csrf';
 import { announceLogout, csrfCookie, forgetOwner, noteOwner, portalOwner, sameOwner } from '@/lib/session-owner';
-import { forgetLandedKey, LANDED, LANDED_EARLIER, markUnconfirmed, REPEAT_IS_SAFE, sendKeyHeader, type SendKeys } from '@/lib/send-key';
+import { ALREADY_SENT, endAttempt, MAYBE_STALE, REPEAT_IS_SAFE, SAME_TEXT_SEEN, SAME_TEXT_SEEN_EARLIER, sameTextSeen, sendKeyHeader, type SendKeys } from '@/lib/send-key';
 
 const TASK_STATUS:Record<PortalTask['status'],{label:string;tone:string}>={PENDING:{label:'Pendiente',tone:'chip-violet'},IN_PROGRESS:{label:'En curso',tone:'chip-blue'},SUBMITTED:{label:'Entregada para revisión',tone:'chip-amber'},CHANGES_REQUESTED:{label:'Tu profesional ha solicitado cambios',tone:'chip-amber'},COMPLETED:{label:'Completada',tone:'chip-green'}};
 function CardTitle({icon,children}:{icon:IconName;children:React.ReactNode}){return <h2 className="portal-card-title"><span className="portal-card-icon"><Icon name={icon} size={18}/></span>{children}</h2>}
@@ -52,18 +52,21 @@ export default function PortalPage(){
  const sendKeys=useRef<SendKeys>(new Map());
  const messageBox=useRef<HTMLTextAreaElement>(null);
  /** Cómo ha ido el envío del mensaje: se lee junto a su botón. */
- const [sending,setSending]=useState<{landed:boolean;text:string}|null>(null);
+ const [sending,setSending]=useState<{tone:'info'|'error';text:string}|null>(null);
+ const posting=useRef(false);
  /** La sesión ha dejado de valer con la página abierta (p. ej., otra contraseña): lo escrito sigue en pantalla, sin guardarse en el navegador. */
  const [expired,setExpired]=useState(false);
  const fail=(r:Response,text:string)=>r.status===401?setExpired(true):setError(text);
 
- /** El hilo recién pedido. Si trae el envío que quedó sin confirmar, se dice, y la caja se vacía solo si sigue igual. */
+ /**
+  * El hilo recién pedido. Si trae un mensaje igual al que quedó sin confirmar, se dice, pero ni se da por enviado ni
+  * se vacía la caja ni se olvida su clave: puede ser de la otra cuenta (paciente o tutor), que sale igual en el hilo.
+  */
  function showConversation(next:PortalConversation){
-  const typed=forgetLandedKey(sendKeys.current,'portal',next?.messages.filter(m=>m.senderType==='PATIENT')??[]);
+  const typed=sameTextSeen(sendKeys.current,'portal',next?.messages.filter(m=>m.senderType==='PATIENT')??[]);
   if(typed!==undefined){
-   const box=messageBox.current;const now=box?.value??'';
-   setSending({landed:true,text:!now||now===typed?LANDED:LANDED_EARLIER});
-   if(box&&now===typed)box.value='';
+   const now=messageBox.current?.value||typed;
+   setSending({tone:'info',text:now===typed?SAME_TEXT_SEEN:SAME_TEXT_SEEN_EARLIER});
   }
   setConversation(next);
  }
@@ -107,20 +110,35 @@ export default function PortalPage(){
  }
 
  async function sendMessage(e:FormEvent<HTMLFormElement>){
-  e.preventDefault();setBusy(true);setError('');setMessage('');setSending(null);
+  e.preventDefault();if(posting.current)return;
   const form=e.currentTarget;const typed=String(new FormData(form).get('body')||'');const body=typed.trim();
-  if(!body){setBusy(false);return}
-  const r=await send('/portal/messages','POST',{body},sendKeyHeader(sendKeys.current,'portal',body,conversation?.messages??[]));
-  const result=await readJson(r);setBusy(false);
-  if(r.status>=500){
-   markUnconfirmed(sendKeys.current,'portal',typed);
-   setSending({landed:false,text:`No hemos podido confirmar el envío. ${REPEAT_IS_SAFE}`});
-   // Se mira si llegó. Si no se puede, no se toca nada: la caja y lo escrito siguen ahí.
-   try{const thread=await fetch(`${API}/portal/messages`,{credentials:'include'});if(thread.ok)showConversation(await thread.json())}catch{/* sigue sin confirmar */}
+  if(!body)return;
+  posting.current=true;setBusy(true);setError('');setMessage('');setSending(null);
+  const shown=conversation?.messages??[];
+  /** Se repite un envío sin confirmar con un mensaje igual ya a la vista: hay que saber si se guarda o es el de antes. */
+  const seen=sameTextSeen(sendKeys.current,'portal',shown.filter(m=>m.senderType==='PATIENT'))!==undefined&&sendKeys.current.get('portal')?.text===body;
+  const r=await send('/portal/messages','POST',{body},sendKeyHeader(sendKeys.current,'portal',body,shown));
+  const result=await readJson(r);posting.current=false;setBusy(false);
+  if(r.status>=500||(r.ok&&seen&&!result.id)){
+   const unconfirmed=`No hemos podido confirmar el envío. ${REPEAT_IS_SAFE}`;
+   endAttempt(sendKeys.current,'portal',typed);
+   setSending({tone:'error',text:unconfirmed});
+   // Se mira la conversación, solo si la sesión sigue siendo de la misma persona. Si no se puede, lo escrito sigue ahí.
+   try{
+    if(!await sameOwner())return; // la página se está recargando
+    const thread=await fetch(`${API}/portal/messages`,{credentials:'include'});
+    if(thread.status===401)setExpired(true);
+    if(!thread.ok)throw new Error();
+    showConversation(await thread.json());
+   }catch{setSending({tone:'error',text:`${unconfirmed} ${MAYBE_STALE}`})}
    return;
   }
-  if(!r.ok){if(r.status===401)setExpired(true);else setSending({landed:false,text:result.message||'No se pudo enviar el mensaje'});return}
-  sendKeys.current.delete('portal');form.reset();setMessage('Mensaje enviado. Tu profesional lo revisará cuando corresponda.');await reload();
+  if(!r.ok){endAttempt(sendKeys.current,'portal');if(r.status===401)setExpired(true);else setSending({tone:'error',text:result.message||'No se pudo enviar el mensaje'});return}
+  sendKeys.current.delete('portal'); // confirmado: escribir otra vez lo mismo es otro mensaje
+  // La API ha devuelto uno que ya se veía: no hay mensaje nuevo, y quien quería mandar otro igual tiene que saberlo.
+  if(seen&&shown.some(m=>m.id===result.id)){setSending({tone:'info',text:ALREADY_SENT});return}
+  if(!messageBox.current||messageBox.current.value===typed)form.reset(); // lo escrito mientras se enviaba no se borra
+  setMessage('Mensaje enviado. Tu profesional lo revisará cuando corresponda.');await reload();
  }
 
  async function saveTask(task:PortalTask){
@@ -151,7 +169,7 @@ export default function PortalPage(){
  <section className="portal-grid"><UpcomingAppointments sessions={data.sessions} title={<CardTitle icon="calendar">Próximas citas</CardTitle>} typeLabel={type=>PORTAL_SESSION_TYPE[type]??'Sesión'}/>
  <PortalBooking/>
  <article className="portal-card portal-tasks"><CardTitle icon="clipboard">Tareas terapéuticas</CardTitle><p className="portal-card-intro">Este espacio sirve para trabajar entre sesiones. Una fecha es orientativa, no una penalización.</p>{data.tasks.map(t=><div className={`portal-item portal-task${['PENDING','IN_PROGRESS','CHANGES_REQUESTED'].includes(t.status)?' portal-task-open':''}`} key={t.id}><span className={`ui-chip ${TASK_STATUS[t.status]?.tone??'chip-neutral'}`}>{TASK_STATUS[t.status]?.label??'Completada'}</span><strong>{t.title}</strong><span>{t.instructions||'Sin instrucciones adicionales'}</span><small className="portal-task-date"><Icon name="clock" size={14}/>{t.dueDate?`Fecha orientativa: ${new Date(t.dueDate).toLocaleDateString('es-ES')}`:'Sin fecha límite'}</small>{t.reviewComment&&<div className="patient-save-state"><strong>Devolución de tu profesional</strong><p>{t.reviewComment}</p></div>}{['PENDING','IN_PROGRESS','CHANGES_REQUESTED'].includes(t.status)&&<><label className="field">Tu respuesta<textarea id={`task-response-${t.id}`} rows={5} maxLength={5000} defaultValue={t.patientFeedback||''} placeholder="Escribe aquí tu experiencia, registro o reflexión…"/></label><div className="patient-record-actions"><button className="button secondary" disabled={busy} onClick={()=>saveTask(t)}>Guardar progreso</button><button className="button primary" disabled={busy} onClick={()=>submitTask(t)}>Entregar para revisión</button></div></>}{t.status==='SUBMITTED'&&<p>La tarea está entregada. Podrás editarla de nuevo si tu profesional solicita cambios.</p>}{t.status==='COMPLETED'&&<p>Revisión completada por tu profesional.</p>}</div>)}{!data.tasks.length&&<EmptyState icon="checkCircle" title="No tienes tareas activas" compact>Si tu profesional te propone un ejercicio, lo verás aquí.</EmptyState>}</article>
- <article className="portal-card portal-messages"><CardTitle icon="message">Mensajes</CardTitle><p className="portal-card-intro">Canal asíncrono. No está destinado a urgencias ni garantiza respuesta inmediata.</p>{conversation?<><div className="portal-message-stream">{conversation.messages.map(m=><div key={m.id} className={`message-bubble${m.senderType==='PATIENT'?' professional':''}`}><span>{m.senderType==='PATIENT'?'Tú':'Tu profesional'}</span><p>{m.body}</p><small><time dateTime={m.createdAt}>{formatShortDateTime(m.createdAt)}</time></small></div>)}</div><form onSubmit={sendMessage} className="message-composer"><label className="field">Escribe un mensaje<textarea ref={messageBox} name="body" rows={3} maxLength={4000} required disabled={conversation.status!=='OPEN'||!conversation.patientCanReply}/></label>{sending&&(sending.landed?<p className="message-landed" role="status">{sending.text}</p>:<p className="agenda-error" role="alert">{sending.text}</p>)}<button className="button primary" disabled={busy||conversation.status!=='OPEN'||!conversation.patientCanReply}>{conversation.status!=='OPEN'||!conversation.patientCanReply?'Mensajería cerrada':busy?'Enviando…':'Enviar mensaje'}</button></form></>:<p>Tu profesional todavía no ha habilitado una conversación.</p>}</article>
+ <article className="portal-card portal-messages"><CardTitle icon="message">Mensajes</CardTitle><p className="portal-card-intro">Canal asíncrono. No está destinado a urgencias ni garantiza respuesta inmediata.</p>{conversation?<><div className="portal-message-stream">{conversation.messages.map(m=><div key={m.id} className={`message-bubble${m.senderType==='PATIENT'?' professional':''}`}><span>{m.senderType==='PATIENT'?'Tú':'Tu profesional'}</span><p>{m.body}</p><small><time dateTime={m.createdAt}>{formatShortDateTime(m.createdAt)}</time></small></div>)}</div><form onSubmit={sendMessage} className="message-composer"><label className="field">Escribe un mensaje<textarea ref={messageBox} name="body" rows={3} maxLength={4000} required disabled={conversation.status!=='OPEN'||!conversation.patientCanReply}/></label>{sending&&(sending.tone==='info'?<p className="message-landed" role="status">{sending.text}</p>:<p className="agenda-error" role="alert">{sending.text}</p>)}<button className="button primary" disabled={busy||conversation.status!=='OPEN'||!conversation.patientCanReply}>{conversation.status!=='OPEN'||!conversation.patientCanReply?'Mensajería cerrada':busy?'Enviando…':'Enviar mensaje'}</button></form></>:<p>Tu profesional todavía no ha habilitado una conversación.</p>}</article>
  <article className="portal-card"><CardTitle icon="book">Recursos compartidos</CardTitle>{data.resources.map(s=><div className="portal-item" key={s.id}><strong>{s.resource.title}</strong><span>{s.resource.description||'Material compartido por tu profesional'}</span>{s.resource.url&&<a href={s.resource.url} target="_blank" rel="noreferrer">Abrir recurso</a>}{s.resource.type==='FILE'&&<small>{s.resource.fileName||'Archivo protegido'}</small>}</div>)}{!data.resources.length&&<EmptyState icon="book" title="No tienes recursos compartidos." compact />}</article>
  <article className="portal-card"><CardTitle icon="file">Consentimientos</CardTitle>{data.consents.map(c=><div className="portal-item" key={c.id}><strong>{c.title}</strong><span>{c.status}</span></div>)}{!data.consents.length&&<EmptyState icon="file" title="No hay consentimientos disponibles." compact />}</article>
  <article className="portal-card"><CardTitle icon="wallet">Pagos</CardTitle>{data.invoices.map(i=><div className="portal-item" key={i.id}><strong>{i.invoiceNumber} · {money(i.totalCents,i.currency)}</strong><span>{chargeStatusLabel(i.status)} · Pendiente {money(i.totalCents-i.paidCents,i.currency)}</span></div>)}{!data.invoices.length&&<EmptyState icon="wallet" title="No tienes pagos registrados." compact />}</article>

@@ -10,7 +10,7 @@ import { patientHref, queryId } from '@/lib/routes';
 import { describeConversation } from '@/lib/conversation-row';
 import { formatShortDateTime } from '@/lib/date-format';
 import { useLatestRequest } from '@/lib/latest-request';
-import { forgetLandedKey, LANDED, LANDED_EARLIER, markUnconfirmed, REPEAT_IS_SAFE, sendKeyHeader, type SendKeys } from '@/lib/send-key';
+import { endAttempt, forgetLandedKey, LANDED, LANDED_EARLIER, MAYBE_STALE, REPEAT_IS_SAFE, sendKeyHeader, type SendKeys } from '@/lib/send-key';
 
 type Conversation = {
   id: string;
@@ -164,9 +164,9 @@ function Messages() {
     return rows;
   }
 
-  /** Pide el hilo solo si es el que se está viendo: al leerlo, la API marca sus mensajes como leídos. Con `quiet`, si falla no se dice ni se sale de la pantalla. */
-  async function loadThread(id: string, quiet = false) {
-    if (!id || id !== now.current.selectedId) return;
+  /** Pide el hilo solo si es el que se está viendo: al leerlo, la API marca sus mensajes como leídos. Con `quiet`, si falla no se dice ni se sale de la pantalla: devuelve `false`. */
+  async function loadThread(id: string, quiet = false): Promise<boolean> {
+    if (!id || id !== now.current.selectedId) return true;
     const isLatest = beginThread();
     if (!quiet) setFailedId('');
     try {
@@ -174,7 +174,7 @@ function Messages() {
       // La API los acaba de marcar como leídos: la fila deja de contarlos sin esperar a recargar la lista.
       // Con un tratamiento anterior (`readOnly`) la API no marca nada.
       if (!next.readOnly) setConversations((current) => current.map((row) => (row.id === id && row.unreadCount ? { ...row, unreadCount: 0 } : row)));
-      if (!isLatest()) return;
+      if (!isLatest()) return true;
       const typed = forgetLandedKey(sendKeys.current, id, next.messages.filter((m) => m.senderType === 'PROFESSIONAL' && m.senderUserId === viewer?.userId));
       if (typed !== undefined) {
         // Solo se vacía si sigue siendo, letra por letra, lo que se envió.
@@ -183,15 +183,16 @@ function Messages() {
         setThreadError((current) => (current?.id === id && current.at === 'send' ? null : current));
       }
       setLoaded(next);
+      return true;
     } catch (err) {
-      if (quiet) return;
-      if (!isLatest() || id !== now.current.selectedId) return;
+      if (quiet || !isLatest() || id !== now.current.selectedId) return false;
       setFailedId(id);
       if (historyRequested === id) {
         setHistoryRequested('');
-        if (isForbidden(err)) { setError('No hay mensajes tuyos con este paciente.'); return; }
+        if (isForbidden(err)) { setError('No hay mensajes tuyos con este paciente.'); return false; }
       }
       setError(err instanceof Error ? err.message : 'No se pudo cargar la conversación');
+      return false;
     }
   }
 
@@ -376,15 +377,18 @@ function Messages() {
 
   async function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!thread) return;
+    if (!thread || writing.current) return; // con otro envío en curso no se toca su clave
     const target = thread;
     const text = drafts[target.id] ?? '';
     const body = text.trim();
     if (!body) return;
     // `patientId` sale del hilo pintado, nunca de la fila elegida: la API rechaza el envío si no es el suyo.
     const result = await write(target, { method: 'POST', headers: sendKeyHeader(sendKeys.current, target.id, body, target.messages), body: JSON.stringify({ body, patientId: target.patient.id }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: REPEAT_IS_SAFE, at: 'send' });
+    if (!result.ok) endAttempt(sendKeys.current, target.id, result.unconfirmed ? text : undefined);
     // Se mira si llegó: si ya está en el hilo, se dice y se vacía la caja.
-    if (result.unconfirmed) { markUnconfirmed(sendKeys.current, target.id, text); await loadThread(target.id, true); }
+    if (result.unconfirmed && !(await loadThread(target.id, true))) {
+      setThreadError((current) => (current?.id === target.id && current.at === 'send' ? { ...current, text: `${current.text} ${MAYBE_STALE}`, away: `${current.away} ${MAYBE_STALE}` } : current));
+    }
     // No se repite solo: se conserva el texto y se vuelve a pedir el hilo para que se vea a quién se escribe.
     if (result.code === 'CONVERSATION_PATIENT_MISMATCH') await refresh(target.id);
     if (!result.ok) return;
