@@ -588,6 +588,137 @@ describe('Mensajes con respuestas desordenadas', () => {
     });
   });
 
+  describe('«atrás» del teléfono', () => {
+    let entries: { state: any; url: string }[];
+    let at: number;
+    let onPop: () => void;
+
+    /** Historial como el del navegador: `back` avisa con «popstate». La ficha es la entrada anterior a Mensajes. */
+    beforeEach(() => {
+      const w = globals.window;
+      globals.document.documentElement = {};
+      const put = (url?: string) => { const [pathname, search = ''] = (url ?? entries[at].url).split('?'); w.location.pathname = pathname; w.location.search = search && `?${search}`; mockSearch = w.location.search; };
+      const go = (to: number) => { at = to; put(); onPop(); };
+      w.matchMedia = () => ({ matches: true });
+      w.scrollTo = () => undefined;
+      w.innerHeight = 800;
+      w.addEventListener = (type: string, fn: () => void) => { if (type === 'popstate') onPop = fn; };
+      w.history = {
+        get state() { return entries[at].state; },
+        replaceState: (state: any, _t: string, url: string) => { entries[at] = { state, url }; put(); },
+        pushState: (state: any, _t: string, url: string) => { entries = [...entries.slice(0, at + 1), { state, url }]; at += 1; put(); },
+        back: () => go(at - 1), forward: () => go(at + 1),
+      };
+    });
+    const enter = async (search = '', state: any = null) => {
+      entries = [{ state: null, url: '/patients/view/' }, { state, url: `/messages/${search}` }];
+      at = 1;
+      mockSearch = search;
+      globals.window.location.search = search;
+      view = mount(<MessagesPage />);
+      await view.settle();
+    };
+    const press = async (way: 'back' | 'forward' = 'back') => { globals.window.history[way](); await view.settle(); };
+    const inList = () => String(view.find('main').props.className) === 'messages-page';
+    const load = async (id: string) => { await pending(`/messages/${id}`).answer(thread(id)); };
+
+    it('dos pacientes: cada texto sigue con quien se escribió y llega solo a su conversación', async () => {
+      await enter();
+      await choose('a'); await load('a');
+      await write('Texto para Ana');
+      await press();
+      expect(inList()).toBe(true);
+      expect(shown()).not.toContain('HILO-DE-Ana');
+
+      await choose('b'); await load('b');
+      expect(shown()).toContain('HILO-DE-Berta');
+      expect(draft()).toBe('');
+      await write('Texto para Berta');
+      await press();
+
+      await choose('a'); await load('a');
+      expect(shown()).toContain('HILO-DE-Ana');
+      expect(draft()).toBe('Texto para Ana');
+      await submit();
+      await pending('/messages/a', 'POST').answer();
+      await load('a');
+      expect(draft()).toBe('');
+      await press();
+
+      await choose('b'); await load('b');
+      expect(draft()).toBe('Texto para Berta');
+      await submit();
+      await pending('/messages/b', 'POST').answer();
+      expect(calls.filter((c) => c.method === 'POST').map((c) => [c.path, c.body])).toEqual([
+        ['/messages/a', { body: 'Texto para Ana', patientId: P('a') }],
+        ['/messages/b', { body: 'Texto para Berta', patientId: P('b') }],
+      ]);
+      // En el historial solo queda el identificador, y nada en la dirección.
+      expect(entries.slice(1)).toEqual([{ state: null, url: '/messages/' }, { state: { conversation: 'b' }, url: '/messages/' }]);
+    });
+
+    it('desde la ficha, «atrás» devuelve a la ficha; si antes se ha ido a la lista, pasa por ella', async () => {
+      await enter(`?patientId=${P('a')}`);
+      await pending(`/patients/${P('a')}/conversation`, 'POST').answer({ id: 'a', status: 'OPEN' });
+      await load('a');
+      expect(entries).toHaveLength(2); // sin entrada propia: la anterior es la ficha
+      view.find('button', (p) => p.className === 'thread-back').props.onClick(); await view.settle();
+      expect(inList()).toBe(true);
+      expect([at, entries.length]).toEqual([1, 2]);
+      await choose('b'); await load('b');
+      await press();
+      expect([inList(), at]).toEqual([true, 1]);
+    });
+
+    it('al salir hacia otra pantalla no se toca la conversación mientras llega', async () => {
+      await enter(`?patientId=${P('a')}`);
+      await pending(`/patients/${P('a')}/conversation`, 'POST').answer({ id: 'a', status: 'OPEN' });
+      await load('a');
+      await press();
+      expect(entries[at].url).toBe('/patients/view/');
+      expect(inList()).toBe(false);
+    });
+
+    it('«Todas las conversaciones» y archivar no dejan una entrada de más', async () => {
+      await enter();
+      await choose('a'); await load('a');
+      view.find('button', (p) => p.className === 'thread-back').props.onClick(); await view.settle();
+      expect([inList(), at]).toEqual([true, 1]);
+      await choose('b'); await load('b');
+      view.find('button', (_p, text) => text === 'Archivar').props.onClick(); await view.settle();
+      await pending('/messages/b', 'PATCH').answer();
+      expect([inList(), at]).toEqual([true, 1]);
+    });
+
+    it('«adelante» la vuelve a abrir; si ya no está, queda la lista', async () => {
+      await enter();
+      await choose('a'); await load('a');
+      await press(); await press('forward');
+      await load('a');
+      expect(shown()).toContain('HILO-DE-Ana');
+      await press();
+      rows = [row('b')];
+      await searchFor('');
+      await press('forward');
+      expect([inList(), entries[at].state]).toEqual([true, null]);
+    });
+
+    it('al volver de la ficha a la que se fue desde una conversación, sigue abierta la misma', async () => {
+      await enter('', { conversation: 'b' });
+      await load('b');
+      expect(shown()).toContain('HILO-DE-Berta');
+      expect(calls.map((c) => c.path)).toEqual(['/messages/b']);
+    });
+
+    it('en escritorio no se añade nada al historial', async () => {
+      globals.window.matchMedia = () => ({ matches: false });
+      await enter();
+      await choose('a'); await load('a');
+      expect(entries).toHaveLength(2);
+      expect(entries[1].state).toBeNull();
+    });
+  });
+
   it('el envío lleva el paciente del hilo que se ve; si la API no lo reconoce, conserva el texto y recarga sin repetir', async () => {
     await open();
     await choose('b');
