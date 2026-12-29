@@ -19,6 +19,12 @@ const CONVERSATION_METADATA_SELECT = {
   patient: { select: { id: true, firstName: true, lastName: true, status: true } },
 } as const;
 
+/**
+ * Último mensaje en la bandeja y al abrir la conversación: quién lo escribió y cuándo, NUNCA su texto ni
+ * su adjunto. No se piden a la base de datos, así que tampoco se descifran: solo se leen en el hilo.
+ */
+const LAST_MESSAGE_SELECT = { id: true, senderType: true, createdAt: true, readByProfessionalAt: true, readByPatientAt: true } as const;
+
 /** 409 al enviar: el hilo que se está viendo no es el de la conversación de destino. */
 export const CONVERSATION_PATIENT_MISMATCH = 'CONVERSATION_PATIENT_MISMATCH';
 
@@ -61,16 +67,16 @@ export class MessagesService {
     if (!allowed.has(dto.mimeType!)) throw new BadRequestException('Tipo de archivo no permitido');
   }
 
-  /** Conversación con la vista previa del último mensaje DENTRO de las ventanas del actor. */
+  /** Conversación con el último mensaje (sin texto) DENTRO de las ventanas del actor. */
   private conversationSelect(scope: ClinicalScope) {
     return {
       ...CONVERSATION_METADATA_SELECT,
-      messages: { where: messageWindowFilter(scope), orderBy: { createdAt: 'desc' as const }, take: 1, select: { id: true, body: true, senderType: true, createdAt: true, readByProfessionalAt: true, readByPatientAt: true } },
+      messages: { where: messageWindowFilter(scope), orderBy: { createdAt: 'desc' as const }, take: 1, select: LAST_MESSAGE_SELECT },
     };
   }
 
   // body y attachmentName se cifran en reposo (lista única en common/crypto/clinical-crypto.ts).
-  // list() (vista previa), thread()/portalThread() y las respuestas de send() descifran igual.
+  // Solo descifran thread()/portalThread() y las respuestas de send(): list() y getOrCreate() no llevan texto.
   private decryptMessage<T extends Record<string, any>>(message: T): T {
     return decryptMessage(message);
   }
@@ -83,7 +89,7 @@ export class MessagesService {
     const rows = await this.p().conversation.findMany({ where, orderBy: { updatedAt: 'desc' }, select: CONVERSATION_METADATA_SELECT });
     if (!rows.length) return [];
 
-    // Vista previa y no leídos solo en las conversaciones de pacientes que trata ahora mismo, y
+    // Último mensaje (sin texto) y no leídos solo en las conversaciones de pacientes que trata ahora mismo, y
     // solo con mensajes de sus ventanas. El resto: metadatos.
     const { treatingPatientIds } = await this.access.listingContext(workspaceId, actor);
     const therapists = await this.activeTherapists(workspaceId, actor, rows.map((row: any) => row.patient.id), treatingPatientIds);
@@ -95,10 +101,10 @@ export class MessagesService {
       if (!scope || scope.level !== 'TREATING') { result.push(metadata); continue; }
       const windowFilter = messageWindowFilter(scope);
       const [last, unreadCount] = await Promise.all([
-        this.p().message.findMany({ where: { conversationId: row.id, ...windowFilter }, orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, body: true, senderType: true, createdAt: true, readByProfessionalAt: true, readByPatientAt: true } }),
+        this.p().message.findMany({ where: { conversationId: row.id, ...windowFilter }, orderBy: { createdAt: 'desc' }, take: 1, select: LAST_MESSAGE_SELECT }),
         this.p().message.count({ where: { conversationId: row.id, senderType: 'PATIENT', readByProfessionalAt: null, ...windowFilter } }),
       ]);
-      result.push({ ...metadata, canReadMessages: true, messages: last.map((message: any) => this.decryptMessage(message)), unreadCount });
+      result.push({ ...metadata, canReadMessages: true, messages: last, unreadCount });
     }
     return result;
   }
@@ -129,13 +135,12 @@ export class MessagesService {
 
   async getOrCreate(workspaceId: string, actor: AuthUser, patientId: string) {
     const { scope } = await this.assertTreating(workspaceId, actor, patientId, 'patient-messages-open');
-    const conversation = await this.p().conversation.upsert({
+    return this.p().conversation.upsert({
       where: { workspaceId_patientId: { workspaceId, patientId } },
       create: { workspaceId, patientId },
       update: { archivedAt: null, status: 'OPEN' },
       select: this.conversationSelect(scope),
     });
-    return { ...conversation, messages: conversation.messages.map((message: any) => this.decryptMessage(message)) };
   }
 
   async thread(workspaceId: string, actor: AuthUser, conversationId: string) {

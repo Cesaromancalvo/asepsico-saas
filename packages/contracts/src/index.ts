@@ -75,6 +75,15 @@ export interface ProcessHasFutureSessionsError {
   sessions: BusySessionContract[];
 }
 
+/** Último mensaje de una conversación: quién y cuándo. Nunca lleva el texto; solo se lee en GET /messages/:id. */
+export interface ConversationLastMessageContract {
+  id: string;
+  senderType: 'PATIENT' | 'PROFESSIONAL';
+  createdAt: string;
+  readByProfessionalAt: string | null;
+  readByPatientAt: string | null;
+}
+
 /** Fila de GET /messages (bandeja): `therapist` es el profesional del proceso activo. */
 export interface ConversationListItemContract {
   id: string;
@@ -88,9 +97,14 @@ export interface ConversationListItemContract {
   patient: { id: string; firstName: string; lastName: string; status: string };
   /** null si no hay proceso activo o si el THERAPIST que consulta no trata al paciente. */
   therapist: ProfessionalRef | null;
+  /** false: quien consulta no trata al paciente; `messages` va vacío aunque los haya y `unreadCount` es null. */
   canReadMessages: boolean;
   unreadCount: number | null;
-  messages: Array<{ id: string; body: string; senderType: string; createdAt: string; readByProfessionalAt: string | null; readByPatientAt: string | null }>;
+  /**
+   * Como mucho uno, el último. Con canReadMessages = true, vacío significa «sin mensajes» (en su tratamiento)
+   * y con un elemento, que los hay: se decide por la longitud, nunca por un texto.
+   */
+  messages: ConversationLastMessageContract[];
 }
 
 export * from './patient-import';
