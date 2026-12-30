@@ -15,7 +15,7 @@ import { isLocalDatabaseUrl } from '../waitlist-script-utils';
  *
  * - Mismo hash que el alta y el login: bcrypt (bcryptjs) con coste 12 (registration.service.ts).
  * - En la MISMA transacción: nuevo hash, sube `tokenVersion` (compare-and-set: los access tokens vivos
- *   dejan de valer al momento), `passwordChangedAt`, pone a cero `mfaFailedAttempts`/`mfaLockedUntil`,
+ *   dejan de valer al momento), `passwordChangedAt`, pone a cero los fallos y las esperas de login y de MFA,
  *   con `--reset-mfa` borra el TOTP y los códigos de recuperación, revoca TODOS los RefreshToken del
  *   usuario y deja un AuditLog `USER_PASSWORD_RESET_CLI` (y `USER_MFA_RESET_CLI` si procede) en cada
  *   espacio donde la membresía está ACTIVE.
@@ -218,6 +218,8 @@ export async function setUserPassword(
         passwordChangedAt: now,
         mfaFailedAttempts: 0,
         mfaLockedUntil: null,
+        loginFailedAttempts: 0,
+        loginLockedUntil: null,
         // Sin TOTP, JwtAuthGuard responde 403 MFA_SETUP_REQUIRED a OWNER/ADMIN/THERAPIST hasta configurarlo.
         ...(resetMfa ? { totpSecret: null, totpEnabled: false, mfaRecoveryCodes: [], totpLastUsedStep: null } : {}),
       },
