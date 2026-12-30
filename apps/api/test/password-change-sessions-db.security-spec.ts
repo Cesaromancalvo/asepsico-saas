@@ -174,17 +174,19 @@ describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
   describe('inicio de sesión', () => {
     const login = (password: string) => auth.login({ email: user.email, password } as any, {}) as Promise<any>;
     const rejected = { status: 401 };
+    /** El inicio abre dos transacciones: la que anota el resultado de la contraseña y la que emite. Se actúa antes de la segunda. */
+    const beforeEmission = (step: () => Promise<void>) => { beforeTransaction = async () => { beforeTransaction = step; }; };
 
     it('uno en curso con la contraseña anterior no deja sesión tras el cambio', async () => {
       let changed: any;
-      beforeTransaction = async () => { changed = await change(); };
+      beforeEmission(async () => { changed = await change(); });
       await expect(login(OLD)).rejects.toMatchObject(rejected);
       await expectOnly(changed);
     });
 
     it('si el cambio está sin confirmar cuando el inicio va a emitir, espera y no emite', async () => {
       let changing!: Promise<any>;
-      beforeTransaction = async () => { changing = (await changeUntilRevoked())(); };
+      beforeEmission(async () => { changing = (await changeUntilRevoked())(); });
       await expect(login(OLD)).rejects.toMatchObject(rejected);
       await expectOnly(await changing);
     });
