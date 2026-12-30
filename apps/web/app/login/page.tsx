@@ -6,6 +6,7 @@ import { api, ApiError } from '@/lib/api';
 import { OTP_AUTOFILL_CHECKS_MS, acceptOtpInput, isUserInsertion } from '@/lib/otp';
 import { nextFromLocation } from '@/lib/login-redirect';
 import BrandMark from '@/components/BrandMark';
+import LoginWaitHint, { LOGIN_WAIT_HINT_ID } from '@/components/LoginWaitHint';
 
 /** Destino tras entrar si no se viene de ninguna pantalla concreta. */
 const DEFAULT_AFTER_LOGIN = '/patients';
@@ -219,7 +220,8 @@ export default function LoginPage() {
           <label className="field">Correo<input name="email" type="email" autoComplete="username" required /></label>
           <label className="field">Contraseña<input name="password" type="password" autoComplete="current-password" autoFocus={!!notice} required /></label>
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="button" type="submit" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
+          <button className="button" type="submit" aria-describedby={LOGIN_WAIT_HINT_ID} disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
+          <LoginWaitHint />
         </form>
         <p className="muted" style={{ marginTop: 16 }}>
           ¿Todavía no tienes cuenta? El alta es solo por invitación: abre el enlace completo que te enviaron.
