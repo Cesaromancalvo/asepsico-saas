@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import request = require('supertest');
 import { LOGIN_LOCK_MINUTES, LOGIN_MAX_FAILURES } from '../src/auth/login-lock';
 import { applyTrustProxy } from '../src/config/trust-proxy';
+import { PORTAL_LOGIN_LOCKED_ACTION, settlePortalLoginAttempt } from '../src/portal/portal-login-lock';
 
 /**
  * Espera por cuenta en POST /portal/auth/login contra PostgreSQL REAL, con dos instancias de la app
@@ -39,6 +40,7 @@ describeDb('espera por cuenta en el login del portal (PostgreSQL real, dos insta
     request(apps[turn++ % 2].getHttpServer()).post('/api/v1/portal/auth/login').set('X-Forwarded-For', freshIp()).send({ email, password });
   const row = () => prisma.patientPortalAccount.findUniqueOrThrow({ where: { id: account.id }, select: { failedLoginAttempts: true, lockedUntil: true } });
   const fail = async (times: number) => { for (let i = 0; i < times; i += 1) expect((await login(WRONG)).body).toEqual(REJECTED); };
+  const audits = () => prisma.auditLog.findMany({ where: { workspaceId: ws, entityId: account.id, action: PORTAL_LOGIN_LOCKED_ACTION } });
   const createAccount = async () => {
     const patient = await prisma.patient.create({ data: { workspaceId: ws, firstName: 'Paciente', lastName: 'Ficticio' } });
     return prisma.patientPortalAccount.create({
@@ -124,8 +126,60 @@ describeDb('espera por cuenta en el login del portal (PostgreSQL real, dos insta
     expect(await row()).toEqual({ failedLoginAttempts: 1, lockedUntil: null });
   });
 
+  it('una auditoría por espera, también con fallos simultáneos, sin correo ni contraseña', async () => {
+    await fail(LOGIN_MAX_FAILURES - 1);
+    expect(await audits()).toHaveLength(0);
+    await Promise.all(Array.from({ length: 20 }, () => login(WRONG)));
+    await login(PASSWORD).expect(401);
+    const logs = await audits();
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      workspaceId: ws, actorId: null, entityType: 'PatientPortalAccount',
+      metadata: { patientId: account.patientId, failedAttempts: LOGIN_MAX_FAILURES, lockMinutes: LOGIN_LOCK_MINUTES },
+    });
+    for (const secret of [account.email, WRONG, PASSWORD]) expect(JSON.stringify(logs)).not.toContain(secret);
+
+    await prisma.patientPortalAccount.update({ where: { id: account.id }, data: { lockedUntil: new Date(Date.now() - 1000) } });
+    await fail(LOGIN_MAX_FAILURES);
+    expect(await audits()).toHaveLength(2);
+  });
+
+  it('si no se puede auditar, la espera tampoco se guarda', async () => {
+    await fail(LOGIN_MAX_FAILURES - 1);
+    const failing = prisma.$extends({ query: { auditLog: { async create() { throw new Error('auditoría caída'); } } } });
+    await expect(settlePortalLoginAttempt(failing as any, { id: account.id, workspaceId: ws, patientId: account.patientId }, false)).rejects.toThrow('auditoría caída');
+    expect(await row()).toEqual({ failedLoginAttempts: LOGIN_MAX_FAILURES - 1, lockedUntil: null });
+  });
+
+  it('límite por IP: 5 por minuto; otra IP no se ve afectada', async () => {
+    const server = apps[0].getHttpServer();
+    const from = (ip: string) => request(server).post('/api/v1/portal/auth/login').set('X-Forwarded-For', ip).send({ email: `${randomUUID()}@example.test`, password: WRONG });
+    const statuses: number[] = [];
+    for (let i = 0; i < 7; i += 1) statuses.push((await from('203.0.113.50')).status);
+    expect(statuses).toEqual([401, 401, 401, 401, 401, 429, 429]);
+    expect((await from('203.0.113.51')).status).toBe(401);
+  });
+
+  it('cambiar la contraseña con la sesión abierta no quita la espera; un código nuevo de la consulta, sí', async () => {
+    const { PortalService } = await import('../src/portal/portal.service');
+    const { PortalActivationService } = await import('../src/portal-signup/portal-activation.service');
+    await fail(LOGIN_MAX_FAILURES);
+    const { lockedUntil } = await row();
+    const portal = { portalAccountId: account.id, patientId: account.patientId, workspaceId: ws, accessorType: 'PATIENT' };
+    await apps[0].get(PortalService, { strict: false }).changePassword(portal, { currentPassword: PASSWORD, newPassword: 'ClaveFicticia-Propia-2' } as any);
+    expect((await row()).lockedUntil).toEqual(lockedUntil);
+    await login('ClaveFicticia-Propia-2').expect(401);
+
+    const staff = await prisma.user.create({ data: { email: `${randomUUID()}@example.test`, passwordHash, firstName: 'Titular', lastName: 'Ficticia' } });
+    const { activation } = await prisma.$transaction((tx) => PortalActivationService.issue(tx, { workspaceId: ws, patientId: account.patientId, portalAccountId: account.id, actorId: staff.id, purposeLabel: 'poner una contraseña nueva en' }));
+    const activationService = apps[0].get(PortalActivationService, { strict: false });
+    const { notices } = await activationService.info(activation.token);
+    await activationService.redeem({ token: activation.token, password: 'ClaveFicticia-Nueva-3', privacyNoticeAcknowledged: true, portalTermsAccepted: true, ...notices } as any);
+    expect((await row()).lockedUntil).toBeNull();
+    expect((await login('ClaveFicticia-Nueva-3')).status).toBeLessThan(300);
+  });
+
   it('solo se escribe en la cuenta de su propio espacio y paciente', async () => {
-    const { settlePortalLoginAttempt } = await import('../src/portal/portal-login-lock');
     const scope = { id: account.id, workspaceId: ws, patientId: account.patientId };
     for (const other of [{ ...scope, workspaceId: 'otro-espacio' }, { ...scope, patientId: 'otro-paciente' }]) {
       expect(await settlePortalLoginAttempt(prisma as any, other, false)).toBe(false);

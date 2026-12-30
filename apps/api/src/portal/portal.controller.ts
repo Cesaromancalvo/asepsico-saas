@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { randomBytes } from 'crypto';
 import { PortalCsrfGuard } from '../common/guards/csrf.guard';
@@ -8,6 +9,9 @@ import { RequestDeletionDto } from './dto/request-deletion.dto';
 import { CSRF_COOKIE, PORTAL_CSRF_COOKIE } from '../auth/cookie.util';
 import { AllowTemporaryPassword, PortalGuard } from './portal.guard';
 import { PortalService } from './portal.service';
+
+/** Por IP, igual que el login del personal. La espera por cuenta va aparte (portal-login-lock.ts). */
+const PORTAL_LOGIN_THROTTLE = { default: { limit: 5, ttl: 60_000 } };
 
 @Controller()
 export class PortalController {
@@ -27,6 +31,7 @@ export class PortalController {
     res.cookie(CSRF_COOKIE, randomBytes(32).toString('base64url'), csrfOptions);
   }
 
+  @Throttle(PORTAL_LOGIN_THROTTLE)
   @Post('portal/auth/login')
   async login(@Body() dto:PortalLoginDto, @Res({passthrough:true}) res:Response) {
     const result = await this.service.login(dto);

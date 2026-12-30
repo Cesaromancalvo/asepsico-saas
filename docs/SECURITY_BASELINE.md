@@ -99,7 +99,8 @@ datos clínicos reales en producción.
   de la espera, el cambio de contraseña y `users:set-password`.
 - **Espera por cuenta en el login del portal** (`apps/api/src/portal/portal-login-lock.ts`): mismos 5 fallos
   y 15 minutos, con un solo `UPDATE` condicionado. El mismo 401 con cuenta en espera, desactivada o
-  inexistente, y con paciente archivado o bloqueado.
+  inexistente, y con paciente archivado o bloqueado. Auditoría `PORTAL_LOGIN_LOCKED`, una por espera, en la
+  misma transacción, sin actor, correo ni contraseña. Límite por IP de 5 intentos/minuto, como el del personal.
 - **Rutas públicas opcionales apagadas por defecto** (404 salvo `"true"` exacto,
   `apps/api/src/config/public-endpoints.ts`): `/public/waitlist` con `WAITLIST_ENABLED`; la solicitud por QR
   (`/public/portal-signup/requests`) con `PORTAL_SIGNUP_ENABLED`; la activación de cuentas del portal
