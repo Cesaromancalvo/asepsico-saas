@@ -1,3 +1,4 @@
+import { orConnectionError } from './connection';
 import { isPublicPath } from './login-redirect';
 
 /*
@@ -20,12 +21,11 @@ type Area = 'staff' | 'portal';
 
 /**
  * El portal tiene su cookie, `portal_csrf_token`: así cerrar una sesión no deja a la otra sin poder guardar.
- * Las sesiones del portal abiertas antes de tenerla usan todavía la común.
  */
 export function csrfCookie(from: Area = 'staff'): string | null {
   if (typeof document === 'undefined') return null;
-  const read = (name: string) => document.cookie?.match(new RegExp(`(?:^|; )${name}=([^;]+)`))?.[1] ?? null;
-  return (from === 'portal' ? read('portal_csrf_token') : null) ?? read('csrf_token');
+  const name = from === 'portal' ? 'portal_csrf_token' : 'csrf_token';
+  return document.cookie?.match(new RegExp(`(?:^|; )${name}=([^;]+)`))?.[1] ?? null;
 }
 
 let area: Area = 'staff';
@@ -50,12 +50,14 @@ export function reloadHidden() {
   window.location.reload();
 }
 
-/** GET /auth/me (o el panel del portal) ha contestado. `csrf` es la cookie que había al pedirlo. */
-export function noteOwner(userId: string | null, csrf: string | null, from: Area = 'staff') {
-  if (!userId) return;
-  if (owner && area === from && owner !== userId) { reloadHidden(); return; }
+/** GET /auth/me (o el panel del portal) ha contestado. `csrf` es la cookie que había al pedirlo. `false` si es de otra persona o la página ya se está recargando: no hay que pedir nada más. */
+export function noteOwner(userId: string | null, csrf: string | null, from: Area = 'staff'): boolean {
+  if (leaving) return false;
+  if (!userId) return true;
+  if (owner && area === from && owner !== userId) { reloadHidden(); return false; }
   owner = userId; area = from;
   if (csrf && csrf === csrfCookie(from)) checkedCsrf = csrf;
+  return true;
 }
 
 /** De quién es el portal: el paciente y su tutor entran con cuentas distintas y no ven lo mismo. */
@@ -75,12 +77,12 @@ export function sameOwner(): Promise<boolean> {
   const csrf = csrfCookie(area);
   if (!owner || !csrf || csrf === checkedCsrf) return Promise.resolve(true);
   checking ??= (async () => {
-    const response = await fetch(`${API_URL}${area === 'portal' ? '/portal/dashboard' : '/auth/me'}`, { credentials: 'include', cache: 'no-store' });
+    const response = await orConnectionError(fetch(`${API_URL}${area === 'portal' ? '/portal/dashboard' : '/auth/me'}`, { credentials: 'include', cache: 'no-store' }));
     if (response.status === 401) return true;
     // 403 (falta la verificación en dos pasos) y 428 (condiciones sin aceptar): la API no dice de quién es la
     // sesión. Se recarga y ella lleva a cada cual a su pantalla.
     if (response.ok || response.status === 403 || response.status === 428) {
-      const body = response.ok ? await response.json() : null;
+      const body = response.ok ? await orConnectionError(response.json()) : null;
       const current = area === 'portal' ? portalOwner(body) : ((body as { userId?: string } | null)?.userId ?? null);
       if (current === owner) { checkedCsrf = csrf; return true; }
       reloadHidden();

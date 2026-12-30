@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../common/decorators/current-user.decorator';
 import { CsrfGuard, PortalCsrfGuard } from '../common/guards/csrf.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PortalGuard } from '../portal/portal.guard';
 import { SendMessageDto, SendProfessionalMessageDto, UpdateConversationDto } from './dto/message.dto';
+import { MESSAGE_KEY_HEADER, parseMessageKey } from './message-key.util';
 import { MessagesService } from './messages.service';
 
 @ApiTags('messages')
@@ -30,7 +31,7 @@ export class MessagesController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, CsrfGuard)
   @Post('messages/:id')
-  send(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: SendProfessionalMessageDto) { return this.messages.send(user.workspaceId, user, id, dto); }
+  send(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: SendProfessionalMessageDto, @Headers(MESSAGE_KEY_HEADER) key?: string) { return this.messages.send(user.workspaceId, user, id, dto, parseMessageKey(key)); }
 
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard, CsrfGuard)
@@ -43,5 +44,5 @@ export class MessagesController {
 
   @UseGuards(PortalGuard, PortalCsrfGuard)
   @Post('portal/messages')
-  portalSend(@Req() req: any, @Body() dto: SendMessageDto) { return this.messages.portalSend(req.portalUser, dto); }
+  portalSend(@Req() req: any, @Body() dto: SendMessageDto, @Headers(MESSAGE_KEY_HEADER) key?: string) { return this.messages.portalSend(req.portalUser, dto, parseMessageKey(key)); }
 }

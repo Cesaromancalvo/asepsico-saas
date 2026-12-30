@@ -263,7 +263,7 @@ describe('Mensajes con respuestas desordenadas', () => {
     offline = true;
     await submit();
     expect(failures).toBe(1);
-    expect(shown()).toContain('No hemos podido confirmar el envío. Comprueba la conversación antes de repetirlo.');
+    expect(shown()).toContain('No hemos podido confirmar el envío. Vuelve a enviarlo sin cambiar el texto: si ya llegó, no se duplicará.');
     expect(shown()).not.toContain('Failed to fetch');
     expect(draft()).toBe('Texto');
   });
@@ -276,7 +276,7 @@ describe('Mensajes con respuestas desordenadas', () => {
     await choose('b');
     await pending('/messages/b').answer(thread('b'));
     await pending('/messages/a', 'POST').answer({ message: 'Internal server error' }, 502);
-    expect(shown()).toContain('No hemos podido confirmar el envío a Ana Ficticia. Comprueba la conversación antes de repetirlo.');
+    expect(shown()).toContain('No hemos podido confirmar el envío a Ana Ficticia. Vuelve a enviarlo sin cambiar el texto: si ya llegó, no se duplicará.');
     expect(shown()).not.toContain('No se ha enviado');
   });
 

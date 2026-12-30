@@ -13,14 +13,14 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
  */
 @Injectable()
 export class CsrfGuard implements CanActivate {
-  /** Cookies cuyo valor puede venir en la cabecera. */
-  protected readonly cookieNames: readonly string[] = [CSRF_COOKIE];
+  /** Cookie cuyo valor tiene que venir en la cabecera. */
+  protected readonly cookieName: string = CSRF_COOKIE;
 
   canActivate(context: ExecutionContext): boolean {
     const req = context.switchToHttp().getRequest<Request>();
     if (SAFE_METHODS.has(req.method)) return true;
     const headerToken = req.header('x-csrf-token');
-    if (!headerToken || !this.cookieNames.some((name) => req.cookies?.[name] === headerToken)) {
+    if (!headerToken || req.cookies?.[this.cookieName] !== headerToken) {
       throw new ForbiddenException('Token CSRF inválido o ausente');
     }
     return true;
@@ -29,10 +29,9 @@ export class CsrfGuard implements CanActivate {
 
 /**
  * CSRF de las rutas del portal del paciente: tiene su propia cookie, para que entrar o salir del portal
- * no afecte a la sesión profesional del mismo navegador. Mientras la web siga leyendo la compartida,
- * acepta las dos. Las rutas del personal usan CsrfGuard, que nunca acepta la del portal.
+ * no afecte a la sesión profesional del mismo navegador. Cada guard acepta solo la de su área.
  */
 @Injectable()
 export class PortalCsrfGuard extends CsrfGuard {
-  protected override readonly cookieNames = [PORTAL_CSRF_COOKIE, CSRF_COOKIE];
+  protected override readonly cookieName = PORTAL_CSRF_COOKIE;
 }

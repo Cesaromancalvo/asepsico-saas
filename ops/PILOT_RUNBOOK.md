@@ -27,7 +27,7 @@ API ──red privada de Render──> Render Postgres (PG18, Frankfurt)
   no pasa ningún dato de salud.
 - `app.` y `api.` son el mismo sitio (`asepsico.es`): las cookies `SameSite=Lax` viajan en las
   llamadas `fetch` con credenciales. `COOKIE_DOMAIN=.asepsico.es` es obligatorio para que la web
-  pueda leer `csrf_token`; sin él, ninguna mutación pasa el `CsrfGuard`. Las cookies de sesión
+  pueda leer `csrf_token` y `portal_csrf_token`; sin él, ninguna mutación pasa el control CSRF. Las cookies de sesión
   (`access_token`, `refresh_token`, `portal_access_token`) son host-only de `api.`.
 - Los ids de la query solo se aceptan con forma de cuid (`queryId` en `apps/web/lib/routes.ts`).
 - Las pantallas con id usan query string (`/patients/view/?id=…`, `/agenda/session/?id=…`, ver
@@ -113,7 +113,7 @@ API ──red privada de Render──> Render Postgres (PG18, Frankfurt)
 |---|---|---|
 | `NODE_ENV` | `production` | Cookies `secure` y `trust proxy` por defecto. |
 | `WEB_ORIGIN` | `https://app.asepsico.es` | CORS con credenciales y enlaces de invitación. |
-| `COOKIE_DOMAIN` | `.asepsico.es` | Solo para `csrf_token` (la web lo lee). Las cookies de sesión son host-only de la API. Rompe cualquier web servida fuera de `asepsico.es`. |
+| `COOKIE_DOMAIN` | `.asepsico.es` | Solo para `csrf_token` y `portal_csrf_token` (la web los lee). Las cookies de sesión son host-only de la API. Rompe cualquier web servida fuera de `asepsico.es`. |
 | `TRUST_PROXY` | `loopback,` + rangos de Cloudflare | Lista separada por comas, sin espacios: `loopback`, IPv4 `173.245.48.0/20, 103.21.244.0/22, 103.22.200.0/22, 103.31.4.0/22, 141.101.64.0/18, 108.162.192.0/18, 190.93.240.0/20, 188.114.96.0/20, 197.234.240.0/22, 198.41.128.0/17, 162.158.0.0/15, 104.16.0.0/13, 104.24.0.0/14, 172.64.0.0/13, 131.0.72.0/22` e IPv6 `2400:cb00::/32, 2606:4700::/32, 2803:f800::/32, 2405:b500::/32, 2405:8100::/32, 2a06:98c0::/29, 2c0f:f248::/32` (cloudflare.com/ips, consultado el 27/10/2026). Revisión mensual (B1). Comprobación directa: COINCIDE el 26/10/2026. |
 | `WAITLIST_SECRET` | secreto aleatorio (`openssl rand -base64 32`) | Obligatorio: sin él la API no arranca. **No se rota** (rompe la deduplicación y la supresión de las altas previas). Lista de espera (ver `docs/WAITLIST_API.md`). |
 | `WAITLIST_ALLOWED_ORIGINS` | vacío | = `https://asepsico.es,https://www.asepsico.es`. Solo afecta a `/public/waitlist`. |

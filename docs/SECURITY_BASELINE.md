@@ -16,15 +16,14 @@ datos clínicos reales en producción.
   ese login.
 - Cookies de sesión (`access_token`, `refresh_token`, `portal_access_token`) host-only de la API,
   sin `Domain`; solo `csrf_token` y `portal_csrf_token` llevan `COOKIE_DOMAIN` para que la web los lea.
-  Las rutas del portal usan `PortalCsrfGuard`, que acepta las dos mientras la web pasa a la suya; las del
-  personal, `CsrfGuard`, solo `csrf_token`. Test: `portal-csrf.security-spec.ts`. Limpieza de las
+  Las rutas del portal usan `PortalCsrfGuard`, que solo acepta `portal_csrf_token`; las del personal,
+  `CsrfGuard`, solo `csrf_token`. El portal no emite ni borra `csrf_token`. Test: `portal-csrf.security-spec.ts`. Limpieza de las
   cookies antiguas: antes de la salida de Vercel `access_token` y `refresh_token` llevaban
   `Domain=COOKIE_DOMAIN`, y si conviven con las nuevas el navegador envía las dos, `cookie-parser`
   coge la antigua (revocada) y el refresh lo trata como reutilización (revoca la familia, 401 cada
   15 min durante hasta 7 días). Por eso, con `COOKIE_DOMAIN` definido, cada login, refresh, MFA y
   logout borra también esas cookies antiguas con su mismo ámbito (`Domain` + `path` `/` y
-  `/api/v1/auth`) antes de poner las nuevas sin `Domain`; y el login del portal borra el
-  `csrf_token` antiguo host-only de `api.`. Test: `auth-cookies-legacy-domain.security-spec.ts`.
+  `/api/v1/auth`) antes de poner las nuevas sin `Domain`. Test: `auth-cookies-legacy-domain.security-spec.ts`.
 - Cambio de contraseña de los profesionales (`POST /auth/change-password`, pantalla
   `/settings/security`): exige la contraseña actual y, con MFA activo, un código TOTP no usado
   (no acepta códigos de recuperación); OWNER/ADMIN/THERAPIST sin MFA reciben 403
@@ -133,6 +132,10 @@ datos clínicos reales en producción.
 - Texto de los mensajes: solo sale al abrir el hilo (`GET /messages/:id`), en el del portal y en la respuesta al
   enviar. `GET /messages` y `POST /patients/:patientId/conversation` no lo piden a la base de datos ni lo
   descifran: del último mensaje llevan quién lo escribió, cuándo y si está leído.
+- Envío de mensajes (`POST /messages/:id` y `POST /portal/messages`): mensaje, aviso y auditoría en una
+  transacción. La cabecera opcional `Idempotency-Key` identifica el envío dentro de su espacio, conversación y
+  autor: repetirlo devuelve el mensaje guardado sin otro aviso ni otra anotación, con los mismos permisos que la
+  primera vez, y con otro contenido responde 409 `MESSAGE_KEY_REUSED`. Test: `messages-key-db.security-spec.ts`.
 - Soft delete y auditoría transaccional para altas, modificaciones y archivado de pacientes.
 
 ## Cifrado a nivel de campo (en reposo)

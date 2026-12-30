@@ -1,9 +1,11 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { encryptField } from '../common/crypto/field-encryption';
 import { decryptMessage } from '../common/crypto/clinical-crypto';
 import { SendMessageDto, SendProfessionalMessageDto, UpdateConversationDto } from './dto/message.dto';
+import { messageIdFor, messageKeyReused } from './message-key.util';
 import { routeToActiveMembers } from '../workspace-members/notification-recipients.util';
 import { ClinicalAccessService, ClinicalScope, messageWindowFilter } from '../clinical-access/clinical-access.service';
 import { CLINICAL_PROCESS_ORDER } from '../clinical-processes/clinical-process-order.util';
@@ -24,6 +26,10 @@ const CONVERSATION_METADATA_SELECT = {
  * su adjunto. No se piden a la base de datos, así que tampoco se descifran: solo se leen en el hilo.
  */
 const LAST_MESSAGE_SELECT = { id: true, senderType: true, createdAt: true, readByProfessionalAt: true, readByPatientAt: true } as const;
+
+/** Lo único que el portal devuelve de un mensaje, en el hilo y al enviar. */
+const PORTAL_MESSAGE_SELECT = { id: true, senderType: true, body: true, attachmentName: true, mimeType: true, createdAt: true, readByPatientAt: true } as const;
+const toPortalMessage = (message: any) => Object.fromEntries(Object.keys(PORTAL_MESSAGE_SELECT).map((field) => [field, message[field]]));
 
 /** 409 al enviar: el hilo que se está viendo no es el de la conversación de destino. */
 export const CONVERSATION_PATIENT_MISMATCH = 'CONVERSATION_PATIENT_MISMATCH';
@@ -192,7 +198,54 @@ export class MessagesService {
     });
   }
 
-  async send(workspaceId: string, actor: AuthUser, conversationId: string, dto: SendProfessionalMessageDto) {
+  /**
+   * Guarda el mensaje con su aviso y su auditoría: todo o nada. Con `key`, repetir el envío devuelve el
+   * mensaje ya guardado, sin otro aviso ni otra anotación, y si el contenido es otro se rechaza. Quien
+   * llama comprueba ANTES los permisos y el estado de la conversación, también en una repetición.
+   */
+  private async save(
+    conversation: { id: string; workspaceId: string },
+    message: { senderType: 'PATIENT' | 'PROFESSIONAL'; senderUserId?: string; readByPatientAt?: Date; readByProfessionalAt?: Date },
+    dto: SendMessageDto,
+    author: string,
+    key: string | undefined,
+    record: (tx: any, messageId: string) => Promise<void>,
+  ) {
+    const body = dto.body.trim();
+    if (!body) throw new BadRequestException('El mensaje no puede estar vacío');
+    const { id: conversationId, workspaceId } = conversation;
+    const id = key === undefined ? undefined : messageIdFor({ workspaceId, conversationId, author }, key);
+    const repeated = async () => {
+      if (!id) return null;
+      const row = await this.p().message.findFirst({ where: { id, conversationId, conversation: { workspaceId } } });
+      if (!row) return null;
+      const saved = this.decryptMessage(row);
+      const same = row.senderType === message.senderType && saved.body === body
+        && (['attachmentName', 'attachmentKey', 'mimeType'] as const).every((field) => (saved[field] || null) === (dto[field] || null));
+      if (!same) throw messageKeyReused();
+      return saved;
+    };
+    const existing = await repeated();
+    if (existing) return existing;
+    try {
+      const created = await this.prisma.$transaction(async (tx: any) => {
+        const row = await tx.message.create({ data: { ...(id ? { id } : {}), ...message, conversationId, body: encryptField(body)!, attachmentName: encryptField(dto.attachmentName), attachmentKey: dto.attachmentKey, mimeType: dto.mimeType } });
+        await tx.conversation.updateMany({ where: { id: conversationId, workspaceId }, data: { updatedAt: new Date() } });
+        await record(tx, row.id);
+        return row;
+      });
+      return this.decryptMessage(created);
+    } catch (error) {
+      // La misma clave a la vez: la segunda espera a la primera y choca con su id.
+      if (id && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const winner = await repeated();
+        if (winner) return winner;
+      }
+      throw error;
+    }
+  }
+
+  async send(workspaceId: string, actor: AuthUser, conversationId: string, dto: SendProfessionalMessageDto, key?: string) {
     await this.assertClinicalRole(workspaceId, actor);
     this.validateAttachment(dto);
     const conversation = await this.p().conversation.findFirst({ where: { id: conversationId, workspaceId } });
@@ -206,13 +259,10 @@ export class MessagesService {
       });
     }
     if (conversation.status !== 'OPEN') throw new BadRequestException('La conversación está cerrada');
-    const body = dto.body.trim();
-    if (!body) throw new BadRequestException('El mensaje no puede estar vacío');
-    const message = await this.p().message.create({ data: { conversationId, senderType: 'PROFESSIONAL', senderUserId: actor.sub, body: encryptField(body)!, attachmentName: encryptField(dto.attachmentName), attachmentKey: dto.attachmentKey, mimeType: dto.mimeType, readByProfessionalAt: new Date() } });
-    await this.p().conversation.updateMany({ where: { id: conversationId, workspaceId }, data: { updatedAt: new Date() } });
-    await this.p().notification.createMany({ data: [{ workspaceId, audience: 'PATIENT', patientId: conversation.patientId, type: 'SYSTEM', title: 'Nuevo mensaje', body: 'Tienes un nuevo mensaje de tu profesional.', actionUrl: '/portal', status: 'SENT', scheduledAt: new Date(), sentAt: new Date(), dedupeKey: `message:${message.id}:patient` }], skipDuplicates: true });
-    await this.prisma.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'MESSAGE_SENT', entityType: 'Message', entityId: message.id, metadata: { conversationId, patientId: conversation.patientId, hasAttachment: Boolean(dto.attachmentKey) } } });
-    return this.decryptMessage(message);
+    return this.save({ id: conversationId, workspaceId }, { senderType: 'PROFESSIONAL', senderUserId: actor.sub, readByProfessionalAt: new Date() }, dto, `user:${actor.sub}`, key, async (tx, messageId) => {
+      await tx.notification.createMany({ data: [{ workspaceId, audience: 'PATIENT', patientId: conversation.patientId, type: 'SYSTEM', title: 'Nuevo mensaje', body: 'Tienes un nuevo mensaje de tu profesional.', actionUrl: '/portal', status: 'SENT', scheduledAt: new Date(), sentAt: new Date(), dedupeKey: `message:${messageId}:patient` }], skipDuplicates: true });
+      await tx.auditLog.create({ data: { workspaceId, actorId: actor.sub, action: 'MESSAGE_SENT', entityType: 'Message', entityId: messageId, metadata: { conversationId, patientId: conversation.patientId, hasAttachment: Boolean(dto.attachmentKey) } } });
+    });
   }
 
   /**
@@ -256,27 +306,26 @@ export class MessagesService {
   }
 
   async portalThread(portal: any) {
-    const conversation = await this.p().conversation.findFirst({ where: { workspaceId: portal.workspaceId, patientId: portal.patientId, status: { not: 'ARCHIVED' } }, include: { messages: { orderBy: { createdAt: 'asc' }, select: { id: true, senderType: true, body: true, attachmentName: true, mimeType: true, createdAt: true, readByPatientAt: true } } } });
+    const conversation = await this.p().conversation.findFirst({ where: { workspaceId: portal.workspaceId, patientId: portal.patientId, status: { not: 'ARCHIVED' } }, include: { messages: { orderBy: { createdAt: 'asc' }, select: PORTAL_MESSAGE_SELECT } } });
     if (!conversation) return null;
     await this.markReturnedAsRead({ id: conversation.id, workspaceId: portal.workspaceId, patientId: portal.patientId }, 'PROFESSIONAL', 'readByPatientAt', conversation.messages);
     return { ...conversation, messages: conversation.messages.map((message: any) => this.decryptMessage(message)) };
   }
 
-  async portalSend(portal: any, dto: SendMessageDto) {
+  async portalSend(portal: any, dto: SendMessageDto, key?: string) {
     this.validateAttachment(dto);
     const conversation = await this.p().conversation.findFirst({ where: { workspaceId: portal.workspaceId, patientId: portal.patientId } });
     if (!conversation) throw new NotFoundException('Conversación no disponible');
     if (conversation.status !== 'OPEN' || !conversation.patientCanReply) throw new ForbiddenException('La mensajería está cerrada por tu profesional');
-    const body = dto.body.trim();
-    if (!body) throw new BadRequestException('El mensaje no puede estar vacío');
-    const message = await this.p().message.create({ data: { conversationId: conversation.id, senderType: 'PATIENT', body: encryptField(body)!, attachmentName: encryptField(dto.attachmentName), attachmentKey: dto.attachmentKey, mimeType: dto.mimeType, readByPatientAt: new Date() } });
-    await this.p().conversation.update({ where: { id: conversation.id }, data: { updatedAt: new Date() } });
-    const processes = await this.prisma.clinicalProcess.findMany({ where: { workspaceId: portal.workspaceId, patientId: portal.patientId, status: 'ACTIVE' }, select: { therapistId: true } });
-    // Profesional dado de baja sin reasignar ("decidir después") → el aviso va a OWNER/ADMIN activos.
-    const routes = await routeToActiveMembers(this.p(), portal.workspaceId, processes.map((process: any) => process.therapistId));
-    const recipients: string[] = [...new Set([...routes.values()].flat())];
-    if (recipients.length) await this.p().notification.createMany({ data: recipients.map((userId: string) => ({ workspaceId: portal.workspaceId, audience: 'PROFESSIONAL', userId, type: 'SYSTEM', title: 'Nuevo mensaje de paciente', body: 'Un paciente ha enviado un mensaje.', actionUrl: `/messages?patientId=${portal.patientId}`, status: 'SENT', scheduledAt: new Date(), sentAt: new Date(), dedupeKey: `message:${message.id}:professional:${userId}` })), skipDuplicates: true });
-    await this.prisma.auditLog.create({ data: { workspaceId: portal.workspaceId, actorId: null, action: 'PATIENT_MESSAGE_SENT', entityType: 'Message', entityId: message.id, metadata: { conversationId: conversation.id, patientId: portal.patientId, hasAttachment: Boolean(dto.attachmentKey) } } });
-    return this.decryptMessage(message);
+    // El autor es la cuenta del portal: el paciente y su tutor entran con cuentas distintas.
+    const message = await this.save({ id: conversation.id, workspaceId: portal.workspaceId }, { senderType: 'PATIENT', readByPatientAt: new Date() }, dto, `portal:${portal.portalAccountId}`, key, async (tx, messageId) => {
+      const processes = await tx.clinicalProcess.findMany({ where: { workspaceId: portal.workspaceId, patientId: portal.patientId, status: 'ACTIVE' }, select: { therapistId: true } });
+      // Profesional dado de baja sin reasignar ("decidir después") → el aviso va a OWNER/ADMIN activos.
+      const routes = await routeToActiveMembers(tx, portal.workspaceId, processes.map((process: any) => process.therapistId));
+      const recipients: string[] = [...new Set([...routes.values()].flat())];
+      if (recipients.length) await tx.notification.createMany({ data: recipients.map((userId: string) => ({ workspaceId: portal.workspaceId, audience: 'PROFESSIONAL', userId, type: 'SYSTEM', title: 'Nuevo mensaje de paciente', body: 'Un paciente ha enviado un mensaje.', actionUrl: `/messages?patientId=${portal.patientId}`, status: 'SENT', scheduledAt: new Date(), sentAt: new Date(), dedupeKey: `message:${messageId}:professional:${userId}` })), skipDuplicates: true });
+      await tx.auditLog.create({ data: { workspaceId: portal.workspaceId, actorId: null, action: 'PATIENT_MESSAGE_SENT', entityType: 'Message', entityId: messageId, metadata: { conversationId: conversation.id, patientId: portal.patientId, hasAttachment: Boolean(dto.attachmentKey) } } });
+    });
+    return toPortalMessage(message);
   }
 }
