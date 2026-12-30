@@ -115,7 +115,10 @@ API ──red privada de Render──> Render Postgres (PG18, Frankfurt)
 | `WEB_ORIGIN` | `https://app.asepsico.es` | CORS con credenciales y enlaces de invitación. |
 | `COOKIE_DOMAIN` | `.asepsico.es` | Solo para `csrf_token` (la web lo lee). Las cookies de sesión son host-only de la API. Rompe cualquier web servida fuera de `asepsico.es`. |
 | `TRUST_PROXY` | `loopback,` + rangos de Cloudflare | Lista separada por comas, sin espacios: `loopback`, IPv4 `173.245.48.0/20, 103.21.244.0/22, 103.22.200.0/22, 103.31.4.0/22, 141.101.64.0/18, 108.162.192.0/18, 190.93.240.0/20, 188.114.96.0/20, 197.234.240.0/22, 198.41.128.0/17, 162.158.0.0/15, 104.16.0.0/13, 104.24.0.0/14, 172.64.0.0/13, 131.0.72.0/22` e IPv6 `2400:cb00::/32, 2606:4700::/32, 2803:f800::/32, 2405:b500::/32, 2405:8100::/32, 2a06:98c0::/29, 2c0f:f248::/32` (cloudflare.com/ips, consultado el 27/10/2026). Revisión mensual (B1). Comprobación directa: COINCIDE el 26/10/2026. |
-| `WAITLIST_SECRET` | secreto aleatorio (`openssl rand -base64 32`) | Obligatorio: sin él la API no arranca. **No se rota** (rompe la deduplicación y la supresión de las altas previas). Lista de espera (ver `docs/WAITLIST_API.md`). |
+| `WAITLIST_ENABLED` | `true` en la demo | Solo `true` exacto. Sin ella, la lista de espera responde 404. **Ponerla antes de desplegar.** |
+| `PORTAL_SIGNUP_ENABLED` | `true` en la demo | Solo `true` exacto. Sin ella, ni las solicitudes por QR ni la activación de cuentas del portal funcionan (404). **Ponerla antes de desplegar.** |
+| `API_DOCS_ENABLED` | sin poner | Solo `true` exacto publica `/docs`. |
+| `WAITLIST_SECRET` | secreto aleatorio (`openssl rand -base64 32`) | Obligatorio con la lista encendida: sin él la API no arranca. **No se rota** (rompe la deduplicación y la supresión de las altas previas). Lista de espera (ver `docs/WAITLIST_API.md`). |
 | `WAITLIST_ALLOWED_ORIGINS` | vacío | = `https://asepsico.es,https://www.asepsico.es`. Solo afecta a `/public/waitlist`. |
 
 La API valida `TRUST_PROXY` al arrancar; un valor mal escrito hace fallar el despliegue (Render
@@ -228,10 +231,8 @@ Antes de dar por cerrado cualquier cambio de dominio o DNS de la API:
   página (ver "Web (Render Static Site)"); quitarlo de la cabecera exigiría la unión de todos los
   hashes en una cabecera que cambia en cada build. Revisar si Render permite cabeceras desde el repo.
 
-- **Límite por email en `/auth/login`.** El límite actual es por IP. Conviene añadir un límite por
-  email (normalizado) además del de IP, para frenar el credential stuffing distribuido desde
-  muchas IPs contra una misma cuenta, con respuesta idéntica exista o no la cuenta para no
-  permitir enumeración.
+- **Límite por cuenta en `/auth/login`.** Hecho: espera por cuenta guardada en la BD (ver
+  `docs/SECURITY_BASELINE.md`). El límite por IP sigue en memoria de cada instancia.
 - **Opción `CF-Connecting-IP`.** Si Render confirmara por escrito (documentación o soporte) que
   **todo** el tráfico pasa por Cloudflare y que esa cabecera la fija Cloudflare sobrescribiendo
   la del cliente, se podría ofrecer como fuente de la IP en lugar de contar saltos. Hoy Render no

@@ -89,7 +89,17 @@ datos clínicos reales en producción.
   ningún evento ajeno salvo el de plantillas. Un tipo de entidad clínica nuevo hay que añadirlo a
   `CLINICAL_ENTITY_TYPES`.
 - Protección CSRF con patrón *double-submit cookie* en los endpoints que modifican estado.
-- Rate limiting: 5 intentos/minuto en login y registro; 10/minuto en refresh; 100/minuto global.
+- Rate limiting: 5 intentos/minuto en login y registro; 10/minuto en refresh; 100/minuto global. Va por
+  IP y en memoria de cada instancia.
+- **Espera por cuenta en el login del personal** (`apps/api/src/auth/login-lock.ts`), guardada en `User` y
+  común a todas las instancias: al 5.º fallo seguido, 15 minutos. Los intentos durante la espera no la
+  alargan. Desde una IP con la que esa cuenta abrió sesión en los últimos 30 días se puede entrar durante la
+  espera. Las sesiones abiertas no se ven afectadas. La respuesta es siempre el mismo 401. Auditoría
+  `USER_LOGIN_LOCKED` en la misma transacción, sin actor y sin el correo. La quitan un acceso correcto fuera
+  de la espera, el cambio de contraseña y `users:set-password`.
+- **Rutas públicas opcionales apagadas por defecto:** `/public/waitlist` y `/public/portal-signup` responden
+  404 salvo `WAITLIST_ENABLED="true"` y `PORTAL_SIGNUP_ENABLED="true"` exactos
+  (`apps/api/src/config/public-endpoints.ts`). `/docs` solo existe con `API_DOCS_ENABLED="true"`.
 - Aislamiento por `workspaceId` aplicado tanto en lectura como en las propias operaciones de
   escritura (defensa en profundidad, no solo una comprobación previa).
 - Acceso al contenido clínico decidido en un único punto (`ClinicalAccessService`, falla en
@@ -254,7 +264,7 @@ Endpoint público, sin sesión ni CSRF, llamado desde la landing estática (mód
   aviso en el log (`waitlist-retired-v5-v6.security-spec.ts`). Borrar el teléfono deja la
   preferencia en `EMAIL_ONLY`. La preferencia no va a logs, auditoría ni al aviso interno
   (`waitlist-retired-v5-v6.security-spec.ts`).
-- `WAITLIST_SECRET` (obligatorio en producción) deriva dos subclaves: hash del email y firma del
+- `WAITLIST_SECRET` (obligatorio en producción con la lista encendida) deriva dos subclaves: hash del email y firma del
   token. No se rota: rompe la deduplicación y `waitlist:delete` de las altas previas.
 - Gestión solo por CLI: `npm run waitlist:export -- --out <ruta fuera del repo>` (CSV descifrado,
   permisos 600, sin sobrescribir, celdas neutralizadas contra fórmulas) y
