@@ -21,7 +21,7 @@ npm run dev:api
 npm run dev:web
 ```
 - Web: http://localhost:3000
-- Swagger: http://localhost:4000/docs
+- Swagger: http://localhost:4000/docs (solo con `API_DOCS_ENABLED=true` en `.env`)
 - Health: http://localhost:4000/api/v1/health
 
 La web (`apps/web`) se publica como **export estático** (`output: 'export'`): `npm run build`

@@ -185,3 +185,30 @@ describe('trust proxy: local/CI (sin NODE_ENV=production)', () => {
     expect(res.body.ip).not.toBe('6.6.6.6');
   });
 });
+
+/**
+ * Entorno con proveedor nuevo: TRUST_PROXY se fija a mano según cómo trate su router la cabecera. Se
+ * prueban los valores candidatos con las dos formas posibles (la añade al final o la sobrescribe). Al
+ * confirmar el proveedor, dejar aquí solo su valor.
+ */
+describe.each(['1', 'loopback'])('trust proxy: valor explícito para un proveedor nuevo (TRUST_PROXY=%s)', (value) => {
+  let app: INestApplication;
+  beforeAll(async () => {
+    app = await buildApp({ NODE_ENV: 'production', TRUST_PROXY: value });
+  });
+  afterAll(async () => app.close());
+
+  it.each([
+    ['añade la IP real al final', (forged: string, real: string) => `${forged}, ${real}`, '198.51.100.41'],
+    ['sobrescribe la cabecera', (_forged: string, real: string) => real, '198.51.100.42'],
+  ])('el router %s: una X-Forwarded-For falsa no cambia la clave del throttler', async (_case, header, real) => {
+    const server = app.getHttpServer();
+    const statuses: number[] = [];
+    for (const forged of ['6.6.6.1', '127.0.0.1', '10.0.0.3, 6.6.6.3', 'no-es-una-ip']) {
+      const whoami = await request(server).get('/whoami').set('X-Forwarded-For', header(forged, real));
+      expect(whoami.body.ip).toBe(real);
+      statuses.push((await request(server).post('/login').set('X-Forwarded-For', header(forged, real))).status);
+    }
+    expect(statuses).toEqual([200, 200, 429, 429]);
+  });
+});
