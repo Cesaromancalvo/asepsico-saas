@@ -3,6 +3,8 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { Throttle, ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import type { Request } from 'express';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as request from 'supertest';
 import { InvalidTrustProxyError, applyTrustProxy, parseTrustProxy } from '../src/config/trust-proxy';
 
@@ -210,5 +212,49 @@ describe.each(['1', 'loopback'])('trust proxy: valor explícito para un proveedo
       statuses.push((await request(server).post('/login').set('X-Forwarded-For', header(forged, real))).status);
     }
     expect(statuses).toEqual([200, 200, 429, 429]);
+  });
+});
+
+/**
+ * Valor de TRUST_PROXY documentado para Render (ops/PILOT_RUNBOOK.md): loopback y los rangos de Cloudflare.
+ * Se lee del runbook para que el test y la documentación no se separen.
+ */
+describe('trust proxy: valor documentado para Render', () => {
+  const runbook = readFileSync(join(__dirname, '..', '..', '..', 'ops', 'PILOT_RUNBOOK.md'), 'utf8');
+  const documented = runbook.split('\n').find((line) => line.startsWith('| `TRUST_PROXY` |')) ?? '';
+  const ranges = documented.match(/(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,})\/\d{1,3}/g) ?? [];
+  const value = ['loopback', ...ranges].join(',');
+  let app: INestApplication;
+  beforeAll(async () => {
+    app = await buildApp({ NODE_ENV: 'production', TRUST_PROXY: value });
+  });
+  afterAll(async () => app.close());
+
+  it('el runbook documenta loopback, 15 rangos IPv4 y 7 IPv6, y la API los acepta', () => {
+    expect(documented).toContain('`loopback`');
+    expect([ranges.filter((r) => !r.includes(':')).length, ranges.filter((r) => r.includes(':')).length]).toEqual([15, 7]);
+    expect(parseTrustProxy(value, 'production')).toEqual(value.split(','));
+  });
+
+  // Cabecera que llega a la API: lo que escriba el cliente, su IP real (la añade Cloudflare) y la IP de Cloudflare.
+  it.each([
+    ['IPv4', '198.51.100.61', '172.64.10.20'],
+    ['IPv6', '2001:db8::61', '2606:4700::1111'],
+  ])('%s: una X-Forwarded-For falsa no cambia la clave del throttler', async (_name, real, cloudflare) => {
+    const server = app.getHttpServer();
+    const statuses: number[] = [];
+    for (const forged of ['6.6.6.1', '127.0.0.1', '172.64.9.9', '2606:4700::9, 6.6.6.4']) {
+      const header = `${forged}, ${real}, ${cloudflare}`;
+      expect((await request(server).get('/whoami').set('X-Forwarded-For', header)).body.ip).toBe(real);
+      statuses.push((await request(server).post('/login').set('X-Forwarded-For', header)).status);
+    }
+    expect(statuses).toEqual([200, 200, 429, 429]);
+  });
+
+  it('dos clientes reales detrás del mismo nodo de Cloudflare no comparten contador', async () => {
+    const server = app.getHttpServer();
+    const login = (real: string) => request(server).post('/login').set('X-Forwarded-For', `${real}, 172.64.10.20`);
+    for (let i = 0; i < 3; i += 1) await login('198.51.100.71');
+    expect([(await login('198.51.100.71')).status, (await login('198.51.100.72')).status]).toEqual([429, 200]);
   });
 });

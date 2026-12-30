@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaClient } from '@prisma/client';
 import { hash } from 'bcryptjs';
@@ -29,7 +30,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 type Step = (() => Promise<unknown>) | null;
 
 describeDb('Sesiones tras el cambio de contraseña (PostgreSQL real)', () => {
-  const run = `clave-${Date.now()}`;
+  const run = `clave-${randomUUID()}`;
   let prisma: PrismaClient;
   let auth: AuthService;
   let passwords: PasswordService;
