@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import request = require('supertest');
 import { buildCorsDelegate } from '../src/config/cors';
-import { applyPublicEndpointSwitches, portalSignupEnabled, waitlistEnabled } from '../src/config/public-endpoints';
+import { applyPublicEndpointSwitches, portalActivationEnabled, portalSignupEnabled, waitlistEnabled } from '../src/config/public-endpoints';
 import { PORTAL_SIGNUP_PUBLIC_PATH } from '../src/portal-signup/portal-signup.config';
 import { PublicPortalSignupController } from '../src/portal-signup/portal-signup.controller';
 import { PortalActivationService } from '../src/portal-signup/portal-activation.service';
@@ -19,7 +19,7 @@ import { WaitlistService } from '../src/waitlist/waitlist.service';
 import { issueFormToken } from '../src/waitlist/waitlist-crypto';
 
 /**
- * Interruptores WAITLIST_ENABLED y PORTAL_SIGNUP_ENABLED. Se montan los controladores públicos reales
+ * Interruptores WAITLIST_ENABLED, PORTAL_SIGNUP_ENABLED y PORTAL_ACTIVATION_ENABLED. Se montan los controladores públicos reales
  * con la configuración de main.ts; los servicios (lo único que escribe en la BD) solo cuentan llamadas.
  * Datos ficticios.
  */
@@ -32,8 +32,8 @@ const ROUTES: Array<[string, 'get' | 'post', string, () => object | undefined]> 
   ['WAITLIST_ENABLED', 'get', `${WAITLIST_PATH}/form-token`, () => undefined],
   ['WAITLIST_ENABLED', 'post', WAITLIST_PATH, waitlistBody],
   ['PORTAL_SIGNUP_ENABLED', 'post', `${PORTAL_SIGNUP_PUBLIC_PATH}/requests`, () => ({})],
-  ['PORTAL_SIGNUP_ENABLED', 'post', `${PORTAL_SIGNUP_PUBLIC_PATH}/activation-info`, () => ({ token: TOKEN })],
-  ['PORTAL_SIGNUP_ENABLED', 'post', `${PORTAL_SIGNUP_PUBLIC_PATH}/activate`, () => ({ token: TOKEN })],
+  ['PORTAL_ACTIVATION_ENABLED', 'post', `${PORTAL_SIGNUP_PUBLIC_PATH}/activation-info`, () => ({ token: TOKEN })],
+  ['PORTAL_ACTIVATION_ENABLED', 'post', `${PORTAL_SIGNUP_PUBLIC_PATH}/activate`, () => ({ token: TOKEN })],
 ];
 
 const calls = jest.fn();
@@ -75,13 +75,14 @@ afterEach(async () => { while (apps.length) await apps.pop()!.close(); });
 
 describe('interruptores: solo "true" exacto enciende', () => {
   it.each([undefined, '', 'false', '1', 'TRUE', 'True', 'yes', ' true', 'true '])('%j → apagado', (value) => {
-    const env = value === undefined ? {} : { WAITLIST_ENABLED: value, PORTAL_SIGNUP_ENABLED: value };
-    expect([waitlistEnabled(env as any), portalSignupEnabled(env as any)]).toEqual([false, false]);
+    const env = value === undefined ? {} : { WAITLIST_ENABLED: value, PORTAL_SIGNUP_ENABLED: value, PORTAL_ACTIVATION_ENABLED: value };
+    expect([waitlistEnabled(env as any), portalSignupEnabled(env as any), portalActivationEnabled(env as any)]).toEqual([false, false, false]);
   });
 
-  it('"true" → encendido, y cada uno por separado', () => {
-    expect([waitlistEnabled({ WAITLIST_ENABLED: 'true' } as any), portalSignupEnabled({ WAITLIST_ENABLED: 'true' } as any)]).toEqual([true, false]);
-    expect([waitlistEnabled({ PORTAL_SIGNUP_ENABLED: 'true' } as any), portalSignupEnabled({ PORTAL_SIGNUP_ENABLED: 'true' } as any)]).toEqual([false, true]);
+  it.each(['WAITLIST_ENABLED', 'PORTAL_SIGNUP_ENABLED', 'PORTAL_ACTIVATION_ENABLED'])('%s="true" enciende solo el suyo', (name) => {
+    const env = { [name]: 'true' } as any;
+    expect({ WAITLIST_ENABLED: waitlistEnabled(env), PORTAL_SIGNUP_ENABLED: portalSignupEnabled(env), PORTAL_ACTIVATION_ENABLED: portalActivationEnabled(env) })
+      .toEqual({ WAITLIST_ENABLED: false, PORTAL_SIGNUP_ENABLED: false, PORTAL_ACTIVATION_ENABLED: false, [name]: true });
   });
 });
 
@@ -111,11 +112,16 @@ describe('rutas públicas con los interruptores apagados', () => {
 });
 
 describe('rutas públicas con un interruptor encendido', () => {
-  it.each(ROUTES)('%s=true abre %s %s y deja cerrada la otra', async (name, method, path, body) => {
+  it.each(ROUTES)('%s=true abre %s %s y deja cerradas las de los otros interruptores', async (name, method, path, body) => {
     const app = await build({ [name]: 'true' } as any);
     expect((await send(app, method, path, body())).status).not.toBe(404);
-    const other = ROUTES.find(([n]) => n !== name)!;
-    expect((await send(app, other[1], other[2], other[3]())).status).toBe(404);
+    calls.mockClear();
+    for (const [other, m, url, otherBody] of ROUTES.filter(([n]) => n !== name)) {
+      for (const variant of [url, `${url}/`, url.replace(/[^/]+$/, (last) => last.toUpperCase())]) {
+        expect([other, variant, (await send(app, m, variant, otherBody())).status]).toEqual([other, variant, 404]);
+      }
+    }
+    expect(calls).not.toHaveBeenCalled();
   });
 
   it('lista de espera encendida: la petición llega al servicio y conserva su CORS', async () => {
@@ -144,6 +150,6 @@ describe('arranque (main.ts)', () => {
 
   it('.env.example: apagados', () => {
     const example = readFileSync(join(__dirname, '..', '..', '..', '.env.example'), 'utf8');
-    for (const name of ['WAITLIST_ENABLED', 'PORTAL_SIGNUP_ENABLED', 'API_DOCS_ENABLED']) expect(example).toMatch(new RegExp(`^${name}=false$`, 'm'));
+    for (const name of ['WAITLIST_ENABLED', 'PORTAL_SIGNUP_ENABLED', 'PORTAL_ACTIVATION_ENABLED', 'API_DOCS_ENABLED']) expect(example).toMatch(new RegExp(`^${name}=false$`, 'm'));
   });
 });
