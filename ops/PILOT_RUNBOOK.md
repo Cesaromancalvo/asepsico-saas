@@ -115,11 +115,21 @@ API ──red privada de Render──> Render Postgres (PG18, Frankfurt)
 | `WEB_ORIGIN` | `https://app.asepsico.es` | CORS con credenciales y enlaces de invitación. |
 | `COOKIE_DOMAIN` | `.asepsico.es` | Solo para `csrf_token` (la web lo lee). Las cookies de sesión son host-only de la API. Rompe cualquier web servida fuera de `asepsico.es`. |
 | `TRUST_PROXY` | `loopback,` + rangos de Cloudflare | Lista separada por comas, sin espacios: `loopback`, IPv4 `173.245.48.0/20, 103.21.244.0/22, 103.22.200.0/22, 103.31.4.0/22, 141.101.64.0/18, 108.162.192.0/18, 190.93.240.0/20, 188.114.96.0/20, 197.234.240.0/22, 198.41.128.0/17, 162.158.0.0/15, 104.16.0.0/13, 104.24.0.0/14, 172.64.0.0/13, 131.0.72.0/22` e IPv6 `2400:cb00::/32, 2606:4700::/32, 2803:f800::/32, 2405:b500::/32, 2405:8100::/32, 2a06:98c0::/29, 2c0f:f248::/32` (cloudflare.com/ips, consultado el 27/10/2026). Revisión mensual (B1). Comprobación directa: COINCIDE el 26/10/2026. |
-| `WAITLIST_ENABLED` | `true` en la demo | Solo `true` exacto. Sin ella, la lista de espera responde 404. **Ponerla antes de desplegar.** |
-| `PORTAL_SIGNUP_ENABLED` | `true` en la demo | Solo `true` exacto. Sin ella, ni las solicitudes por QR ni la activación de cuentas del portal funcionan (404). **Ponerla antes de desplegar.** |
+| `WAITLIST_ENABLED` | `true` en la demo | Solo `true` exacto. Sin ella, la lista de espera responde 404. **Ponerla antes de fusionar** (orden debajo de la tabla). |
+| `PORTAL_SIGNUP_ENABLED` | `true` en la demo | Solo `true` exacto. Sin ella, ni las solicitudes por QR ni la activación de cuentas del portal funcionan (404). **Ponerla antes de fusionar** (orden debajo de la tabla). |
 | `API_DOCS_ENABLED` | sin poner | Solo `true` exacto publica `/docs`. |
 | `WAITLIST_SECRET` | secreto aleatorio (`openssl rand -base64 32`) | Obligatorio con la lista encendida: sin él la API no arranca. **No se rota** (rompe la deduplicación y la supresión de las altas previas). Lista de espera (ver `docs/WAITLIST_API.md`). |
 | `WAITLIST_ALLOWED_ORIGINS` | vacío | = `https://asepsico.es,https://www.asepsico.es`. Solo afecta a `/public/waitlist`. |
+
+**Orden para publicar los interruptores y la espera del login** (Render publica al fusionar y no migra):
+
+1. Variables en Render: `WAITLIST_ENABLED=true` y `PORTAL_SIGNUP_ENABLED=true`.
+2. Migración `20261230100000_staff_login_lock` en la base de datos (`prisma migrate deploy`). Es aditiva:
+   la versión publicada sigue funcionando con ella.
+3. Fusión a `main`.
+
+**Sin la migración, el login del personal falla** (faltan las columnas nuevas de `User`). No se fusiona
+hasta que el paso 2 haya terminado bien.
 
 La API valida `TRUST_PROXY` al arrancar; un valor mal escrito hace fallar el despliegue (Render
 mantiene la versión anterior en marcha). El log de arranque muestra
