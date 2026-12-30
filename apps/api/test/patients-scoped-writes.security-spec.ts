@@ -629,14 +629,16 @@ describe('Portal: lecturas y escrituras acotadas por workspace, auditoría trans
   it('login actualiza los contadores de la cuenta acotando por su workspace, nunca solo por id', async () => {
     // El mock no resuelve include: se adjunta el paciente (activo) que login() comprueba.
     const prisma = prismaMock({ patientPortalAccount: [account({ passwordHash: await bcrypt.hash('Correcta12345', 4), patient: { id: 'patient-1', status: 'ACTIVE' } })] });
+    prisma.$queryRaw = jest.fn().mockResolvedValue([{ id: 'pa-1' }]);
     const service = new PortalService(prisma, jwt);
-    await expect(service.login({ email: 'paciente@example.com', password: 'Erronea12345' })).rejects.toBeDefined();
+    await expect(service.login({ email: 'paciente@example.com', password: 'Erronea12345' })).rejects.toThrow('Credenciales incorrectas');
     await service.login({ email: 'paciente@example.com', password: 'Correcta12345' });
     expect(prisma.patientPortalAccount.update).not.toHaveBeenCalled();
-    for (const [args] of prisma.patientPortalAccount.updateMany.mock.calls) {
-      expect(args.where).toEqual(expect.objectContaining({ id: 'pa-1', workspaceId: 'ws-1' }));
+    for (const [sql, ...values] of prisma.$queryRaw.mock.calls) {
+      expect(sql.join('?')).toContain('WHERE "id" = ? AND "workspaceId" = ? AND "patientId" = ?');
+      expect(values).toEqual(expect.arrayContaining(['pa-1', 'ws-1', 'patient-1']));
     }
-    expect(prisma.patientPortalAccount.updateMany).toHaveBeenCalledTimes(2);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
   });
 
   it('requestDeletion: si la auditoría falla no se crea el aviso al profesional', async () => {
