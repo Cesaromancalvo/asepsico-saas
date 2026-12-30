@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { invalidateViewer } from '@/lib/clinical';
 import { api, ApiError } from '@/lib/api';
 import { OTP_AUTOFILL_CHECKS_MS, acceptOtpInput, isUserInsertion } from '@/lib/otp';
+import { loginErrorMessage } from '@/lib/login-errors';
 import { nextFromLocation } from '@/lib/login-redirect';
 import BrandMark from '@/components/BrandMark';
 import LoginWaitHint, { LOGIN_WAIT_HINT_ID } from '@/components/LoginWaitHint';
@@ -109,7 +110,7 @@ export default function LoginPage() {
         goAfterLogin();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo iniciar sesión');
+      setError(err instanceof ApiError ? loginErrorMessage(err.status, err.message) : err instanceof Error ? err.message : 'No se pudo iniciar sesión');
     } finally {
       setBusy(false);
     }
