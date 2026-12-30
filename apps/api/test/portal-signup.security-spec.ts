@@ -402,7 +402,8 @@ describe('Aceptar vinculando a un paciente existente', () => {
     expect(audits(prisma, 'PORTAL_SIGNUP_REQUEST_ACCEPTED')[0].metadata).toMatchObject({ mode: 'LINKED', patientId: 'p1' });
     expect(JSON.stringify(audits(prisma))).not.toContain(result.activation!.token);
     // No puede entrar todavía: la cuenta pendiente no inicia sesión.
-    await expect(new PortalService(prisma, { signAsync: jest.fn() } as any).login({ email: 'lucia.ficticia@example.com', password: 'Cualquiera1234' })).rejects.toThrow();
+    const withRaw = Object.assign(Object.create(prisma), { $queryRaw: jest.fn().mockResolvedValue([]) });
+    await expect(new PortalService(withRaw, { signAsync: jest.fn() } as any).login({ email: 'lucia.ficticia@example.com', password: 'Cualquiera1234' })).rejects.toThrow('Credenciales incorrectas');
   });
 
   it('dos resoluciones de la misma solicitud: la segunda no encuentra nada (404)', async () => {

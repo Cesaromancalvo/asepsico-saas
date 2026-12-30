@@ -8,6 +8,7 @@ import { PrismaService } from '../database/prisma.service';
 import { LoginDto } from './dto/login.dto';
 import { generateOpaqueToken, hashToken } from './token.util';
 import { randomUUID } from 'crypto';
+import { UNKNOWN_ACCOUNT_HASH, isKnownLoginIp, settleLoginAttempt } from './login-lock';
 import { MfaService } from './mfa.service';
 import { lockAuthSession, lockTokenVersion } from './session-lock.util';
 
@@ -38,9 +39,13 @@ export class AuthService {
 
   async login(dto: LoginDto, meta: { ip?: string; userAgent?: string }): Promise<LoginResult> {
     const user = await this.prisma.user.findUnique({ where: { email: dto.email.toLowerCase() }, include: FIRST_MEMBERSHIP });
-    const passwordHash = user?.passwordHash ?? '$2a$12$invalidinvalidinvaliduinvalidinvalidinvalidinvalidinva';
-    const passwordOk = await compare(dto.password, passwordHash);
-    if (!user || !passwordOk || !user.memberships[0]) throw new UnauthorizedException('Credenciales incorrectas');
+    const membership = user?.memberships[0];
+    // Mismos pasos exista o no la cuenta y esté o no en espera (ver login-lock.ts).
+    const knownIp = await isKnownLoginIp(this.prisma, user?.id ?? '', meta.ip);
+    const account = user && membership ? { userId: user.id, workspaceId: membership.workspaceId } : null;
+    const passwordOk = await compare(dto.password, account ? user!.passwordHash : UNKNOWN_ACCOUNT_HASH);
+    const allowed = await settleLoginAttempt(this.prisma, account, passwordOk, knownIp, meta);
+    if (!user || !membership || !allowed) throw new UnauthorizedException('Credenciales incorrectas');
 
     if (user.totpEnabled) {
       const pendingToken = await this.jwt.signAsync(
@@ -53,7 +58,7 @@ export class AuthService {
       return { mfaRequired: true, pendingToken };
     }
 
-    const session = await this.issueLoginSession(user, user.memberships[0].workspaceId, user.memberships[0].role, meta);
+    const session = await this.issueLoginSession(user, membership.workspaceId, membership.role, meta);
     return { mfaRequired: false, ...session };
   }
 

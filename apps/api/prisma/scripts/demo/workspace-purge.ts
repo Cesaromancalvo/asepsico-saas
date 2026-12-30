@@ -207,6 +207,8 @@ export async function purgeWorkspace(tx: Prisma.TransactionClient, workspaceId: 
           totpLastUsedStep: null,
           mfaFailedAttempts: 0,
           mfaLockedUntil: null,
+          loginFailedAttempts: 0,
+          loginLockedUntil: null,
           tokenVersion: { increment: 1 },
         },
       });

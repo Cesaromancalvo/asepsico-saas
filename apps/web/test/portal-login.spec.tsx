@@ -14,7 +14,7 @@ afterEach(() => { g.fetch = saved; });
 
 it.each([
   ['sin red', async () => { throw new TypeError('Load failed'); }, 'No hay conexión con AsePsico. Comprueba tu conexión y vuelve a intentarlo.'],
-  ['demasiados intentos', async () => new Response('{"message":"ThrottlerException: Too Many Requests"}', { status: 429 }), 'Demasiadas peticiones seguidas. Espera un minuto y vuelve a intentarlo.'],
+  ['demasiados intentos', async () => new Response('{"message":"ThrottlerException: Too Many Requests"}', { status: 429 }), 'Demasiados intentos seguidos. Espera un minuto y vuelve a probar.'],
   ['datos incorrectos', async () => new Response('{"message":"Credenciales no válidas"}', { status: 401 }), 'Credenciales no válidas'],
 ])('%s', async (_name, answer, text) => {
   g.fetch = answer;

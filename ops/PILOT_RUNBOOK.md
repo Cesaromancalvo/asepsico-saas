@@ -115,8 +115,22 @@ API ──red privada de Render──> Render Postgres (PG18, Frankfurt)
 | `WEB_ORIGIN` | `https://app.asepsico.es` | CORS con credenciales y enlaces de invitación. |
 | `COOKIE_DOMAIN` | `.asepsico.es` | Solo para `csrf_token` y `portal_csrf_token` (la web los lee). Las cookies de sesión son host-only de la API. Rompe cualquier web servida fuera de `asepsico.es`. |
 | `TRUST_PROXY` | `loopback,` + rangos de Cloudflare | Lista separada por comas, sin espacios: `loopback`, IPv4 `173.245.48.0/20, 103.21.244.0/22, 103.22.200.0/22, 103.31.4.0/22, 141.101.64.0/18, 108.162.192.0/18, 190.93.240.0/20, 188.114.96.0/20, 197.234.240.0/22, 198.41.128.0/17, 162.158.0.0/15, 104.16.0.0/13, 104.24.0.0/14, 172.64.0.0/13, 131.0.72.0/22` e IPv6 `2400:cb00::/32, 2606:4700::/32, 2803:f800::/32, 2405:b500::/32, 2405:8100::/32, 2a06:98c0::/29, 2c0f:f248::/32` (cloudflare.com/ips, consultado el 27/10/2026). Revisión mensual (B1). Comprobación directa: COINCIDE el 26/10/2026. |
-| `WAITLIST_SECRET` | secreto aleatorio (`openssl rand -base64 32`) | Obligatorio: sin él la API no arranca. **No se rota** (rompe la deduplicación y la supresión de las altas previas). Lista de espera (ver `docs/WAITLIST_API.md`). |
+| `WAITLIST_ENABLED` | `true` en la demo | Solo `true` exacto. Sin ella, la lista de espera responde 404. **Ponerla antes de fusionar** (orden debajo de la tabla). |
+| `PORTAL_SIGNUP_ENABLED` | `true` en la demo | Solo `true` exacto. Sin ella, las solicitudes de alta por QR responden 404. **Ponerla antes de fusionar** (orden debajo de la tabla). |
+| `PORTAL_ACTIVATION_ENABLED` | `true` en la demo | Solo `true` exacto. Sin ella, ningún paciente puede activar su cuenta del portal con el código de su profesional (404). **Ponerla antes de fusionar** (orden debajo de la tabla). |
+| `API_DOCS_ENABLED` | sin poner | Solo `true` exacto publica `/docs`. |
+| `WAITLIST_SECRET` | secreto aleatorio (`openssl rand -base64 32`) | Obligatorio con la lista encendida: sin él la API no arranca. **No se rota** (rompe la deduplicación y la supresión de las altas previas). Lista de espera (ver `docs/WAITLIST_API.md`). |
 | `WAITLIST_ALLOWED_ORIGINS` | vacío | = `https://asepsico.es,https://www.asepsico.es`. Solo afecta a `/public/waitlist`. |
+
+**Orden para publicar los interruptores y la espera del login** (Render publica al fusionar y no migra):
+
+1. Variables en Render: `WAITLIST_ENABLED=true`, `PORTAL_SIGNUP_ENABLED=true` y `PORTAL_ACTIVATION_ENABLED=true`.
+2. Migración `20261230100000_staff_login_lock` en la base de datos (`prisma migrate deploy`). Es aditiva:
+   la versión publicada sigue funcionando con ella.
+3. Fusión a `main`.
+
+**Sin la migración, el login del personal falla** (faltan las columnas nuevas de `User`). No se fusiona
+hasta que el paso 2 haya terminado bien.
 
 La API valida `TRUST_PROXY` al arrancar; un valor mal escrito hace fallar el despliegue (Render
 mantiene la versión anterior en marcha). El log de arranque muestra
@@ -228,10 +242,8 @@ Antes de dar por cerrado cualquier cambio de dominio o DNS de la API:
   página (ver "Web (Render Static Site)"); quitarlo de la cabecera exigiría la unión de todos los
   hashes en una cabecera que cambia en cada build. Revisar si Render permite cabeceras desde el repo.
 
-- **Límite por email en `/auth/login`.** El límite actual es por IP. Conviene añadir un límite por
-  email (normalizado) además del de IP, para frenar el credential stuffing distribuido desde
-  muchas IPs contra una misma cuenta, con respuesta idéntica exista o no la cuenta para no
-  permitir enumeración.
+- **Límite por cuenta en `/auth/login`.** Hecho: espera por cuenta guardada en la BD (ver
+  `docs/SECURITY_BASELINE.md`). El límite por IP sigue en memoria de cada instancia.
 - **Opción `CF-Connecting-IP`.** Si Render confirmara por escrito (documentación o soporte) que
   **todo** el tráfico pasa por Cloudflare y que esa cabecera la fija Cloudflare sobrescribiendo
   la del cliente, se podría ofrecer como fuente de la IP en lugar de contar saltos. Hoy Render no
@@ -375,6 +387,33 @@ DATABASE_URL="$DB_URL" npm run users:set-password -- --allow-non-demo [--reset-m
 - La contraseña temporal se dice de palabra en la videollamada, nunca por escrito.
 - Si el cambio responde a una posible filtración, antes se revisa quién usó la cuenta y, si hay
   accesos ajenos, se trata como incidente (sección siguiente).
+
+## Recuperar el acceso de una cuenta en espera (5 fallos de contraseña, 15 minutos)
+
+La pantalla dice siempre «Credenciales incorrectas»: no avisa de la espera. Se confirma en `AuditLog`:
+`USER_LOGIN_LOCKED` (profesional) o `PORTAL_LOGIN_LOCKED` (paciente), con la hora. No se toca la base de datos
+a mano.
+
+**Primero, esperar 15 minutos** desde esa hora sin probar. Los intentos durante la espera no la alargan. Se
+entra después con la contraseña de siempre. Si salen esperas seguidas sin que la persona lo haya intentado,
+alguien está probando su contraseña: seguir también «Incidente».
+
+**Profesional que no puede esperar:**
+1. Si tiene otra sesión abierta, puede seguir trabajando en ella: la espera solo afecta a iniciar sesión.
+2. Desde la conexión (IP) con la que inició o renovó sesión en los últimos 30 días puede entrar durante la
+   espera con su contraseña correcta.
+3. Si no la recuerda: `users:set-password` con la verificación de identidad de la sección anterior. Pone una
+   contraseña nueva, cierra sus sesiones y **quita la espera**. También la quita cambiar la contraseña desde
+   una sesión abierta (Ajustes).
+
+**Paciente que no puede esperar, o que no recuerda la contraseña:**
+1. Quien lo trata genera un código nuevo en la ficha del paciente y se lo da en persona. Al usarlo y elegir
+   contraseña, **la espera se quita**. Requiere `PORTAL_ACTIVATION_ENABLED=true`. El código caduca en 1 hora.
+2. **Cambiar la contraseña desde el portal con la sesión abierta NO quita la espera**: la sesión abierta sigue
+   funcionando, pero para volver a entrar hay que esperar o usar un código nuevo.
+3. En el portal no hay excepción por conexión conocida.
+
+Si aparece «Too Many Requests» es el límite por IP (5 intentos por minuto): basta con esperar un minuto.
 
 ## Incidente
 

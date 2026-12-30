@@ -24,6 +24,8 @@ function portalTask<T extends Record<string, any>>(task: T): Omit<T, 'clinicianN
 import { ChangePortalPasswordDto, PortalLoginDto } from './dto/portal.dto';
 import { SaveTaskProgressDto } from './dto/task-response.dto';
 import { PORTAL_UPCOMING_SESSIONS_LIMIT } from '../scheduling/booking-config.util';
+import { UNKNOWN_ACCOUNT_HASH } from '../auth/login-lock';
+import { settlePortalLoginAttempt } from './portal-login-lock';
 import { isPatientPortalOpen } from './portal-access-mode.util';
 import { portalPasswordFingerprint } from './portal-password-fingerprint.util';
 
@@ -34,23 +36,13 @@ export class PortalService {
   async login(dto: PortalLoginDto) {
     const email = dto.email.toLowerCase().trim();
     const account = await (this.prisma as any).patientPortalAccount.findFirst({ where:{ email, isActive:true }, include:{ patient:{ select:{ id:true, firstName:true, lastName:true, status:true } } } });
-    if (!account) throw new UnauthorizedException('Credenciales incorrectas');
-    // Paciente bloqueado (art. 32 LOPDGDD) o archivado: sin acceso, con el mismo mensaje genérico
-    // que unas credenciales incorrectas (no se revela el estado del paciente). El PortalGuard
-    // repite la comprobación (y la de deletedAt) en cada petición.
-    if (!account.patient || !isPatientPortalOpen(account.patient.status)) {
-      throw new UnauthorizedException('Credenciales incorrectas');
-    }
-    if (account.lockedUntil && account.lockedUntil > new Date()) throw new UnauthorizedException('Cuenta temporalmente bloqueada');
-    const valid = await bcrypt.compare(dto.password, account.passwordHash);
-    // Escrituras acotadas al workspace de la propia cuenta (nunca solo por id).
-    const accountScope = { id: account.id, workspaceId: account.workspaceId, patientId: account.patientId };
-    if (!valid) {
-      const attempts = account.failedLoginAttempts + 1;
-      await (this.prisma as any).patientPortalAccount.updateMany({ where:accountScope, data:{ failedLoginAttempts: attempts, lockedUntil: attempts >= 5 ? new Date(Date.now()+15*60_000) : null } });
-      throw new UnauthorizedException('Credenciales incorrectas');
-    }
-    await (this.prisma as any).patientPortalAccount.updateMany({ where:accountScope, data:{ failedLoginAttempts:0, lockedUntil:null, lastLoginAt:new Date() } });
+    // Paciente bloqueado (art. 32 LOPDGDD) o archivado: sin acceso, igual que si no hubiera cuenta. El
+    // PortalGuard repite la comprobación (y la de deletedAt) en cada petición.
+    const open = account?.patient && isPatientPortalOpen(account.patient.status);
+    // Mismos pasos y misma respuesta en todos los rechazos (ver portal-login-lock.ts).
+    const valid = await bcrypt.compare(dto.password, open ? account.passwordHash : UNKNOWN_ACCOUNT_HASH);
+    const scope = open ? { id: account.id, workspaceId: account.workspaceId, patientId: account.patientId } : null;
+    if (!(await settlePortalLoginAttempt(this.prisma, scope, valid))) throw new UnauthorizedException('Credenciales incorrectas');
     const accessToken = await this.signAccessToken(account, account.passwordHash);
     // Con la contraseña temporal, que también conoce quien la creó, no se devuelve ningún dato del paciente.
     if (account.mustChangePassword) return { accessToken, mustChangePassword:true };

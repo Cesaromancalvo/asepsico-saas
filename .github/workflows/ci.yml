@@ -131,6 +131,10 @@ jobs:
       # (que activaría cookies "secure" sobre HTTP). El smoke no envía la cabecera, así que para
       # él req.ip sigue siendo 127.0.0.1. Producción usa TRUST_PROXY=1 (ops/PILOT_RUNBOOK.md).
       TRUST_PROXY: loopback
+      # Rutas públicas opcionales: apagadas salvo "true" exacto. El smoke y verify-waitlist las usan.
+      WAITLIST_ENABLED: 'true'
+      PORTAL_SIGNUP_ENABLED: 'true'
+      PORTAL_ACTIVATION_ENABLED: 'true'
 
     steps:
       - name: Checkout
@@ -390,8 +394,10 @@ jobs:
       # Y los pagos simultáneos o repetidos de un cobro (billing-payments-db).
       # Y las renovaciones de sesión a la vez que un cambio de contraseña (password-change-sessions-db).
       # Y las cuentas y los códigos del portal, también con peticiones a la vez (portal-accounts-db).
+      # Y la espera por cuenta del login del personal (staff-login-lockout), con dos instancias de la API,
+      # y la del portal (portal-login-lockout).
       - name: Session close and booking race tests (real PostgreSQL)
-        run: npm --workspace @asepsico/api run test:security -- --ci --testPathPattern '(session-close-race|booking-race|session-reschedule|dashboard-task-review|appointment-change-notices-db|email-outbox-db|portal-request-email-failure-db|sample-data-db|invites-purge-db|purge-workspace-db|pmf-m1-m2-db|activation-e1-db|portal-signup-race|citas-portal-db|session-series-db|member-removal-notes-db|messages-read-db|messages-key-db|clinical-history-version-db|session-logout-db|billing-payments-db|password-change-sessions-db|portal-accounts-db)'
+        run: npm --workspace @asepsico/api run test:security -- --ci --testPathPattern '(session-close-race|booking-race|session-reschedule|dashboard-task-review|appointment-change-notices-db|email-outbox-db|portal-request-email-failure-db|sample-data-db|invites-purge-db|purge-workspace-db|pmf-m1-m2-db|activation-e1-db|portal-signup-race|citas-portal-db|session-series-db|member-removal-notes-db|messages-read-db|messages-key-db|clinical-history-version-db|session-logout-db|billing-payments-db|password-change-sessions-db|portal-accounts-db|staff-login-lockout|portal-login-lockout)'
         env:
           RACE_DATABASE_URL: postgresql://asepsico:asepsico@localhost:5432/asepsico?schema=public
           RACE_DATABASE_REQUIRED: '1'

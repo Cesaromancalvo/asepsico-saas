@@ -16,7 +16,7 @@ function prismaMock(){const p:any={
   portalActivationToken:{updateMany:jest.fn().mockResolvedValue({count:0})},
   patient:{findFirst:jest.fn(),updateMany:jest.fn().mockResolvedValue({count:1})}, patientPortalAccount:{findFirst:jest.fn(),findUnique:jest.fn(),create:jest.fn(),upsert:jest.fn(),update:jest.fn(async()=>{throw new Error('update solo por id no permitido');}),updateMany:jest.fn().mockResolvedValue({count:1})},
   auditLog:{create:jest.fn()}, session:{findMany:jest.fn()}, therapeuticTask:{findMany:jest.fn()}, consentRecord:{findMany:jest.fn()}, invoice:{findMany:jest.fn()}, resourceShare:{findMany:jest.fn().mockResolvedValue([])}
-}; p.$transaction=jest.fn(async(cb:any)=>cb(p)); return p;}
+}; p.$transaction=jest.fn(async(cb:any)=>cb(p)); p.$queryRaw=jest.fn().mockResolvedValue([{id:'a1'}]); return p;}
 const jwt:any={signAsync:jest.fn().mockResolvedValue('portal-token')};
 
 describe('Patient portal security',()=>{
@@ -26,11 +26,14 @@ describe('Patient portal security',()=>{
     await expect(service.login({email:'missing@example.com',password:'Password1234'})).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
-  it('locks the account after five failed attempts',async()=>{
+  // La espera a los 5 fallos se prueba contra PostgreSQL en portal-login-lockout.security-spec.
+  it('a failed attempt is recorded in one write scoped to the account and its workspace',async()=>{
     const prisma=prismaMock(); prisma.patientPortalAccount.findFirst.mockResolvedValue({id:'a1',workspaceId:'ws-1',patientId:'p1',failedLoginAttempts:4,passwordHash:await bcrypt.hash('Correct12345',4),lockedUntil:null,patient:{id:'p1',status:'ACTIVE'}});
     const service=new PortalService(prisma,jwt);
     await expect(service.login({email:'p@example.com',password:'Wrong123456'})).rejects.toBeInstanceOf(UnauthorizedException);
-    expect(prisma.patientPortalAccount.updateMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({id:'a1',workspaceId:'ws-1'}),data:expect.objectContaining({failedLoginAttempts:5,lockedUntil:expect.any(Date)})}));
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$queryRaw.mock.calls[0].slice(1)).toEqual(expect.arrayContaining(['a1','ws-1','p1']));
+    expect(prisma.patientPortalAccount.updateMany).not.toHaveBeenCalled();
   });
 
   it.each(['BLOCKED','ARCHIVED'])('H2: login fails with the generic error when the patient is %s, even with the right password',async(status)=>{

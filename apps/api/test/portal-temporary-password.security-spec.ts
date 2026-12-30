@@ -62,6 +62,7 @@ describe('Portal con contraseña temporal', () => {
       consentRecord: [{ ...child, id: 'c1', title: 'Consentimiento ficticio', status: 'SIGNED' }],
       invoice: [{ ...child, id: 'i1', invoiceNumber: 'COB-1', status: 'ISSUED' }],
     } as any);
+    db.$queryRaw = jest.fn().mockResolvedValue([{ id: 'cuenta-1' }]); // sin espera por cuenta (portal-login-lockout)
     const jwt = new JwtService({ secret: 'secreto-ficticio-del-portal-con-mas-de-32' });
     const moduleRef = await Test.createTestingModule({
       controllers: [...new Set(portalRoutes.map((r) => r.controller))],
