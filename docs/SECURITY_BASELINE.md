@@ -97,9 +97,13 @@ datos clínicos reales en producción.
   espera. Las sesiones abiertas no se ven afectadas. La respuesta es siempre el mismo 401. Auditoría
   `USER_LOGIN_LOCKED` en la misma transacción, sin actor y sin el correo. La quitan un acceso correcto fuera
   de la espera, el cambio de contraseña y `users:set-password`.
-- **Rutas públicas opcionales apagadas por defecto:** `/public/waitlist` y `/public/portal-signup` responden
-  404 salvo `WAITLIST_ENABLED="true"` y `PORTAL_SIGNUP_ENABLED="true"` exactos
-  (`apps/api/src/config/public-endpoints.ts`). `/docs` solo existe con `API_DOCS_ENABLED="true"`.
+- **Espera por cuenta en el login del portal** (`apps/api/src/portal/portal-login-lock.ts`): mismos 5 fallos
+  y 15 minutos, con un solo `UPDATE` condicionado. El mismo 401 con cuenta en espera, desactivada o
+  inexistente, y con paciente archivado o bloqueado.
+- **Rutas públicas opcionales apagadas por defecto** (404 salvo `"true"` exacto,
+  `apps/api/src/config/public-endpoints.ts`): `/public/waitlist` con `WAITLIST_ENABLED`; la solicitud por QR
+  (`/public/portal-signup/requests`) con `PORTAL_SIGNUP_ENABLED`; la activación de cuentas del portal
+  (`/activation-info` y `/activate`) con `PORTAL_ACTIVATION_ENABLED`. `/docs` solo existe con `API_DOCS_ENABLED="true"`.
 - Aislamiento por `workspaceId` aplicado tanto en lectura como en las propias operaciones de
   escritura (defensa en profundidad, no solo una comprobación previa).
 - Acceso al contenido clínico decidido en un único punto (`ClinicalAccessService`, falla en
