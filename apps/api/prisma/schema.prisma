@@ -220,6 +220,10 @@ model User {
   mfaFailedAttempts            Int                          @default(0)
   /// Espera temporal tras varios fallos seguidos. Nunca es un bloqueo permanente.
   mfaLockedUntil               DateTime?
+  /// Fallos seguidos de contraseña en el login del personal (apps/api/src/auth/login-lock.ts).
+  loginFailedAttempts          Int                          @default(0)
+  /// Espera temporal del login tras varios fallos seguidos. Nunca es un bloqueo permanente.
+  loginLockedUntil             DateTime?
   createdAt                    DateTime                     @default(now())
   updatedAt                    DateTime                     @updatedAt
   memberships                  WorkspaceMember[]

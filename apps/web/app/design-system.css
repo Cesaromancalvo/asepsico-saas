@@ -393,6 +393,9 @@ h1,h2,h3{color:var(--ink);font-weight:600}
 .portal-login section{border-color:var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-lg)}
 .portal-login h1{color:var(--ink);font-size:30px;font-weight:600}
 .portal-login label{color:var(--ink);font-size:var(--fs-md);font-weight:500}
+/* Aviso fijo bajo «Entrar», en los dos inicios de sesión: debajo para no desplazar el botón. */
+.login-wait-hint,.portal-login .login-wait-hint{margin:12px 0 0;color:var(--text-soft);font-size:var(--fs-sm);line-height:1.5}
+.portal-login .login-wait-hint{margin:0}
 @media(max-width:760px){
   .portal-shell{padding:12px 12px 32px}
   .portal-header{padding:22px 20px;border-radius:var(--radius-lg)}

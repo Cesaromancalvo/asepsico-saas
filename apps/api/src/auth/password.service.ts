@@ -3,6 +3,7 @@ import { compare, hash } from 'bcryptjs';
 import { decryptField } from '../common/crypto/field-encryption';
 import { AuthService, IssuedSession } from './auth.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { RESET_LOGIN_FAILURES } from './login-lock';
 import { RESET_FAILURES, fail, reject } from './mfa-attempt';
 import { MfaActor, MfaService, RequestMeta, stepNotYetUsed } from './mfa.service';
 import { STAFF_BCRYPT_COST } from './password-policy';
@@ -93,7 +94,7 @@ export class PasswordService {
           },
           data: {
             passwordHash, tokenVersion, passwordChangedAt: new Date(),
-            ...(step !== null ? { totpLastUsedStep: step } : {}), ...RESET_FAILURES,
+            ...(step !== null ? { totpLastUsedStep: step } : {}), ...RESET_FAILURES, ...RESET_LOGIN_FAILURES,
           },
         });
         if (claim.count !== 1) return fail('state_changed_or_code_reused', invalidCredentials(mfaEnabled));

@@ -16,15 +16,14 @@ datos clínicos reales en producción.
   ese login.
 - Cookies de sesión (`access_token`, `refresh_token`, `portal_access_token`) host-only de la API,
   sin `Domain`; solo `csrf_token` y `portal_csrf_token` llevan `COOKIE_DOMAIN` para que la web los lea.
-  Las rutas del portal usan `PortalCsrfGuard`, que acepta las dos mientras la web pasa a la suya; las del
-  personal, `CsrfGuard`, solo `csrf_token`. Test: `portal-csrf.security-spec.ts`. Limpieza de las
+  Las rutas del portal usan `PortalCsrfGuard`, que solo acepta `portal_csrf_token`; las del personal,
+  `CsrfGuard`, solo `csrf_token`. El portal no emite ni borra `csrf_token`. Test: `portal-csrf.security-spec.ts`. Limpieza de las
   cookies antiguas: antes de la salida de Vercel `access_token` y `refresh_token` llevaban
   `Domain=COOKIE_DOMAIN`, y si conviven con las nuevas el navegador envía las dos, `cookie-parser`
   coge la antigua (revocada) y el refresh lo trata como reutilización (revoca la familia, 401 cada
   15 min durante hasta 7 días). Por eso, con `COOKIE_DOMAIN` definido, cada login, refresh, MFA y
   logout borra también esas cookies antiguas con su mismo ámbito (`Domain` + `path` `/` y
-  `/api/v1/auth`) antes de poner las nuevas sin `Domain`; y el login del portal borra el
-  `csrf_token` antiguo host-only de `api.`. Test: `auth-cookies-legacy-domain.security-spec.ts`.
+  `/api/v1/auth`) antes de poner las nuevas sin `Domain`. Test: `auth-cookies-legacy-domain.security-spec.ts`.
 - Cambio de contraseña de los profesionales (`POST /auth/change-password`, pantalla
   `/settings/security`): exige la contraseña actual y, con MFA activo, un código TOTP no usado
   (no acepta códigos de recuperación); OWNER/ADMIN/THERAPIST sin MFA reciben 403
@@ -89,7 +88,22 @@ datos clínicos reales en producción.
   ningún evento ajeno salvo el de plantillas. Un tipo de entidad clínica nuevo hay que añadirlo a
   `CLINICAL_ENTITY_TYPES`.
 - Protección CSRF con patrón *double-submit cookie* en los endpoints que modifican estado.
-- Rate limiting: 5 intentos/minuto en login y registro; 10/minuto en refresh; 100/minuto global.
+- Rate limiting: 5 intentos/minuto en login y registro; 10/minuto en refresh; 100/minuto global. Va por
+  IP y en memoria de cada instancia.
+- **Espera por cuenta en el login del personal** (`apps/api/src/auth/login-lock.ts`), guardada en `User` y
+  común a todas las instancias: al 5.º fallo seguido, 15 minutos. Los intentos durante la espera no la
+  alargan. Desde una IP con la que esa cuenta abrió sesión en los últimos 30 días se puede entrar durante la
+  espera. Las sesiones abiertas no se ven afectadas. La respuesta es siempre el mismo 401. Auditoría
+  `USER_LOGIN_LOCKED` en la misma transacción, sin actor y sin el correo. La quitan un acceso correcto fuera
+  de la espera, el cambio de contraseña y `users:set-password`.
+- **Espera por cuenta en el login del portal** (`apps/api/src/portal/portal-login-lock.ts`): mismos 5 fallos
+  y 15 minutos, con un solo `UPDATE` condicionado. El mismo 401 con cuenta en espera, desactivada o
+  inexistente, y con paciente archivado o bloqueado. Auditoría `PORTAL_LOGIN_LOCKED`, una por espera, en la
+  misma transacción, sin actor, correo ni contraseña. Límite por IP de 5 intentos/minuto, como el del personal.
+- **Rutas públicas opcionales apagadas por defecto** (404 salvo `"true"` exacto,
+  `apps/api/src/config/public-endpoints.ts`): `/public/waitlist` con `WAITLIST_ENABLED`; la solicitud por QR
+  (`/public/portal-signup/requests`) con `PORTAL_SIGNUP_ENABLED`; la activación de cuentas del portal
+  (`/activation-info` y `/activate`) con `PORTAL_ACTIVATION_ENABLED`. `/docs` solo existe con `API_DOCS_ENABLED="true"`.
 - Aislamiento por `workspaceId` aplicado tanto en lectura como en las propias operaciones de
   escritura (defensa en profundidad, no solo una comprobación previa).
 - Acceso al contenido clínico decidido en un único punto (`ClinicalAccessService`, falla en
@@ -133,6 +147,10 @@ datos clínicos reales en producción.
 - Texto de los mensajes: solo sale al abrir el hilo (`GET /messages/:id`), en el del portal y en la respuesta al
   enviar. `GET /messages` y `POST /patients/:patientId/conversation` no lo piden a la base de datos ni lo
   descifran: del último mensaje llevan quién lo escribió, cuándo y si está leído.
+- Envío de mensajes (`POST /messages/:id` y `POST /portal/messages`): mensaje, aviso y auditoría en una
+  transacción. La cabecera opcional `Idempotency-Key` identifica el envío dentro de su espacio, conversación y
+  autor: repetirlo devuelve el mensaje guardado sin otro aviso ni otra anotación, con los mismos permisos que la
+  primera vez, y con otro contenido responde 409 `MESSAGE_KEY_REUSED`. Test: `messages-key-db.security-spec.ts`.
 - Soft delete y auditoría transaccional para altas, modificaciones y archivado de pacientes.
 
 ## Cifrado a nivel de campo (en reposo)
@@ -254,7 +272,7 @@ Endpoint público, sin sesión ni CSRF, llamado desde la landing estática (mód
   aviso en el log (`waitlist-retired-v5-v6.security-spec.ts`). Borrar el teléfono deja la
   preferencia en `EMAIL_ONLY`. La preferencia no va a logs, auditoría ni al aviso interno
   (`waitlist-retired-v5-v6.security-spec.ts`).
-- `WAITLIST_SECRET` (obligatorio en producción) deriva dos subclaves: hash del email y firma del
+- `WAITLIST_SECRET` (obligatorio en producción con la lista encendida) deriva dos subclaves: hash del email y firma del
   token. No se rota: rompe la deduplicación y `waitlist:delete` de las altas previas.
 - Gestión solo por CLI: `npm run waitlist:export -- --out <ruta fuera del repo>` (CSV descifrado,
   permisos 600, sin sobrescribir, celdas neutralizadas contra fórmulas) y

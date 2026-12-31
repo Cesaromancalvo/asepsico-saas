@@ -101,7 +101,8 @@ Límites por IP: 5 envíos y 80 tokens cada 10 minutos.
 
 | Variable | Producción |
 |---|---|
-| `WAITLIST_SECRET` | Obligatoria, `openssl rand -base64 32`. La API no arranca sin ella. **No se rota**: cambiarla rompe la deduplicación y `waitlist:delete` de todas las altas previas |
+| `WAITLIST_ENABLED` | `true` exacto. Sin ella, estas rutas responden 404 |
+| `WAITLIST_SECRET` | Obligatoria con la lista encendida, `openssl rand -base64 32`. La API no arranca sin ella. **No se rota**: cambiarla rompe la deduplicación y `waitlist:delete` de todas las altas previas |
 | `WAITLIST_ALLOWED_ORIGINS` | Vacía (= `https://asepsico.es,https://www.asepsico.es`) |
 
 ## Gestión (César, por CLI)

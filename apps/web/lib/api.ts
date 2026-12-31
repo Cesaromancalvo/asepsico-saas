@@ -1,3 +1,5 @@
+import { MAYBE_SAVED, NO_CONNECTION, orConnectionError, readableMessage } from './connection';
+import { isCsrfRejection } from './csrf';
 import { currentPath, loginHref, skipsLoginRedirect, sessionEndedLoginHref, termsHref } from './login-redirect';
 import { sameOwner } from './session-owner';
 import { oneTabAtATime } from './tab-lock';
@@ -13,7 +15,7 @@ function readCookie(name: string): string | null {
 async function request<T>(path: string, init: RequestInit = {}): Promise<Response> {
   const csrfToken = readCookie('csrf_token');
   const isMutation = !!init.method && init.method.toUpperCase() !== 'GET';
-  return fetch(`${API_URL}${path}`, {
+  return orConnectionError(fetch(`${API_URL}${path}`, {
     ...init,
     credentials: 'include', // envía/recibe las cookies httpOnly de sesión
     headers: {
@@ -21,7 +23,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<Respons
       ...(isMutation && csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
       ...init.headers,
     },
-  });
+  }), saves(path, init) ? MAYBE_SAVED : NO_CONNECTION);
 }
 
 /** Error de la API con el código HTTP, para que las pantallas distingan 401, 429, 400… */
@@ -103,6 +105,11 @@ function isReadOnly(init: RequestInit): boolean {
   return method === 'GET' || method === 'HEAD';
 }
 
+/** `true` si la petición puede cambiar datos: sin respuesta no se sabe si lo hizo. Entrar y salir no guardan nada. */
+function saves(path: string, init: RequestInit): boolean {
+  return !isReadOnly(init) && !NO_REFRESH_PATHS.has(path) && path !== '/auth/logout';
+}
+
 /** `true` si en la pantalla actual un 401 sin sesión debe tratarse (área profesional, en el navegador). */
 function handlesLostSession(): boolean {
   return typeof window !== 'undefined' && !skipsLoginRedirect(window.location.pathname);
@@ -181,7 +188,10 @@ async function readMessage(response: Response): Promise<string | undefined> {
 }
 
 async function shouldRefresh(path: string, response: Response): Promise<boolean> {
-  if (response.status !== 401 || NO_REFRESH_PATHS.has(path)) return false;
+  if (NO_REFRESH_PATHS.has(path)) return false;
+  // Sin la cookie CSRF buena la API no ha hecho nada: al renovar llega otra y se puede repetir.
+  if (await isCsrfRejection(response)) return true;
+  if (response.status !== 401) return false;
   const { code } = await readError(response.clone());
   if (code && BUSINESS_401_CODES.has(code)) return false;
   if (!BUSINESS_401_PATHS.has(path)) return true;
@@ -193,6 +203,7 @@ async function shouldRefresh(path: string, response: Response): Promise<boolean>
  * Cliente de la API. Si una petición autenticada devuelve 401 (access token caducado),
  * intenta renovar la sesión una vez vía /auth/refresh y repite la petición original antes
  * de rendirse. Esto evita que el usuario tenga que volver a iniciar sesión cada 15 minutos.
+ * Lo mismo con el 403 de la cookie CSRF; si después sigue faltando, se trata como sesión caducada.
  * Si tras ese único intento la respuesta sigue siendo 401 SESSION_REVOKED (baja del equipo o
  * contraseña cambiada), se lleva al login con un aviso.
  * Los errores se lanzan como ApiError (con `status`).
@@ -238,28 +249,26 @@ export async function api<T>(path: string, init: RequestInit = {}, options: ApiO
   }
   // Sin sesión solo si la RENOVACIÓN ha fallado. Si renovó bien y el reintento sigue en 401, es un
   // 401 de negocio (contraseña incorrecta al exportar, SESSION_REQUIRED…) y se lanza tal cual.
-  const sessionLost = refreshFailed && response.status === 401;
+  const csrfRejected = await isCsrfRejection(response);
+  const sessionLost = csrfRejected || (refreshFailed && response.status === 401);
   if (!response.ok) {
     const body = (await response.clone().json().catch(() => ({}))) as Record<string, unknown>;
     const { message: apiMessage, code } = await readError(response);
-    let message = apiMessage ?? 'Error de conexión';
-    // El límite genérico por IP (Throttler) responde en inglés; el del MFA ya trae su texto.
-    if (response.status === 429 && message.startsWith('ThrottlerException')) {
-      message = 'Demasiadas peticiones seguidas. Espera un minuto y vuelve a intentarlo.';
-    }
+    const message = readableMessage(apiMessage, response.status, saves(path, init)) ?? 'Error de conexión';
     redirectToTermsIfRequired(response.status, code);
     if (!NO_REFRESH_PATHS.has(path)) redirectToLoginIfRevoked(response.status, code);
     if (sessionLost && code !== SESSION_REVOKED && handlesLostSession()) {
       if (isReadOnly(init) && !options.background) return redirectToLoginAndWait<T>();
       throw sessionExpiredOnWrite();
     }
+    if (csrfRejected) throw sessionExpiredError();
     const error = new ApiError(message, response.status, code);
     error.body = body && typeof body === 'object' ? body : {};
     throw error;
   }
   // 204 sin cuerpo (p. ej. la supresión de un alta del panel de plataforma).
   if (response.status === 204) return undefined as T;
-  return response.json();
+  return orConnectionError(response.json(), saves(path, init) ? MAYBE_SAVED : NO_CONNECTION);
 }
 
 /**

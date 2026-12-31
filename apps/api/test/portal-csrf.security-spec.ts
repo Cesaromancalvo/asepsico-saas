@@ -33,28 +33,28 @@ describe('CSRF del portal', () => {
       return false;
     }
   };
-  const both = { csrf_token: 'compartida', portal_csrf_token: 'propia' };
+  const both = { csrf_token: 'equipo', portal_csrf_token: 'portal' };
 
-  it('el portal acepta la suya y, de momento, la compartida', () => {
+  it('el portal solo acepta la suya', () => {
     const guard = new PortalCsrfGuard();
-    expect(allows(guard, 'POST', both, 'propia')).toBe(true);
-    expect(allows(guard, 'POST', both, 'compartida')).toBe(true);
-    expect(allows(guard, 'POST', { portal_csrf_token: 'propia' }, 'propia')).toBe(true);
-    expect(allows(guard, 'POST', { csrf_token: 'compartida' }, 'compartida')).toBe(true);
+    expect(allows(guard, 'POST', both, 'portal')).toBe(true);
+    expect(allows(guard, 'POST', { portal_csrf_token: 'portal' }, 'portal')).toBe(true);
+    expect(allows(guard, 'POST', both, 'equipo')).toBe(false);
+    expect(allows(guard, 'POST', { csrf_token: 'equipo' }, 'equipo')).toBe(false);
   });
 
-  it('el personal solo acepta la compartida', () => {
+  it('el personal solo acepta la suya', () => {
     const guard = new CsrfGuard();
-    expect(allows(guard, 'POST', both, 'compartida')).toBe(true);
-    expect(allows(guard, 'POST', both, 'propia')).toBe(false);
-    expect(allows(guard, 'POST', { portal_csrf_token: 'propia' }, 'propia')).toBe(false);
+    expect(allows(guard, 'POST', both, 'equipo')).toBe(true);
+    expect(allows(guard, 'POST', both, 'portal')).toBe(false);
+    expect(allows(guard, 'POST', { portal_csrf_token: 'portal' }, 'portal')).toBe(false);
   });
 
   it.each([['CsrfGuard', new CsrfGuard()], ['PortalCsrfGuard', new PortalCsrfGuard()]])('%s: sin cabecera, vacía, distinta o sin cookies → 403', (_name, guard) => {
     expect(allows(guard, 'POST', both)).toBe(false);
     expect(allows(guard, 'POST', { csrf_token: '', portal_csrf_token: '' }, '')).toBe(false);
     expect(allows(guard, 'DELETE', both, 'otra')).toBe(false);
-    expect(allows(guard, 'PATCH', {}, 'propia')).toBe(false);
+    expect(allows(guard, 'PATCH', {}, 'portal')).toBe(false);
     expect(allows(guard, 'GET', {})).toBe(true);
   });
 

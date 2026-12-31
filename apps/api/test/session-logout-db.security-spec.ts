@@ -235,7 +235,7 @@ describeDb('Cierre de sesión (PostgreSQL real)', () => {
 
   describe('portal', () => {
     const portalLogout = (csrf?: string) => {
-      const r = request(app.getHttpServer()).post('/api/v1/portal/auth/logout').set('Cookie', `csrf_token=${CSRF}; portal_access_token=caducado`);
+      const r = request(app.getHttpServer()).post('/api/v1/portal/auth/logout').set('Cookie', `portal_csrf_token=${CSRF}; portal_access_token=caducado`);
       return csrf ? r.set('x-csrf-token', csrf) : r;
     };
 
@@ -243,7 +243,7 @@ describeDb('Cierre de sesión (PostgreSQL real)', () => {
       const staff = await signIn();
       const res = await portalLogout(CSRF);
       expect(res.status).toBeLessThan(300);
-      // csrf_token puede ser la de la sesión profesional: no se toca.
+      // csrf_token es de la sesión profesional: no se toca.
       expect(cleared(res)).toEqual(['portal_access_token', 'portal_csrf_token']);
       expect(await works(staff.refreshToken)).toBe(true);
     });

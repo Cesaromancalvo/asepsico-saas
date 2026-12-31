@@ -1,13 +1,17 @@
 import { Body, Controller, Get, Param, Patch, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { randomBytes } from 'crypto';
 import { PortalCsrfGuard } from '../common/guards/csrf.guard';
 import { ChangePortalPasswordDto, PortalLoginDto } from './dto/portal.dto';
 import { SaveTaskProgressDto } from './dto/task-response.dto';
 import { RequestDeletionDto } from './dto/request-deletion.dto';
-import { CSRF_COOKIE, PORTAL_CSRF_COOKIE } from '../auth/cookie.util';
+import { PORTAL_CSRF_COOKIE } from '../auth/cookie.util';
 import { AllowTemporaryPassword, PortalGuard } from './portal.guard';
 import { PortalService } from './portal.service';
+
+/** Por IP, igual que el login del personal. La espera por cuenta va aparte (portal-login-lock.ts). */
+const PORTAL_LOGIN_THROTTLE = { default: { limit: 5, ttl: 60_000 } };
 
 @Controller()
 export class PortalController {
@@ -15,18 +19,13 @@ export class PortalController {
 
   private setSessionCookies(res:Response, accessToken:string) {
     res.cookie('portal_access_token', accessToken, { httpOnly:true, secure:process.env.NODE_ENV==='production', sameSite:'lax', path:'/api/v1/portal', maxAge:30*60*1000 });
-    // Las dos cookies CSRF con COOKIE_DOMAIN (p. ej. .asepsico.es): la web (app.) tiene que poder leerlas
-    // con document.cookie para reenviar una en x-csrf-token. portal_access_token sigue host-only
-    // en la API: es httpOnly y solo lo necesita la API. Con COOKIE_DOMAIN se borra antes el
-    // csrf_token antiguo host-only de la API (de antes de COOKIE_DOMAIN): si conviviera con el
-    // nuevo, el navegador enviaría los dos y el double-submit podría comparar con el antiguo.
-    if (process.env.COOKIE_DOMAIN) res.clearCookie(CSRF_COOKIE, { secure:process.env.NODE_ENV==='production', sameSite:'lax', path:'/' });
-    const csrfOptions = { httpOnly:false, secure:process.env.NODE_ENV==='production', sameSite:'lax' as const, path:'/', domain:process.env.COOKIE_DOMAIN || undefined, maxAge:30*60*1000 };
-    // La del portal es la suya. La compartida se sigue emitiendo mientras haya webs que lean esa.
-    res.cookie(PORTAL_CSRF_COOKIE, randomBytes(32).toString('base64url'), csrfOptions);
-    res.cookie(CSRF_COOKIE, randomBytes(32).toString('base64url'), csrfOptions);
+    // CSRF del portal con COOKIE_DOMAIN (p. ej. .asepsico.es): la web (app.) tiene que poder leerla con
+    // document.cookie para reenviarla en x-csrf-token. portal_access_token sigue host-only en la API: es
+    // httpOnly y solo lo necesita la API. csrf_token es de la sesión profesional: el portal no la toca.
+    res.cookie(PORTAL_CSRF_COOKIE, randomBytes(32).toString('base64url'), { httpOnly:false, secure:process.env.NODE_ENV==='production', sameSite:'lax' as const, path:'/', domain:process.env.COOKIE_DOMAIN || undefined, maxAge:30*60*1000 });
   }
 
+  @Throttle(PORTAL_LOGIN_THROTTLE)
   @Post('portal/auth/login')
   async login(@Body() dto:PortalLoginDto, @Res({passthrough:true}) res:Response) {
     const result = await this.service.login(dto);
@@ -37,7 +36,7 @@ export class PortalController {
   @Post('portal/auth/logout') @UseGuards(PortalCsrfGuard)
   logout(@Res({passthrough:true}) res:Response) {
     res.clearCookie('portal_access_token',{path:'/api/v1/portal'});
-    // csrf_token no se borra: puede ser la de una sesión profesional abierta en el mismo navegador.
+    // csrf_token no se toca: es de la sesión profesional, que puede estar abierta en el mismo navegador.
     res.clearCookie(PORTAL_CSRF_COOKIE,{path:'/',domain:process.env.COOKIE_DOMAIN || undefined});
     return {ok:true};
   }

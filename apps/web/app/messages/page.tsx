@@ -10,6 +10,7 @@ import { patientHref, queryId } from '@/lib/routes';
 import { describeConversation } from '@/lib/conversation-row';
 import { formatShortDateTime } from '@/lib/date-format';
 import { useLatestRequest } from '@/lib/latest-request';
+import { endAttempt, forgetLandedKey, LANDED, LANDED_EARLIER, MAYBE_STALE, REPEAT_IS_SAFE, sendKeyHeader, type SendKeys } from '@/lib/send-key';
 
 type Conversation = {
   id: string;
@@ -28,7 +29,7 @@ type Conversation = {
 type Thread = Omit<Conversation, 'messages' | 'canReadMessages' | 'unreadCount'> & {
   /** Autor de un proceso ya no activo: lee lo suyo, pero no escribe ni gestiona. */
   readOnly?: boolean;
-  messages: Array<{ id: string; body: string; senderType: 'PROFESSIONAL' | 'PATIENT'; createdAt: string; attachmentName?: string; /** Como estaba antes de abrirla: la API los marca como leídos al darlos. */ readByProfessionalAt?: string | null }>;
+  messages: Array<{ id: string; body: string; senderType: 'PROFESSIONAL' | 'PATIENT'; senderUserId?: string | null; createdAt: string; attachmentName?: string; /** Como estaba antes de abrirla: la API los marca como leídos al darlos. */ readByProfessionalAt?: string | null }>;
 };
 
 type ProcessRef = { status?: string | null; therapist?: { firstName: string; lastName: string } | null };
@@ -115,6 +116,8 @@ function Messages() {
   const [error, setError] = useState('');
   /** Fallo al escribir: junto a los botones si se ve esa conversación; si no, arriba y diciendo de quién es (`away`). */
   const [threadError, setThreadError] = useState<{ id: string; at: 'send' | 'actions'; text: string; away: string } | null>(null);
+  /** El envío que quedó sin confirmar ya está en el hilo. */
+  const [landed, setLanded] = useState<{ id: string; text: string } | null>(null);
   /** La conversación del paciente pedido en la dirección está archivada: no sale en la bandeja ni se puede leer. */
   const [archived, setArchived] = useState<{ id: string; patientId: string } | null>(null);
   const [reopenError, setReopenError] = useState('');
@@ -129,8 +132,8 @@ function Messages() {
   const beginList = useLatestRequest();
   const beginThread = useLatestRequest();
   // Lo que hay ahora en pantalla, para lo que termina después de un cambio.
-  const now = useRef({ selectedId, search, conversations });
-  now.current = { selectedId, search, conversations };
+  const now = useRef({ selectedId, search, conversations, drafts });
+  now.current = { selectedId, search, conversations, drafts };
   // Para llevar el foco a la conversación o a la lista cuando solo cabe una de las dos (ver `ONE_PANE`).
   const listRef = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -161,25 +164,35 @@ function Messages() {
     return rows;
   }
 
-  /** Pide el hilo solo si es el que se está viendo: al leerlo, la API marca sus mensajes como leídos. */
-  async function loadThread(id: string) {
-    if (!id || id !== now.current.selectedId) return;
+  /** Pide el hilo solo si es el que se está viendo: al leerlo, la API marca sus mensajes como leídos. Con `quiet`, si falla no se dice ni se sale de la pantalla: devuelve `false`. */
+  async function loadThread(id: string, quiet = false): Promise<boolean> {
+    if (!id || id !== now.current.selectedId) return true;
     const isLatest = beginThread();
-    setFailedId('');
+    if (!quiet) setFailedId('');
     try {
-      const next = await api<Thread>(`/messages/${id}`);
+      const next = await api<Thread>(`/messages/${id}`, {}, { background: quiet });
       // La API los acaba de marcar como leídos: la fila deja de contarlos sin esperar a recargar la lista.
       // Con un tratamiento anterior (`readOnly`) la API no marca nada.
       if (!next.readOnly) setConversations((current) => current.map((row) => (row.id === id && row.unreadCount ? { ...row, unreadCount: 0 } : row)));
-      if (isLatest()) setLoaded(next);
+      if (!isLatest()) return true;
+      const typed = forgetLandedKey(sendKeys.current, id, next.messages.filter((m) => m.senderType === 'PROFESSIONAL' && m.senderUserId === viewer?.userId));
+      if (typed !== undefined) {
+        // Solo se vacía si sigue siendo, letra por letra, lo que se envió.
+        setLanded({ id, text: now.current.drafts[id] === typed || !now.current.drafts[id] ? LANDED : LANDED_EARLIER });
+        setDrafts((current) => (current[id] === typed ? { ...current, [id]: '' } : current));
+        setThreadError((current) => (current?.id === id && current.at === 'send' ? null : current));
+      }
+      setLoaded(next);
+      return true;
     } catch (err) {
-      if (!isLatest() || id !== now.current.selectedId) return;
+      if (quiet || !isLatest() || id !== now.current.selectedId) return false;
       setFailedId(id);
       if (historyRequested === id) {
         setHistoryRequested('');
-        if (isForbidden(err)) { setError('No hay mensajes tuyos con este paciente.'); return; }
+        if (isForbidden(err)) { setError('No hay mensajes tuyos con este paciente.'); return false; }
       }
       setError(err instanceof Error ? err.message : 'No se pudo cargar la conversación');
+      return false;
     }
   }
 
@@ -335,24 +348,26 @@ function Messages() {
 
   // Cierre inmediato: `busyId` no se ve hasta el siguiente pintado y un doble clic llegaría antes.
   const writing = useRef(false);
+  const sendKeys = useRef<SendKeys>(new Map());
 
   /** Escribe en `target`, la conversación que se veía al pulsar, aunque después se elija otra. */
-  async function write(target: Thread, init: RequestInit, texts: { failed: string; unconfirmed: string; link: 'a' | 'con'; check: string; at: 'send' | 'actions' }): Promise<{ ok: boolean; code?: string }> {
+  async function write(target: Thread, init: RequestInit, texts: { failed: string; unconfirmed: string; link: 'a' | 'con'; check: string; at: 'send' | 'actions' }): Promise<{ ok: boolean; code?: string; unconfirmed?: boolean }> {
     if (writing.current) return { ok: false };
     writing.current = true;
-    setBusyId(target.id); setError(''); setThreadError(null);
+    setBusyId(target.id); setError(''); setThreadError(null); setLanded(null);
     try {
       await api(`/messages/${target.id}`, init);
       return { ok: true };
     } catch (e) {
       const who = ` ${texts.link} ${target.patient.firstName} ${target.patient.lastName}`;
       // Solo un rechazo de la API (4xx) asegura que no se guardó. Sin respuesta, o con un fallo del
-      // servidor, puede haber llegado: se pide comprobarlo para no duplicarlo.
-      const [text, away] = !(e instanceof ApiError) || e.status >= 500
+      // servidor, puede haber llegado: no se afirma ni que sí ni que no.
+      const unconfirmed = !(e instanceof ApiError) || e.status >= 500;
+      const [text, away] = unconfirmed
         ? [`${texts.unconfirmed}. ${texts.check}`, `${texts.unconfirmed}${who}. ${texts.check}`]
-        : [e.message || `${texts.failed}.`, `${texts.failed}${who}. ${e.message}`];
+        : [(e as ApiError).message || `${texts.failed}.`, `${texts.failed}${who}. ${(e as ApiError).message}`];
       setThreadError({ id: target.id, at: texts.at, text, away });
-      return { ok: false, code: apiErrorCode(e) };
+      return { ok: false, code: apiErrorCode(e), unconfirmed };
     } finally { writing.current = false; setBusyId(''); }
   }
 
@@ -362,16 +377,22 @@ function Messages() {
 
   async function send(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!thread) return;
+    if (!thread || writing.current) return; // con otro envío en curso no se toca su clave
     const target = thread;
     const text = drafts[target.id] ?? '';
     const body = text.trim();
     if (!body) return;
     // `patientId` sale del hilo pintado, nunca de la fila elegida: la API rechaza el envío si no es el suyo.
-    const result = await write(target, { method: 'POST', body: JSON.stringify({ body, patientId: target.patient.id }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: 'Comprueba la conversación antes de repetirlo.', at: 'send' });
+    const result = await write(target, { method: 'POST', headers: sendKeyHeader(sendKeys.current, target.id, body, target.messages), body: JSON.stringify({ body, patientId: target.patient.id }) }, { failed: 'No se ha enviado tu mensaje', unconfirmed: 'No hemos podido confirmar el envío', link: 'a', check: REPEAT_IS_SAFE, at: 'send' });
+    if (!result.ok) endAttempt(sendKeys.current, target.id, result.unconfirmed ? text : undefined);
+    // Se mira si llegó: si ya está en el hilo, se dice y se vacía la caja.
+    if (result.unconfirmed && !(await loadThread(target.id, true))) {
+      setThreadError((current) => (current?.id === target.id && current.at === 'send' ? { ...current, text: `${current.text} ${MAYBE_STALE}`, away: `${current.away} ${MAYBE_STALE}` } : current));
+    }
     // No se repite solo: se conserva el texto y se vuelve a pedir el hilo para que se vea a quién se escribe.
     if (result.code === 'CONVERSATION_PATIENT_MISMATCH') await refresh(target.id);
     if (!result.ok) return;
+    sendKeys.current.delete(target.id);
     setDrafts((current) => (current[target.id] === text ? { ...current, [target.id]: '' } : current));
     await refresh(target.id);
   }
@@ -461,7 +482,7 @@ function Messages() {
               {readOnly && <div className="e1-notice" role="note"><div><strong>Solo lectura</strong><p>Tu proceso con este paciente ya no está activo: ves los mensajes de cuando le atendías, pero no puedes escribir ni gestionar la conversación.</p></div></div>}
               <div className="urgent-boundary"><strong>Importante:</strong> este canal no sustituye la atención urgente. Ante una emergencia, utiliza los recursos asistenciales correspondientes.</div>
               <div className="message-stream" ref={streamRef} {...(onePane() ? {} : { tabIndex: 0, role: 'group', 'aria-label': 'Mensajes de la conversación' })}>{thread.messages.map(m => <div key={m.id} className={`message-bubble${m.senderType === 'PROFESSIONAL' ? ' professional' : ''}`}><span>{m.senderType === 'PROFESSIONAL' ? 'Profesional' : 'Paciente'}</span><p>{m.body}</p><small><time dateTime={m.createdAt}>{formatDateTime(m.createdAt)}</time></small></div>)}{!thread.messages.length && <p className="muted">Todavía no hay mensajes.</p>}</div>
-              {!readOnly && <form key={thread.id} className="message-composer" onSubmit={send}><label className="field">Nuevo mensaje<textarea name="body" value={drafts[thread.id] ?? ''} onChange={(event) => { const text = event.target.value; setDrafts((current) => ({ ...current, [thread.id]: text })); }} onKeyUp={(event) => { if (event.key === 'Tab') event.currentTarget.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }} maxLength={4000} rows={4} placeholder="Escribe una indicación breve y clara…" disabled={thread.status !== 'OPEN'} required /></label>{threadError?.id === thread.id && threadError.at === 'send' && <p className="agenda-error" role="alert">{threadError.text}</p>}<div><small>No incluyas información innecesaria en notificaciones externas.</small><button className="button primary" disabled={Boolean(busyId) || thread.status !== 'OPEN'}>{busyId === thread.id ? 'Enviando…' : 'Enviar mensaje'}</button></div></form>}
+              {!readOnly && <form key={thread.id} className="message-composer" onSubmit={send}><label className="field">Nuevo mensaje<textarea name="body" value={drafts[thread.id] ?? ''} onChange={(event) => { const text = event.target.value; setDrafts((current) => ({ ...current, [thread.id]: text })); }} onKeyUp={(event) => { if (event.key === 'Tab') event.currentTarget.scrollIntoView({ block: 'nearest', behavior: 'instant' }); }} maxLength={4000} rows={4} placeholder="Escribe una indicación breve y clara…" disabled={thread.status !== 'OPEN'} required /></label>{threadError?.id === thread.id && threadError.at === 'send' && <p className="agenda-error" role="alert">{threadError.text}</p>}{landed?.id === thread.id && <p className="message-landed" role="status">{landed.text}</p>}<div><small>No incluyas información innecesaria en notificaciones externas.</small><button className="button primary" disabled={Boolean(busyId) || thread.status !== 'OPEN'}>{busyId === thread.id ? 'Enviando…' : 'Enviar mensaje'}</button></div></form>}
             </>}
           </article>
         </section>

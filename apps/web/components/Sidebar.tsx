@@ -16,6 +16,7 @@ import MobileAccount, { ACCOUNT_PATH } from './MobileAccount';
 import MobileNav from './MobileNav';
 import { BellButton, NotificationPanel, useNotificationBell } from './NotificationBell';
 import BrandMark from './BrandMark';
+import SessionExpiredBanner from './SessionExpiredBanner';
 import { useStaffLogout } from './useLogout';
 /** Tramo en que la barra lateral se pliega a iconos (design-system.css, 701–900 px). */
 export const SIDEBAR_COLLAPSED_QUERY = '(min-width: 701px) and (max-width: 900px)';
@@ -245,17 +246,7 @@ export default function Sidebar() {
     <MobileNav groups={groups} known={Boolean(viewer?.role)} isActive={isActive} pending={pending} onOpen={() => bell.close(false)} />
     {staffLogout.notice}
     <NotificationPanel bell={bell} id={bellPanelId} />
-    {sessionExpired && (
-      <div className="session-expired-banner" role="alert">
-        <p>
-          <strong>Tu sesión ha caducado.</strong> Lo que has escrito sigue en esta pantalla: inicia sesión en otra pestaña y vuelve aquí para guardar.
-        </p>
-        <div className="session-expired-actions">
-          <a className="primary-action" href={loginLink} target="_blank" rel="noopener noreferrer">Iniciar sesión<span className="sr-only"> (se abre en otra pestaña)</span></a>
-          <button type="button" className="search-action" onClick={() => setSessionExpired(false)}>Ya he entrado</button>
-        </div>
-      </div>
-    )}
+    {sessionExpired && <SessionExpiredBanner loginLink={loginLink} onClose={() => setSessionExpired(false)} />}
     </>
   );
 }

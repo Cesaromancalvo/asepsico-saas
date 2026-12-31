@@ -16,7 +16,7 @@ function prismaMock(){const p:any={
   portalActivationToken:{updateMany:jest.fn().mockResolvedValue({count:0})},
   patient:{findFirst:jest.fn(),updateMany:jest.fn().mockResolvedValue({count:1})}, patientPortalAccount:{findFirst:jest.fn(),findUnique:jest.fn(),create:jest.fn(),upsert:jest.fn(),update:jest.fn(async()=>{throw new Error('update solo por id no permitido');}),updateMany:jest.fn().mockResolvedValue({count:1})},
   auditLog:{create:jest.fn()}, session:{findMany:jest.fn()}, therapeuticTask:{findMany:jest.fn()}, consentRecord:{findMany:jest.fn()}, invoice:{findMany:jest.fn()}, resourceShare:{findMany:jest.fn().mockResolvedValue([])}
-}; p.$transaction=jest.fn(async(cb:any)=>cb(p)); return p;}
+}; p.$transaction=jest.fn(async(cb:any)=>cb(p)); p.$queryRaw=jest.fn().mockResolvedValue([{id:'a1'}]); return p;}
 const jwt:any={signAsync:jest.fn().mockResolvedValue('portal-token')};
 
 describe('Patient portal security',()=>{
@@ -26,11 +26,14 @@ describe('Patient portal security',()=>{
     await expect(service.login({email:'missing@example.com',password:'Password1234'})).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
-  it('locks the account after five failed attempts',async()=>{
+  // La espera a los 5 fallos se prueba contra PostgreSQL en portal-login-lockout.security-spec.
+  it('a failed attempt is recorded in one write scoped to the account and its workspace',async()=>{
     const prisma=prismaMock(); prisma.patientPortalAccount.findFirst.mockResolvedValue({id:'a1',workspaceId:'ws-1',patientId:'p1',failedLoginAttempts:4,passwordHash:await bcrypt.hash('Correct12345',4),lockedUntil:null,patient:{id:'p1',status:'ACTIVE'}});
     const service=new PortalService(prisma,jwt);
     await expect(service.login({email:'p@example.com',password:'Wrong123456'})).rejects.toBeInstanceOf(UnauthorizedException);
-    expect(prisma.patientPortalAccount.updateMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({id:'a1',workspaceId:'ws-1'}),data:expect.objectContaining({failedLoginAttempts:5,lockedUntil:expect.any(Date)})}));
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$queryRaw.mock.calls[0].slice(1)).toEqual(expect.arrayContaining(['a1','ws-1','p1']));
+    expect(prisma.patientPortalAccount.updateMany).not.toHaveBeenCalled();
   });
 
   it.each(['BLOCKED','ARCHIVED'])('H2: login fails with the generic error when the patient is %s, even with the right password',async(status)=>{
@@ -289,7 +292,7 @@ describe('PortalGuard rejects revoked or no-longer-allowed accounts with a still
 
   async function call(method:string,path:string,body:any,accessorType:'PATIENT'|'GUARDIAN',fingerprint:string|null=portalPasswordFingerprint('acc-1',HASH)){
     const token=await jwtService.signAsync({kind:'patient_portal',portalAccountId:'acc-1',patientId:'p1',workspaceId:'ws-1',accessorType,...(fingerprint===null?{}:{pwf:fingerprint})},{expiresIn:'30m'});
-    let r=(request(app.getHttpServer()) as any)[method](path).set('Cookie',[`portal_access_token=${token}`,'csrf_token=csrf-ficticio']).set('x-csrf-token','csrf-ficticio');
+    let r=(request(app.getHttpServer()) as any)[method](path).set('Cookie',[`portal_access_token=${token}`,'portal_csrf_token=csrf-ficticio']).set('x-csrf-token','csrf-ficticio');
     if(body!==undefined) r=r.send(body);
     return r;
   }
@@ -348,27 +351,26 @@ describe('Portal cookies with the web on another subdomain (salida de Vercel)',(
   function fakeRes(){ const cookies:any[]=[]; const cleared:any[]=[]; return { cookies, cleared, res:{ cookie:(n:string,v:string,o:any)=>cookies.push({n,v,o}), clearCookie:(n:string,o:any)=>cleared.push({n,o}) } as any }; }
   const service:any={ login:jest.fn(async()=>({ accessToken:'token-ficticio', patient:{id:'p1'}, mustChangePassword:false })) };
 
-  it('csrf_token uses COOKIE_DOMAIN so app.<domain> can read it; portal_access_token stays host-only on the API',async()=>{
+  it('portal_csrf_token uses COOKIE_DOMAIN so app.<domain> can read it; portal_access_token stays host-only on the API',async()=>{
     process.env.COOKIE_DOMAIN='.example.test';
     const {cookies,res}=fakeRes();
     await new PortalController(service).login({email:'p@example.com',password:'Password1234'} as any,res);
-    const csrf=cookies.find(c=>c.n==='csrf_token'); const access=cookies.find(c=>c.n==='portal_access_token');
+    const csrf=cookies.find(c=>c.n==='portal_csrf_token'); const access=cookies.find(c=>c.n==='portal_access_token');
     expect(csrf.o).toMatchObject({ domain:'.example.test', httpOnly:false, sameSite:'lax', path:'/' });
     expect(access.o.domain).toBeUndefined();
     expect(access.o).toMatchObject({ httpOnly:true, path:'/api/v1/portal' });
+    expect(csrf.v).toHaveLength(43);
   });
 
-  it('portal_csrf_token has the same scope and a different value',async()=>{
+  it('login neither sets nor clears the staff csrf_token',async()=>{
     process.env.COOKIE_DOMAIN='.example.test';
-    const {cookies,res}=fakeRes();
+    const {cookies,cleared,res}=fakeRes();
     await new PortalController(service).login({email:'p@example.com',password:'Password1234'} as any,res);
-    const [shared,own]=['csrf_token','portal_csrf_token'].map(name=>cookies.find(c=>c.n===name));
-    expect(own.o).toEqual(shared.o);
-    expect(own.v).toHaveLength(43);
-    expect(own.v).not.toBe(shared.v);
+    expect(cookies.map(c=>c.n)).toEqual(['portal_access_token','portal_csrf_token']);
+    expect(cleared).toEqual([]);
   });
 
-  it('logout clears portal_csrf_token on the same domain it was set, and leaves the shared csrf_token',()=>{
+  it('logout clears portal_csrf_token on the same domain it was set, and leaves the staff csrf_token',()=>{
     process.env.COOKIE_DOMAIN='.example.test';
     const {cleared,res}=fakeRes();
     new PortalController(service).logout(res);
@@ -376,10 +378,10 @@ describe('Portal cookies with the web on another subdomain (salida de Vercel)',(
     expect(cleared.some(c=>c.n==='csrf_token')).toBe(false);
   });
 
-  it('without COOKIE_DOMAIN (local) csrf_token stays host-only',async()=>{
+  it('without COOKIE_DOMAIN (local) portal_csrf_token stays host-only',async()=>{
     delete process.env.COOKIE_DOMAIN;
     const {cookies,res}=fakeRes();
     await new PortalController(service).login({email:'p@example.com',password:'Password1234'} as any,res);
-    expect(cookies.find(c=>c.n==='csrf_token').o.domain).toBeUndefined();
+    expect(cookies.find(c=>c.n==='portal_csrf_token').o.domain).toBeUndefined();
   });
 });

@@ -66,9 +66,9 @@ it('que el equipo renueve su sesión no hace volver a comprobar la del portal', 
   expect(atWrite).toBe(1);
 });
 
-it('una sesión del portal anterior a la cookie propia sigue con la común', async () => {
+it('sin su cookie, el portal no manda la del equipo', async () => {
   delete cookies.portal_csrf_token;
   const { send } = await writeInPortal();
   await send();
-  expect(sent).toEqual(['/portal/messages equipo']);
+  expect(sent).toEqual(['/portal/messages ']);
 });

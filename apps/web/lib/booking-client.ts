@@ -11,6 +11,8 @@ import type {
   UpdateAvailabilityRequestContract,
 } from '@asepsico/contracts';
 import { api, ApiError } from './api';
+import { MAYBE_SAVED, NO_CONNECTION, orConnectionError, readableMessage } from './connection';
+import { isCsrfRejection } from './csrf';
 import { csrfCookie, sameOwner } from './session-owner';
 import { PENDING_REQUESTS_EVENT } from './booking';
 
@@ -69,20 +71,22 @@ export const PORTAL_SESSION_EVENT = 'asepsico:portal-session-expired';
 
 async function portalRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const mutation = !!init.method && init.method.toUpperCase() !== 'GET';
-  // Ha entrado otro paciente en este navegador: la petición no sale, la página se está recargando.
-  if (mutation && !(await sameOwner())) return new Promise<never>(() => undefined);
-  const response = await fetch(`${API_URL}/portal/booking${path}`, {
+  // Ha entrado otro paciente en este navegador: ni se envía ni se pide nada, la página se está recargando.
+  if (!(await sameOwner())) return new Promise<never>(() => undefined);
+  const lost = mutation ? MAYBE_SAVED : NO_CONNECTION;
+  const response = await orConnectionError(fetch(`${API_URL}/portal/booking${path}`, {
     ...init,
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...(mutation ? { 'X-CSRF-Token': decodeURIComponent(csrfCookie('portal') ?? '') } : {}) },
-  });
+  }), lost);
   if (!response.ok) {
-    if (response.status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event(PORTAL_SESSION_EVENT));
+    const status = (await isCsrfRejection(response)) ? 401 : response.status; // sin su cookie CSRF también hay que volver a entrar
+    if (status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event(PORTAL_SESSION_EVENT));
     const body = (await response.json().catch(() => ({}))) as { message?: unknown; code?: unknown };
     const message = Array.isArray(body.message) ? body.message.join('. ') : typeof body.message === 'string' ? body.message : '';
-    throw new ApiError(message, response.status, typeof body.code === 'string' ? body.code : undefined);
+    throw new ApiError(status === 401 ? '' : readableMessage(message, status, mutation) ?? '', status, typeof body.code === 'string' ? body.code : undefined);
   }
-  return response.json() as Promise<T>;
+  return orConnectionError(response.json() as Promise<T>, lost);
 }
 
 export const portalOptions = () => portalRequest<PortalBookingOptionsContract>('/options');

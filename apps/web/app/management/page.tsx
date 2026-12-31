@@ -81,11 +81,12 @@ export default function ManagementPage() {
     setUnconfirmed((all) => ({ ...all, [invoiceId]: undefined }));
   }
 
-  async function load() {
+  /** `background`: con la sesión caducada no lleva a la entrada; con el diálogo abierto se perdería lo escrito. */
+  async function load(background = false) {
     const [patientResponse, invoiceResponse, summaryResponse] = await Promise.all([
-      api<{ data: Patient[] }>('/patients?status=ACTIVE&pageSize=100'),
-      api<Invoice[]>('/billing/invoices'),
-      api<Summary>('/billing/summary'),
+      api<{ data: Patient[] }>('/patients?status=ACTIVE&pageSize=100', {}, { background }),
+      api<Invoice[]>('/billing/invoices', {}, { background }),
+      api<Summary>('/billing/summary', {}, { background }),
     ]);
     setPatients(patientResponse.data); setInvoices(invoiceResponse); setSummary(summaryResponse);
     if (!patientId && patientResponse.data[0]) setPatientId(patientResponse.data[0].id);
@@ -144,7 +145,7 @@ export default function ManagementPage() {
 
   /** «Comprobar pagos»: recarga la lista y, si llega, deja cambiar los datos. */
   async function checkPayments(invoiceId: string): Promise<string | null> {
-    if (!await load().catch(() => null)) return 'No se han podido cargar los pagos. Comprueba tu conexión e inténtalo de nuevo.';
+    if (!await load(true).catch(() => null)) return 'No se han podido cargar los pagos. Comprueba tu conexión e inténtalo de nuevo.';
     setUnconfirmed((all) => ({ ...all, [invoiceId]: all[invoiceId] && { ...all[invoiceId], checked: true } }));
     return null;
   }
@@ -157,7 +158,7 @@ export default function ManagementPage() {
     const previous = unconfirmed[invoice.id];
     if (previous && (previous.attempt !== attempt || !paymentKeys.current.has(attempt))) {
       // Va con otra clave: antes hay que saber si el intento sin confirmar se guardó.
-      const row = (await load().catch(() => null))?.find((item) => item.id === invoice.id);
+      const row = (await load(true).catch(() => null))?.find((item) => item.id === invoice.id);
       if (!row) { setBusy(false); return 'No hemos podido comprobar si el pago anterior se guardó. No se ha enviado nada; inténtalo de nuevo cuando tengas conexión.'; }
       const landed = row.payments.find((payment) => !previous.before.includes(payment.id));
       if (landed) {
@@ -172,18 +173,18 @@ export default function ManagementPage() {
     try {
       const payment = await api<Payment>('/billing/payments', { method:'POST', body: JSON.stringify({ invoiceId: invoice.id, amountCents, method, paidAt: day, idempotencyKey } satisfies RecordPaymentRequest) });
       settlePayments(invoice.id); // el siguiente pago de este cobro es otro, aunque sea del mismo importe
-      const reload = () => load().catch(() => setError('El pago está registrado, pero no se ha podido actualizar la lista. Recarga la página para verlo.'));
+      const reload = () => load(true).catch(() => setError('El pago está registrado, pero no se ha podido actualizar la lista. Recarga la página para verlo.'));
       // Con una clave repetida la API devuelve el pago que ya había: solo es un éxito si es el de este intento.
       const failure = payment.reversedAt ? 'No se ha registrado el pago: el anterior se guardó y después se revirtió. Vuelve a registrarlo.'
         : before.includes(payment.id) ? 'No se ha registrado un pago nuevo: ese ya estaba en la lista. Vuelve a registrarlo.' : null;
-      if (failure) { await load().catch(() => undefined); return failure; }
+      if (failure) { await load(true).catch(() => undefined); return failure; }
       setMessage(invoice.payments.some((old) => old.id === payment.id) ? already(payment)
         : day === dayIn(Date.now(), timeZone) ? 'Pago registrado.' : `Pago registrado. Fecha: ${formatDay(day)}.`);
       await reload();
       return null;
     } catch (e) {
       // Sin respuesta puede haberse guardado: se mira en la lista antes de decir que ha fallado.
-      const current = (await load().catch(() => null))?.find((row) => row.id === invoice.id);
+      const current = (await load(true).catch(() => null))?.find((row) => row.id === invoice.id);
       const saved = current?.payments.find((payment) => payment.amountCents === amountCents && !before.includes(payment.id) && dayIn(payment.paidAt, timeZone) === day);
       if (saved) { settlePayments(invoice.id); setMessage(already(saved)); return null; }
       // Un rechazo tampoco aclara nada si había un intento sin confirmar y no se ha podido mirar la lista:

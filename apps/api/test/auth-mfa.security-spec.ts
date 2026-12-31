@@ -99,6 +99,7 @@ class FakePrisma {
   };
 
   refreshToken = {
+    findFirst: async () => null, // IP conocida del login (login-lock.ts): se prueba en staff-login-lockout
     create: async ({ data }: any) => {
       this.refreshTokens.push({ revokedAt: null, ...data });
       return data;
@@ -127,6 +128,8 @@ class FakePrisma {
     tx.$queryRaw = async (sql: TemplateStringsArray, ...values: unknown[]) => {
       // Bloqueo de la fila del usuario (lockTokenVersion), no del MFA.
       if (sql.join('').includes('FOR SHARE')) return [{ tokenVersion: this.users.get(values[0] as string)!.tokenVersion }];
+      // Resultado del login (login-lock.ts): sin espera por cuenta en esta suite.
+      if (sql.join('').includes('UPDATE "User"')) return [{ id: USER_ID, loginLockedUntil: null }];
       const key = values.join('|');
       if (this.advisoryLocks && this.heldLocks.has(key)) return [{ acquired: false }];
       if (this.advisoryLocks) {
