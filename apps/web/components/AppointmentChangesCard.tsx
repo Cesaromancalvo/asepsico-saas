@@ -25,7 +25,7 @@ import {
 const VISIBLE = 5;
 type State = { state: 'loading' | 'ready' | 'error'; items: StaffNotification[] };
 
-export default function AppointmentChangesCard({ reception = false }: { reception?: boolean }) {
+export default function AppointmentChangesCard({ reception = false, hideWhenEmpty = false }: { reception?: boolean; /** Sin cambios (o mientras se cargan) no ocupa sitio. */ hideWhenEmpty?: boolean }) {
   const router = useRouter();
   const [data, setData] = useState<State>({ state: 'loading', items: [] });
   const [actionError, setActionError] = useState('');
@@ -54,6 +54,8 @@ export default function AppointmentChangesCard({ reception = false }: { receptio
       setActionError('No se ha podido marcar como leído. Inténtalo de nuevo.');
     }
   }
+
+  if (hideWhenEmpty && data.state !== 'error' && data.items.length === 0) return null;
 
   const visible = data.items.slice(0, VISIBLE);
   const more = data.items.length - visible.length;

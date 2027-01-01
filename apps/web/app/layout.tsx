@@ -9,6 +9,7 @@ import './staff-notifications.css';
 import './mobile-nav.css';
 import './pmf-m1-m2.css';
 import './citas-periodicas.css';
+import './mi-jornada.css';
 import DemoBanner from '@/components/DemoBanner';
 import SessionGuard from '@/components/SessionGuard';
 
