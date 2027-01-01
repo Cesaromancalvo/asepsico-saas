@@ -10,6 +10,7 @@ import { isAdminRole, isStaffWithProcessAccess, ROLE_LABEL, useViewer } from '..
 import { useTermsStatus } from '../lib/legal';
 import { PANEL_PATH, usePlatformAdmin } from '../lib/platform-waitlist';
 import { useTrialSpace } from '../lib/environment';
+import { useMenuFold } from '../lib/menu-fold';
 import { PATIENT_REMINDERS_PATH } from '../lib/patient-reminders';
 import Icon, { IconName } from './Icon';
 import MobileAccount, { ACCOUNT_PATH } from './MobileAccount';
@@ -91,7 +92,9 @@ export default function Sidebar() {
   const viewer = useViewer();
   const staffLogout = useStaffLogout();
   const trial = useTrialSpace();
-  const collapsed = useSidebarCollapsed();
+  const narrow = useSidebarCollapsed();
+  const [folded, toggleFold] = useMenuFold();
+  const collapsed = narrow || folded;
   const tip = (label: string) => (collapsed ? label : undefined);
   const workspaceName = viewer?.workspaceName || 'Tu consulta';
   // Condiciones nuevas sin aceptar: cada profesional las acepta por sí mismo y la API le bloquea
@@ -171,7 +174,10 @@ export default function Sidebar() {
         </Link>
         {viewer?.role && <BellButton bell={bell} placement="sidebar" controlsId={bellPanelId} />}
       </div>
-      <nav className="sidebar-nav" aria-label="Principal">
+      <button type="button" className="sidebar-fold" aria-expanded={!folded} aria-controls="sidebar-menu" title={folded ? 'Desplegar menú' : undefined} onClick={toggleFold}>
+        <Icon name="chevronLeft" /><span>{folded ? 'Desplegar menú' : 'Plegar menú'}</span>
+      </button>
+      <nav className="sidebar-nav" id="sidebar-menu" aria-label="Principal">
         {groups.map((group) => (
           // La etiqueta no es un enlace ni se enfoca: nombra el grupo para los lectores de pantalla.
           <div key={group.id} className="sidebar-group" role="group" aria-labelledby={`sidebar-grupo-${group.id}`}>
