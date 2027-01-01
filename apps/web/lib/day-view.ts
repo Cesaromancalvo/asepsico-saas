@@ -111,8 +111,8 @@ function requestText(request: StaffAppointmentRequestContract): string {
   return `${what}: ${day}, ${formatTime(request.startsAt)}`;
 }
 
-/** Una fila por paciente y motivo; varios mensajes o tareas de la misma persona van juntos. */
-export function waitingRows(attention: AttentionItem[], requests: StaffAppointmentRequestContract[]): WaitingRow[] {
+/** Una fila por paciente y motivo; las solicitudes dirigidas a otra persona del equipo dicen para quién son («Para Marta»); varios mensajes o tareas de la misma persona van juntos. */
+export function waitingRows(attention: AttentionItem[], requests: StaffAppointmentRequestContract[], userId: string | null | undefined): WaitingRow[] {
   const groups = new Map<string, { kind: WaitingKind; patientId: string; name: string; href: string; count: number }>();
   for (const item of attention) {
     const kind = KIND[item.type] ?? 'follow';
@@ -135,7 +135,8 @@ export function waitingRows(attention: AttentionItem[], requests: StaffAppointme
   });
   for (const request of requests) {
     if (request.status !== 'PENDING') continue;
-    rows.push({ id: `request-${request.id}`, kind: 'request', patientId: request.patient.id, name: fullName(request.patient), text: requestText(request), action: 'Contestar', href: REQUESTS_PAGE });
+    const forOther = request.therapist.id === userId ? '' : ` · Para ${request.therapist.firstName}`;
+    rows.push({ id: `request-${request.id}`, kind: 'request', patientId: request.patient.id, name: fullName(request.patient), text: `${requestText(request)}${forOther}`, action: 'Contestar', href: REQUESTS_PAGE });
   }
   return rows.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
 }

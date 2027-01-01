@@ -149,6 +149,15 @@ a.day-name:hover{text-decoration:underline;text-underline-offset:3px}
   .day-week-day{padding:2px 7px}
 }
 
+/* ---------- Condiciones pendientes: con la barra plegada, un icono con nombre ---------- */
+.sidebar .sidebar-terms-notice .ui-icon{display:none}
+@media(min-width:701px) and (max-width:900px){
+  .sidebar .sidebar-terms-notice{margin:0 auto;padding:0}
+  .sidebar .sidebar-terms-notice>span,.sidebar .sidebar-terms-notice a>span{display:none}
+  .sidebar .sidebar-terms-notice a{display:grid;width:44px;height:44px;place-items:center;color:inherit}
+  .sidebar .sidebar-terms-notice .ui-icon{display:block}
+}
+
 /* ---------- «Plegar menú» (ordenador): mismos iconos que entre 701 y 900 px ---------- */
 .sidebar-fold{display:none}
 @media(min-width:901px){
@@ -158,7 +167,7 @@ a.day-name:hover{text-decoration:underline;text-underline-offset:3px}
   [data-menu-plegado] .sidebar{width:84px;align-items:center;padding-right:12px;padding-left:12px;overflow-x:hidden;scrollbar-width:thin}
   [data-menu-plegado] .sidebar-top{flex-direction:column;gap:12px}
   [data-menu-plegado] .sidebar-top .sidebar-brand{flex:none;justify-content:center;padding:4px 0}
-  [data-menu-plegado] .sidebar-brand>div:last-child,[data-menu-plegado] .sidebar-profile>div:last-child,[data-menu-plegado] .sidebar-terms-notice,[data-menu-plegado] .sidebar-section-label{display:none}
+  [data-menu-plegado] .sidebar-brand>div:last-child,[data-menu-plegado] .sidebar-profile>div:last-child,[data-menu-plegado] .sidebar-section-label{display:none}
   [data-menu-plegado] .sidebar-fold{width:44px;justify-content:center;padding:0}
   [data-menu-plegado] .sidebar-fold svg{transform:rotate(180deg)}
   [data-menu-plegado] .sidebar-fold span,[data-menu-plegado] .sidebar-group-label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -167,4 +176,8 @@ a.day-name:hover{text-decoration:underline;text-underline-offset:3px}
   [data-menu-plegado] .sidebar-group+.sidebar-group{padding-top:10px;border-top:1px solid var(--border)}
   [data-menu-plegado] .sidebar-badge{position:absolute;top:0;right:0;min-width:20px;height:20px;margin:0;padding:0 5px}
   [data-menu-plegado] .bell-panel{left:96px}
+  [data-menu-plegado] .sidebar .sidebar-terms-notice{margin:0 auto;padding:0}
+  [data-menu-plegado] .sidebar .sidebar-terms-notice>span,[data-menu-plegado] .sidebar .sidebar-terms-notice a>span{display:none}
+  [data-menu-plegado] .sidebar .sidebar-terms-notice a{display:grid;width:44px;height:44px;place-items:center;color:inherit}
+  [data-menu-plegado] .sidebar .sidebar-terms-notice .ui-icon{display:block}
 }

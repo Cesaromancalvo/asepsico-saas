@@ -31,7 +31,7 @@ const attention = (type: string, n: number, name: string) => ({
   MESSAGE: { id: `message-${n}-${Math.random()}`, type, title: `Mensaje de ${name}`, subtitle: '', href: `/messages?patientId=${pid(n)}` },
   FOLLOW_UP: { id: `followup-${n}`, type, title: `Revisar seguimiento de ${name}`, subtitle: '', href: `/patients/${pid(n)}` },
 } as Record<string, any>)[type];
-const request = (n: number, type = 'NEW') => ({ id: `r${n}`, type, status: 'PENDING', startsAt: day(14, 17), endsAt: day(14, 17, 50), patient: { id: pid(n), firstName: 'Lucía', lastName: 'Ficticia' } }) as any;
+const request = (n: number, type = 'NEW') => ({ id: `r${n}`, type, status: 'PENDING', startsAt: day(14, 17), endsAt: day(14, 17, 50), patient: { id: pid(n), firstName: 'Lucía', lastName: 'Ficticia' }, therapist: { id: 'u', firstName: 'Olga', lastName: 'Ficticia' } }) as any;
 
 describe('cálculos', () => {
   const viewer = { userId: 'u', role: 'OWNER', isClinician: true } as any;
@@ -53,7 +53,7 @@ describe('cálculos', () => {
   });
 
   it('una fila por persona y motivo, con su destino', () => {
-    const rows = waitingRows([attention('TASK_REVIEW', 1, 'Irene F.'), attention('MESSAGE', 2, 'Carla F.'), attention('MESSAGE', 2, 'Carla F.'), attention('FOLLOW_UP', 1, 'Irene F.')], [request(3), request(4, 'CANCEL'), { ...request(5), status: 'EXPIRED' }]);
+    const rows = waitingRows([attention('TASK_REVIEW', 1, 'Irene F.'), attention('MESSAGE', 2, 'Carla F.'), attention('MESSAGE', 2, 'Carla F.'), attention('FOLLOW_UP', 1, 'Irene F.')], [request(3), request(4, 'CANCEL'), { ...request(5), status: 'EXPIRED' }], 'u');
     expect(rows.map((row) => [row.name, row.text, row.action, row.href])).toEqual([
       ['Carla F.', '2 mensajes sin leer', 'Responder', expect.stringContaining('/messages')],
       ['Irene F.', 'Tarea entregada', 'Revisar', `/patients/view/tasks/?id=${pid(1)}&filtro=por-revisar`],
@@ -62,6 +62,11 @@ describe('cálculos', () => {
       ['Irene F.', 'Sin próxima cita', 'Dar cita', `/agenda?patientId=${pid(1)}`],
     ]);
     expect(peopleCount(rows)).toBe(4);
+  });
+
+  it('una solicitud para otra persona del equipo dice para quién es; la propia, no', () => {
+    const other = { ...request(4), therapist: { id: 'otra', firstName: 'Marta', lastName: 'Ficticia' } };
+    expect(waitingRows([], [request(3), other], 'u').map((row) => row.text)).toEqual(['Pide cita: jue 14, 17:00', 'Pide cita: jue 14, 17:00 · Para Marta']);
   });
 
   it('si la API llega a su tope, dice «al menos»', () => {

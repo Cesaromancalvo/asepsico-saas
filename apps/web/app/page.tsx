@@ -211,7 +211,7 @@ function ClinicalHome({ viewer }: { viewer: Viewer }) {
   const reviewPatientIds = data.attention.filter((item) => item.type === 'TASK_REVIEW').map((item) => taskReviewPatientId(item.href));
   // Paso 2 de «Tres cosas para probar»: las tareas entregadas de un paciente, dentro de su ficha.
   const firstReviewPatientId = reviewPatientIds.find(Boolean) ?? '';
-  const waiting = waitingRows(data.attention, requests);
+  const waiting = waitingRows(data.attention, requests, viewer.userId);
   const people = peopleCount(waiting);
   const more = mayHaveMore(data.attention, data.summary);
   const today = data.sessions.filter(countsAsSession).length;

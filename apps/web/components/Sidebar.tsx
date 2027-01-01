@@ -19,6 +19,7 @@ import { BellButton, NotificationPanel, useNotificationBell } from './Notificati
 import BrandMark from './BrandMark';
 import SessionExpiredBanner from './SessionExpiredBanner';
 import { useStaffLogout } from './useLogout';
+const TERMS_PENDING = 'Condiciones nuevas pendientes de aceptar: revisar y aceptar';
 /** Tramo en que la barra lateral se pliega a iconos (design-system.css, 701–900 px). */
 export const SIDEBAR_COLLAPSED_QUERY = '(min-width: 701px) and (max-width: 900px)';
 /**
@@ -217,7 +218,9 @@ export default function Sidebar() {
       <div className="sidebar-bottom">
         {terms?.acceptanceRequired && (
           <p className="sidebar-terms-notice" role="note">
-            Tienes condiciones nuevas pendientes de aceptar. <Link href="/terms">Revisar y aceptar</Link>
+            <span>Tienes condiciones nuevas pendientes de aceptar. </span>
+            {/* Con la barra plegada solo queda este enlace, como icono: el aviso no desaparece. */}
+            <Link href="/terms" aria-label={tip(TERMS_PENDING)} title={tip(TERMS_PENDING)}><Icon name="alert" /><span>Revisar y aceptar</span></Link>
           </p>
         )}
         <div className="sidebar-profile" title={tip(`${displayName} · ${roleName}`)}>
