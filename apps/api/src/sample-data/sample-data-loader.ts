@@ -14,10 +14,11 @@
  * - Auditoría SAMPLE_DATA_LOADED con recuentos e ids técnicos (sin nombres, correos ni contenido).
  */
 import type { Prisma, PrismaClient } from '@prisma/client';
-import { SAMPLE_PATIENTS } from './demo-dataset';
 import { emptyCounts, writeDemoPatient } from './demo-writer';
 import { enableSampleBooking } from './sample-booking';
 import { DemoRefusal } from './sample-data-purge';
+import { SAMPLE_PATIENTS } from './sample-dataset';
+import { sampleTodaySlots } from './sample-today';
 
 export const SAMPLE_DATA_LOADED = 'SAMPLE_DATA_LOADED';
 
@@ -54,7 +55,7 @@ export async function loadSampleData(prisma: PrismaClient, input: LoadSampleData
     if (ownerMadeClinician) await makeOwnerClinician(tx, workspaceId, owner.id, ownerUserId);
 
     const counts = emptyCounts();
-    const ctx = { workspaceId, now, clinicianIds: { OWNER: ownerUserId, THERAPIST: ownerUserId } };
+    const ctx = { workspaceId, now, clinicianIds: { OWNER: ownerUserId, THERAPIST: ownerUserId }, todaySlots: sampleTodaySlots(now) };
     for (const [index, spec] of SAMPLE_PATIENTS.entries()) {
       // La credencial devuelta se descarta a propósito (ver cabecera).
       await writeDemoPatient(tx, ctx, spec, index, counts);

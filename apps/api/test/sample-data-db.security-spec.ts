@@ -1,9 +1,13 @@
 import { PrismaClient } from '@prisma/client';
 import { compare } from 'bcryptjs';
-import { SAMPLE_PATIENTS } from '../src/sample-data/demo-dataset';
+import { SAMPLE_PATIENTS } from '../src/sample-data/sample-dataset';
 import { loadSampleData } from '../src/sample-data/sample-data-loader';
 import { DemoRefusal } from '../src/sample-data/sample-data-purge';
 import { SampleDataService } from '../src/sample-data/sample-data.service';
+import { SampleDataGuideService } from '../src/sample-data/sample-data-guide.service';
+import { ClinicalAccessService } from '../src/clinical-access/clinical-access.service';
+import { DashboardService } from '../src/dashboard/dashboard.service';
+import { SessionPreparationService } from '../src/sessions/session-preparation.service';
 
 /**
  * E1 · Datos de ejemplo contra PostgreSQL REAL: carga idempotente, aislamiento entre espacios,
@@ -161,5 +165,61 @@ describeDb('E1 · datos de ejemplo (PostgreSQL real)', () => {
     expect(await snapshot()).toEqual(before);
     expect(before.workspace.sampleDataClearedAt).toBeNull();
     expect(await prisma.auditLog.count({ where: { workspaceId: b.workspaceId, action: 'SAMPLE_DATA_CLEARED' } })).toBe(0);
+  });
+
+  const dayOf = (now: Date) => {
+    const start = new Date(now); start.setHours(0, 0, 0, 0);
+    const end = new Date(now); end.setHours(23, 59, 59, 999);
+    return { gte: start, lte: end };
+  };
+  const preparations = async (a: { workspaceId: string; actor: any }, now: Date) => {
+    const sessions = await prisma.session.findMany({ where: { workspaceId: a.workspaceId, startsAt: dayOf(now) }, orderBy: { startsAt: 'asc' } });
+    for (const s of sessions) expect(s.status).toBe('SCHEDULED');
+    sessions.slice(1).forEach((s, i) => expect(s.startsAt >= sessions[i].endsAt).toBe(true));
+    const service = new SessionPreparationService(prisma as any, new ClinicalAccessService(prisma as any));
+    return Promise.all(sessions.map((s) => service.prepare(a.workspaceId, a.actor, s.id)));
+  };
+  const expectFullDay = (day: Awaited<ReturnType<typeof preparations>>) => {
+    expect(day.map((p) => p.session.patient.firstName)).toEqual(['Paciente', 'Ana', 'Marco', 'Julia']);
+    for (const p of day) {
+      expect(p).toMatchObject({ level: 'TREATING', readOnly: false, lastNote: { truncated: false } });
+      expect(p.lastNote!.excerpt.length).toBeGreaterThan(200);
+      expect(p.lastNote!.internalSummary).toBeTruthy();
+      expect(p.lastNote!.startsAt).toBe(p.since);
+      expect(p.process?.goals).toBeTruthy();
+      expect(p.therapyGoals!.length).toBeGreaterThan(0);
+      expect(p.tasks!.length).toBeGreaterThan(0);
+      expect(p.scales!.length).toBeGreaterThan(0);
+    }
+    expect(day.filter((p) => p.tasks!.some((t: any) => t.status === 'SUBMITTED')).length).toBeGreaterThanOrEqual(2);
+    expect(day.map((p) => p.unreadMessages)).toEqual([1, 0, 0, 0]);
+  };
+
+  it.each([
+    ['martes por la mañana', new Date(2027, 0, 12, 8, 30)],
+    ['sábado', new Date(2027, 0, 16, 11, 0)],
+    ['domingo del cambio de hora', new Date(2027, 2, 28, 9, 0)],
+    ['viernes a última hora', new Date(2027, 0, 15, 23, 40)],
+  ])('jornada de ejemplo (%s): cuatro citas y «Preparar la sesión» con contenido en todas', async (_label, now) => {
+    const a = await space();
+    await loadSampleData(prisma, { workspaceId: a.workspaceId, ownerUserId: a.ownerUserId, registrationInviteId: 'inv-dia', now });
+    expectFullDay(await preparations(a, now));
+    expect(await prisma.message.count({ where: { conversation: { workspaceId: a.workspaceId }, createdAt: { gt: now } } })).toBe(0);
+  });
+
+  it('jornada de ejemplo: sigue completa si la primera entrada es días después, en domingo', async () => {
+    const a = await space();
+    const loaded = new Date(2027, 0, 13, 19, 10);
+    const entry = new Date(2027, 0, 17, 12, 0);
+    await loadSampleData(prisma, { workspaceId: a.workspaceId, ownerUserId: a.ownerUserId, registrationInviteId: 'inv-dia', now: loaded });
+    expect((await new SampleDataGuideService(prisma as any).redate(a.workspaceId, a.actor, {}, entry)).redated).toBe(true);
+    expectFullDay(await preparations(a, entry));
+  });
+
+  it('jornada de ejemplo: «Mi jornada» muestra cuatro sesiones, tareas por revisar y un mensaje sin leer', async () => {
+    const a = await space();
+    await loadSampleData(prisma, { workspaceId: a.workspaceId, ownerUserId: a.ownerUserId, registrationInviteId: 'inv-dia' });
+    const dashboard = await new DashboardService(prisma as any, new ClinicalAccessService(prisma as any)).get(a.actor);
+    expect(dashboard.summary).toMatchObject({ sessionsToday: 4, pendingReviews: 3, unreadMessages: 1 });
   });
 });

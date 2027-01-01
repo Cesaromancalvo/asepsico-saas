@@ -10,7 +10,8 @@ import { hashInviteToken } from '../src/auth/invite-token.util';
 import { CsrfGuard } from '../src/common/guards/csrf.guard';
 import { JwtAuthGuard } from '../src/common/guards/jwt-auth.guard';
 import * as legalDocs from '../src/legal/legal-documents';
-import { DEMO_PATIENTS, FICTION_PREFIX, SAMPLE_PATIENTS, SAMPLE_PORTAL_PATIENT } from '../src/sample-data/demo-dataset';
+import { DEMO_PATIENTS, FICTION_PREFIX } from '../src/sample-data/demo-dataset';
+import { SAMPLE_PATIENTS, SAMPLE_PORTAL_PATIENT } from '../src/sample-data/sample-dataset';
 import { ClearSampleDataDto } from '../src/sample-data/dto/clear-sample-data.dto';
 import { shouldLoadSampleData } from '../src/sample-data/sample-data-eligibility';
 import * as loader from '../src/sample-data/sample-data-loader';
@@ -175,7 +176,7 @@ describe('E1 · el conjunto fijo de datos de ejemplo', () => {
   });
 
   it('citas hoy, tareas pendiente/respondida/revisada (una por revisar con proceso activo), proceso con objetivos', () => {
-    expect(SAMPLE_PATIENTS.some((p) => p.processes.some((x) => (x.todaySessions ?? 0) > 0 && x.status === 'ACTIVE'))).toBe(true);
+    expect(SAMPLE_PATIENTS.some((p) => p.processes.some((x) => x.todaySlot !== undefined && x.status === 'ACTIVE'))).toBe(true);
     const statuses = new Set(SAMPLE_PATIENTS.flatMap((p) => p.tasks.map((t) => t.status)));
     for (const s of ['PENDING', 'SUBMITTED', 'COMPLETED']) expect(statuses.has(s as any)).toBe(true);
     // «Mi jornada» solo avisa de tareas entregadas de pacientes con proceso ACTIVO del clínico.
