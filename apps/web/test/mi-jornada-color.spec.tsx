@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ComponentProps, ReactNode } from 'react';
 
 /* «Mi jornada con color»: datos ficticios; ningún paciente real. */
@@ -16,14 +18,15 @@ const mockApi = jest.fn<(path: string, init?: unknown, options?: unknown) => Pro
 jest.mock('../lib/api', () => ({ ...(jest.requireActual('../lib/api') as object), api: (...args: [string]) => mockApi(...args) }));
 
 import Home from '../app/page';
-import { daySummary, mayHaveMore, peopleCount, peopleLabel, pickNextSession, startsIn, waitingRows, weekCounts, weekRange, weekView } from '../lib/day-view';
+import { daySummary, greetingFor, mayHaveMore, peopleCount, peopleLabel, pickNextSession, sessionDetail, startsIn, waitingRows, weekCounts, weekRange, weekView } from '../lib/day-view';
+import { sessionTypeLabel } from '../lib/session-type';
 import { mount } from './mini-render';
 
 const NOW = new Date(2027, 0, 12, 9, 35); // martes
 const pid = (n: number) => `cpaciente${String(n).padStart(16, '0')}`;
 const day = (d: number, h: number, m = 0) => new Date(2027, 0, d, h, m).toISOString();
 const session = (id: string, h: number, over: Record<string, unknown> = {}) => ({
-  id, startsAt: day(12, h), endsAt: day(12, h, 50), status: 'SCHEDULED', type: 'Individual', therapistId: 'u',
+  id, startsAt: day(12, h), endsAt: day(12, h, 50), status: 'SCHEDULED', type: 'INDIVIDUAL', therapistId: 'u',
   patient: { id: pid(1), firstName: 'Nora', lastName: 'Ficticia' }, clinicalProcess: { modality: 'ONLINE' }, ...over,
 });
 const attention = (type: string, n: number, name: string) => ({
@@ -41,6 +44,33 @@ describe('cálculos', () => {
     expect(pickNextSession(list, viewer, NOW)?.id).toBe('mía');
     expect(pickNextSession(list.slice(0, 3), viewer, NOW)?.id).toBe('equipo');
     expect(pickNextSession(list.slice(0, 2), viewer, NOW)).toBeNull();
+  });
+
+  it('saluda según la hora de Madrid, también con el navegador en otra zona y en verano', () => {
+    const at = (iso: string) => greetingFor('Marta', new Date(iso));
+    // Invierno: Madrid = UTC+1.
+    expect(['04:59', '05:00', '12:59', '13:00', '19:59', '20:00', '23:30'].map((t) => at(`2027-01-12T${t}:00Z`))).toEqual([
+      'Buenas noches, Marta', 'Buenos días, Marta', 'Buenos días, Marta', 'Buenas tardes, Marta', 'Buenas tardes, Marta', 'Buenas noches, Marta', 'Buenas noches, Marta',
+    ]);
+    // Verano: Madrid = UTC+2.
+    expect(['03:59', '04:00', '12:00', '19:00'].map((t) => at(`2027-07-12T${t}:00Z`))).toEqual(['Buenas noches, Marta', 'Buenos días, Marta', 'Buenas tardes, Marta', 'Buenas noches, Marta']);
+    expect(greetingFor('  ', new Date('2027-01-12T09:00:00Z'))).toBe('Buenos días');
+  });
+
+  it('el tipo de sesión se lee en español, con los valores reales de la API', () => {
+    const schema = readFileSync(join(__dirname, '../../api/prisma/schema.prisma'), 'utf8');
+    const types = /enum SessionType \{([^}]*)\}/.exec(schema)![1].trim().split(/\s+/);
+    expect(types.map((type) => [type, sessionDetail(session('x', 10, { type }) as any)])).toEqual([
+      ['INDIVIDUAL', 'Individual · 50\u00a0min · Online'], ['COUPLE', 'Pareja · 50\u00a0min · Online'], ['FAMILY', 'Familiar · 50\u00a0min · Online'],
+      ['GROUP', 'Grupal · 50\u00a0min · Online'], ['FOLLOW_UP', 'Seguimiento · 50\u00a0min · Online'], ['ASSESSMENT', 'Evaluación · 50\u00a0min · Online'],
+    ]);
+    expect(sessionTypeLabel('TIPO_NUEVO')).toBe('Sesión');
+    // Las demás pantallas que lo enseñan usan la misma etiqueta, nunca el código.
+    for (const path of ['app/agenda/page.tsx', 'app/agenda/session/page.tsx', 'app/portal/page.tsx', 'components/AdminDayView.tsx']) {
+      const code = readFileSync(join(__dirname, '..', path), 'utf8');
+      expect(code).toContain('sessionTypeLabel');
+      expect(code).not.toMatch(/\?\? ?session\.type|\{session\.type\}/);
+    }
   });
 
   it('cuánto falta', () => {

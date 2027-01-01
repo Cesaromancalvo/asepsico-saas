@@ -17,7 +17,7 @@ import DayHero from '../components/DayHero';
 import DayWaiting from '../components/DayWaiting';
 import DayWeek, { WeekState } from '../components/DayWeek';
 import { listRequests } from '../lib/booking-client';
-import { AttentionItem, countsAsSession, DaySession, fullName, longDay, mayHaveMore, peopleCount, peopleLabel, SUMMARY_LIMIT, sessionsLabel, waitingRows, weekRange, WeekSession } from '../lib/day-view';
+import { AttentionItem, countsAsSession, DaySession, fullName, greetingFor, longDay, mayHaveMore, peopleCount, peopleLabel, SUMMARY_LIMIT, sessionsLabel, waitingRows, weekRange, WeekSession } from '../lib/day-view';
 import { currentPath, loginHref } from '../lib/login-redirect';
 import { invalidateViewer, useViewer, Viewer } from '../lib/clinical';
 import { appHref, patientTasksToReviewHref, taskReviewPatientId, tasksToReviewHref, TASKS_TO_REVIEW_PAGE } from '@/lib/routes';
@@ -35,12 +35,6 @@ type DashboardData = {
     checklist: Array<{ key: string; label: string; done: boolean; href: string }>;
   };
 };
-
-/** Saludo con el nombre de GET /auth/me; sin nombre, sin coma colgando. */
-function greetingFor(firstName?: string | null) {
-  const name = firstName?.trim();
-  return name ? `Buenos días, ${name}` : 'Buenos días';
-}
 
 /** La hora, al día sin recargar: «Próxima, en 55 min» y qué citas ya han empezado. */
 function useNow(): Date {
@@ -222,12 +216,12 @@ function ClinicalHome({ viewer }: { viewer: Viewer }) {
       <main className="dashboard day-page">
         <header className="dashboard-header">
           <div>
-            <h1>{greetingFor(viewer.firstName || data.professional.firstName)}</h1>
+            <h1>{greetingFor(viewer.firstName || data.professional.firstName, now)}</h1>
             <p className="dashboard-subtitle">
               {longDay(now)}. Hoy {today === 0 ? 'no tienes sesiones' : `tienes ${sessionsLabel(today)}`}
               {people === 0 ? '.' : ` y ${peopleLabel(people, more)} ${people === 1 ? 'te está' : 'te están'} esperando.`}
             </p>
-            {firstSteps && <p className="day-trial-link"><a href="#tres-cosas"><Icon name="sparkle" size={16} />{FIRST_STEPS_TEXT.title}: {firstStepsDone(firstSteps)} de 3 hechas</a></p>}
+            {firstSteps && <p className="day-trial-link"><a href="#tres-cosas"><Icon name="sparkle" size={16} /><span>{FIRST_STEPS_TEXT.title}: {firstStepsDone(firstSteps)} de 3<span className="day-trial-done"> hechas</span></span></a></p>}
           </div>
           <div className="dashboard-actions">
             <Link href="/agenda?new=true" className="search-action"><Icon name="calendar" size={18} />Nueva cita</Link>

@@ -9,6 +9,7 @@ import type { Viewer } from '../lib/clinical';
 import { canRescheduleSession } from '../lib/reschedule';
 import { sessionHref } from '../lib/routes';
 import { canCloseSession } from '../lib/session-outcome';
+import { sessionTypeLabel } from '../lib/session-type';
 
 /*
  * Tarjeta y menú «⋯» de la agenda semanal (fase 2), revisión de Argos 29/11:
@@ -44,7 +45,7 @@ function extract(name: string): string {
   throw new Error(`Llaves sin cerrar en ${name}`);
 }
 
-const TOP_LEVEL = ['STATUS_LABELS', 'TYPE_LABELS', 'MODALITY_LABELS', 'STATUS_CLASS', 'STATUS_ICONS', 'MODALITY_ICONS', 'formatTime', 'formatDuration', 'personInitials'];
+const TOP_LEVEL = ['STATUS_LABELS', 'MODALITY_LABELS', 'STATUS_CLASS', 'STATUS_ICONS', 'MODALITY_ICONS', 'formatTime', 'formatDuration', 'personInitials'];
 const IN_PAGE = ['menuItems', 'menuDetails', 'renderSession'];
 
 function compile() {
@@ -52,7 +53,7 @@ function compile() {
   const js = ts.transpileModule(`${code}\nreturn { menuItems, menuDetails, renderSession };`, {
     compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.None },
   }).outputText;
-  const deps = ['React', 'Icon', 'Link', 'SessionMenu', 'canCloseSession', 'canRescheduleSession', 'sessionHref',
+  const deps = ['React', 'Icon', 'Link', 'SessionMenu', 'canCloseSession', 'canRescheduleSession', 'sessionHref', 'sessionTypeLabel',
     'viewer', 'now', 'movedId', 'getPatientName', 'showTherapistInitials', 'closeSession', 'setError', 'setSuccessMessage',
     'setNewSessionOpen', 'setReschedulingId'] as const;
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
@@ -66,7 +67,7 @@ function compile() {
         React.createElement('strong', null, title),
         React.createElement('dl', null, details.map((d: any) => React.createElement('div', { key: d.term }, React.createElement('dt', null, d.term), React.createElement('dd', null, d.value)))),
         React.createElement('ul', null, items.map((item: any) => React.createElement('li', { key: item.key, 'data-key': item.key }, item.label))));
-    const api = factory(React, Icon, Link, SessionMenu, canCloseSession, canRescheduleSession, sessionHref,
+    const api = factory(React, Icon, Link, SessionMenu, canCloseSession, canRescheduleSession, sessionHref, sessionTypeLabel,
       env.viewer, env.now, null,
       (s: any) => (s.patient ? `${s.patient.firstName} ${s.patient.lastName}` : 'Paciente'),
       () => false, closeSession, () => undefined, () => undefined, () => undefined, () => undefined);

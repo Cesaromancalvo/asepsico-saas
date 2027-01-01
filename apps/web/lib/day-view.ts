@@ -6,6 +6,7 @@ import type { StaffAppointmentRequestContract } from '@asepsico/contracts';
 import { modalityLabel, type Viewer } from './clinical';
 import { appHref, patientTasksToReviewHref, queryId } from './routes';
 import { isOwnSession } from './session-outcome';
+import { sessionTypeLabel } from './session-type';
 
 export type DaySession = {
   id: string;
@@ -22,6 +23,17 @@ export type AttentionItem = { id: string; type: string; title: string; subtitle:
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const at = (iso: string) => new Date(iso).getTime();
+
+/**
+ * Saludo según la hora de Madrid (no la del navegador): días de 6:00 a 13:59, tardes de 14:00 a 20:59,
+ * noches el resto. Sin nombre, sin coma colgando.
+ */
+export function greetingFor(firstName: string | null | undefined, now: Date): string {
+  const hour = Number(new Intl.DateTimeFormat('es-ES', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Europe/Madrid' }).format(now));
+  const greeting = hour >= 6 && hour < 14 ? 'Buenos días' : hour >= 14 && hour < 21 ? 'Buenas tardes' : 'Buenas noches';
+  const name = firstName?.trim();
+  return name ? `${greeting}, ${name}` : greeting;
+}
 
 export function formatTime(iso: string): string {
   return new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
@@ -45,7 +57,7 @@ export function longDay(now: Date): string {
 export function sessionDetail(session: DaySession): string {
   const minutes = Math.round((at(session.endsAt) - at(session.startsAt)) / 60_000);
   const modality = session.clinicalProcess?.modality;
-  return [session.type?.trim(), `${minutes}\u00a0min`, modality === 'IN_PERSON' ? null : modalityLabel(modality)].filter(Boolean).join(' · ');
+  return [sessionTypeLabel(session.type), `${minutes}\u00a0min`, modality === 'IN_PERSON' ? null : modalityLabel(modality)].filter(Boolean).join(' · ');
 }
 
 /** «en 55 min», «en 3 h 20 min», «ahora». */

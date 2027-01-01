@@ -11,6 +11,7 @@ import './pmf-m1-m2.css';
 import './citas-periodicas.css';
 import './mi-jornada.css';
 import DemoBanner from '@/components/DemoBanner';
+import ScrollToTop from '@/components/ScrollToTop';
 import SessionGuard from '@/components/SessionGuard';
 
 // Poppins autoalojada (SIL OFL 1.1, ver public/fonts/OFL.txt) con next/font/local: Next copia los
@@ -43,6 +44,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="es" className={poppins.variable}>
       <body>
         <SessionGuard />
+        <ScrollToTop />
         {/* Aviso fijo del piloto demo: en todas las pantallas, antes del contenido. */}
         <DemoBanner />
         {children}
