@@ -10,6 +10,7 @@ import { isAdminRole, isStaffWithProcessAccess, ROLE_LABEL, useViewer } from '..
 import { useTermsStatus } from '../lib/legal';
 import { PANEL_PATH, usePlatformAdmin } from '../lib/platform-waitlist';
 import { useTrialSpace } from '../lib/environment';
+import { useMenuFold } from '../lib/menu-fold';
 import { PATIENT_REMINDERS_PATH } from '../lib/patient-reminders';
 import Icon, { IconName } from './Icon';
 import MobileAccount, { ACCOUNT_PATH } from './MobileAccount';
@@ -18,6 +19,7 @@ import { BellButton, NotificationPanel, useNotificationBell } from './Notificati
 import BrandMark from './BrandMark';
 import SessionExpiredBanner from './SessionExpiredBanner';
 import { useStaffLogout } from './useLogout';
+const TERMS_PENDING = 'Condiciones nuevas pendientes de aceptar: revisar y aceptar';
 /** Tramo en que la barra lateral se pliega a iconos (design-system.css, 701–900 px). */
 export const SIDEBAR_COLLAPSED_QUERY = '(min-width: 701px) and (max-width: 900px)';
 /**
@@ -91,7 +93,9 @@ export default function Sidebar() {
   const viewer = useViewer();
   const staffLogout = useStaffLogout();
   const trial = useTrialSpace();
-  const collapsed = useSidebarCollapsed();
+  const narrow = useSidebarCollapsed();
+  const [folded, toggleFold] = useMenuFold();
+  const collapsed = narrow || folded;
   const tip = (label: string) => (collapsed ? label : undefined);
   const workspaceName = viewer?.workspaceName || 'Tu consulta';
   // Condiciones nuevas sin aceptar: cada profesional las acepta por sí mismo y la API le bloquea
@@ -171,7 +175,10 @@ export default function Sidebar() {
         </Link>
         {viewer?.role && <BellButton bell={bell} placement="sidebar" controlsId={bellPanelId} />}
       </div>
-      <nav className="sidebar-nav" aria-label="Principal">
+      <button type="button" className="sidebar-fold" aria-expanded={!folded} aria-controls="sidebar-menu" title={folded ? 'Desplegar menú' : undefined} onClick={toggleFold}>
+        <Icon name="chevronLeft" /><span>{folded ? 'Desplegar menú' : 'Plegar menú'}</span>
+      </button>
+      <nav className="sidebar-nav" id="sidebar-menu" aria-label="Principal">
         {groups.map((group) => (
           // La etiqueta no es un enlace ni se enfoca: nombra el grupo para los lectores de pantalla.
           <div key={group.id} className="sidebar-group" role="group" aria-labelledby={`sidebar-grupo-${group.id}`}>
@@ -211,7 +218,9 @@ export default function Sidebar() {
       <div className="sidebar-bottom">
         {terms?.acceptanceRequired && (
           <p className="sidebar-terms-notice" role="note">
-            Tienes condiciones nuevas pendientes de aceptar. <Link href="/terms">Revisar y aceptar</Link>
+            <span>Tienes condiciones nuevas pendientes de aceptar. </span>
+            {/* Con la barra plegada solo queda este enlace, como icono: el aviso no desaparece. */}
+            <Link href="/terms" aria-label={tip(TERMS_PENDING)} title={tip(TERMS_PENDING)}><Icon name="alert" /><span>Revisar y aceptar</span></Link>
           </p>
         )}
         <div className="sidebar-profile" title={tip(`${displayName} · ${roleName}`)}>

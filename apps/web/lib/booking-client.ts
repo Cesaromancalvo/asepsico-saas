@@ -46,8 +46,8 @@ export const deleteBlock = (therapistId: string, blockId: string) =>
 export const setTimeZone = (timeZone: string) =>
   api<{ timeZone: string }>('/scheduling/time-zone', { method: 'PATCH', body: JSON.stringify({ timeZone }) });
 
-export const listRequests = (status?: 'PENDING') =>
-  api<StaffAppointmentRequestContract[]>(`/scheduling/requests${status ? `?status=${status}` : ''}`);
+export const listRequests = (status?: 'PENDING', options: { background?: boolean } = {}) =>
+  api<StaffAppointmentRequestContract[]>(`/scheduling/requests${status ? `?status=${status}` : ''}`, {}, options);
 
 export const approveRequest = (id: string) => api<StaffAppointmentRequestContract>(`/scheduling/requests/${seg(id)}/approve`, { method: 'POST' });
 

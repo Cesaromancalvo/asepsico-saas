@@ -35,6 +35,8 @@ export interface DemoWriteContext {
   workspaceId: string;
   now: Date;
   clinicianIds: { OWNER: string; THERAPIST: string };
+  /** Horas de las citas de hoy (E1). Ver DemoProcessSpec.todaySlot. */
+  todaySlots?: readonly Date[];
 }
 
 export interface PortalCredential { patient: string; email: string; password: string }
@@ -138,16 +140,20 @@ export async function writeDemoPatient(tx: Prisma.TransactionClient, ctx: DemoWr
     counts.processes[process.status]++;
 
     const location = process.modality === 'ONLINE' ? 'Online (ejemplo)' : 'Consulta (ejemplo)';
-    const lastPastDaysAgo = process.stoppedDaysAgo ?? 1 + (index % 4);
+    const todaySlot = process.todaySlot === undefined ? undefined : ctx.todaySlots?.[process.todaySlot];
+    // Con cita hoy, la anterior fue hace una semana o dos, según la frecuencia del proceso.
+    const lastPastDaysAgo = process.stoppedDaysAgo ?? (todaySlot ? stepDays(process) : 1 + (index % 4));
     for (let k = process.pastSessions - 1; k >= 0; k--) {
       const daysAgo = Math.min(lastPastDaysAgo + k * stepDays(process), process.startedDaysAgo);
       const startsAt = at(now, -daysAgo, hour, -1);
-      const note = SESSION_NOTES[noteIndex++ % SESSION_NOTES.length];
+      const generic = SESSION_NOTES[noteIndex++ % SESSION_NOTES.length];
+      const note = process.latestNotes?.[k] ?? generic;
+      const summary = process.latestSummary ?? SESSION_SUMMARIES[index % SESSION_SUMMARIES.length];
       const session = await tx.session.create({
         data: {
           workspaceId, patientId: patient.id, therapistId: clinicianId, clinicalProcessId: created.id,
           startsAt, endsAt: new Date(startsAt.getTime() + SESSION_MINUTES * 60_000), status: 'COMPLETED', type: 'INDIVIDUAL', location,
-          notes: encryptField(note), internalSummary: encryptField(k === 0 ? SESSION_SUMMARIES[index % SESSION_SUMMARIES.length] : null),
+          notes: encryptField(note), internalSummary: encryptField(k === 0 ? summary : null),
         },
         select: { id: true },
       });
@@ -155,10 +161,9 @@ export async function writeDemoPatient(tx: Prisma.TransactionClient, ctx: DemoWr
       counts.sessionNotes++;
       if (process.status === 'ACTIVE') lastPastSessionId = session.id;
     }
-    for (let k = 0; k < (process.todaySessions ?? 0); k++) {
-      // Citas de HOY (E1): «Mi jornada» muestra algo nada más entrar. A la hora del paciente.
-      const startsAt = new Date(now);
-      startsAt.setHours(hour + k, 0, 0, 0);
+    if (todaySlot) {
+      // Cita de HOY (E1): «Mi jornada» muestra algo nada más entrar.
+      const startsAt = todaySlot;
       await tx.session.create({
         data: {
           workspaceId, patientId: patient.id, therapistId: clinicianId, clinicalProcessId: created.id,

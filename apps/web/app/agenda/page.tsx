@@ -1,5 +1,6 @@
 'use client';
 
+import { sessionTypeLabel } from '@/lib/session-type';
 import {
   FormEvent,
   useEffect,
@@ -137,15 +138,6 @@ const STATUS_LABELS: Record<SessionStatus, string> = {
   COMPLETED: 'Completada',
   CANCELLED: 'Cancelada',
   NO_SHOW: 'No asistió',
-};
-
-const TYPE_LABELS: Record<SessionType, string> = {
-  INDIVIDUAL: 'Individual',
-  COUPLE: 'Pareja',
-  FAMILY: 'Familiar',
-  GROUP: 'Grupal',
-  FOLLOW_UP: 'Seguimiento',
-  ASSESSMENT: 'Evaluación',
 };
 
 const MODALITY_LABELS: Record<TherapyModality, string> = {
@@ -947,7 +939,7 @@ export default function AgendaPage() {
 
   function menuDetails(session: Session) {
     const details: { term: string; value: string }[] = [
-      { term: 'Tipo', value: TYPE_LABELS[session.type] },
+      { term: 'Tipo', value: sessionTypeLabel(session.type) },
       // En columnas estrechas con videollamada la duración no cabe en la tarjeta: aquí siempre está.
       { term: 'Duración', value: formatDuration(session.startsAt, session.endsAt) },
     ];
@@ -1027,7 +1019,7 @@ export default function AgendaPage() {
               </>
             )}
             {session.type !== 'INDIVIDUAL' && (
-              <>{modality ? ' · ' : ''}{TYPE_LABELS[session.type]}</>
+              <>{modality ? ' · ' : ''}{sessionTypeLabel(session.type)}</>
             )}
           </span>
           {showTherapistInitials(session) && session.therapist && (

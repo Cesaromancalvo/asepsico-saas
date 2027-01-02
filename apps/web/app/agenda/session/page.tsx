@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionTypeLabel } from "@/lib/session-type";
 import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -37,7 +38,6 @@ type Session = {
 };
 
 const SESSION_STATUS: Record<string, string> = { SCHEDULED: "Programada", COMPLETED: "Completada", CANCELLED: "Cancelada", NO_SHOW: "No asistió" };
-const SESSION_TYPE: Record<string, string> = { INDIVIDUAL: "Individual", COUPLE: "Pareja", FAMILY: "Familiar", GROUP: "Grupal", FOLLOW_UP: "Seguimiento", ASSESSMENT: "Evaluación" };
 
 function formatDateTime(value: string) {
   return new Intl.DateTimeFormat("es-ES", { dateStyle: "full", timeStyle: "short" }).format(new Date(value));
@@ -216,7 +216,7 @@ export default function SessionDetailPage() {
             <div><dt>Inicio</dt><dd>{formatDateTime(session.startsAt)}</dd></div>
             <div><dt>Fin</dt><dd>{formatDateTime(session.endsAt)}</dd></div>
             <div><dt>Estado</dt><dd>{session.status ? SESSION_STATUS[session.status] ?? session.status : "No indicado"}</dd></div>
-            <div><dt>Tipo</dt><dd>{session.type ? SESSION_TYPE[session.type] ?? session.type : "No indicado"}</dd></div>
+            <div><dt>Tipo</dt><dd>{session.type ? sessionTypeLabel(session.type) : "No indicado"}</dd></div>
             <div><dt>Ubicación</dt><dd>{session.location || "No indicada"}</dd></div>
             <div><dt>Profesional</dt><dd>{fullName(session.therapist)}</dd></div>
             {/* Recepción (ASSISTANT): la API no envía el proceso; tampoco se pinta (regla dura 2). */}

@@ -1,5 +1,7 @@
 'use client';
 
+import { greetingFor } from '../lib/day-view';
+import { sessionTypeLabel } from '../lib/session-type';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
@@ -44,14 +46,6 @@ const STATUS_LABEL: Record<SessionRow['status'], string> = {
   COMPLETED: 'Completada',
   CANCELLED: 'Cancelada',
   NO_SHOW: 'No asistió',
-};
-const TYPE_LABEL: Record<string, string> = {
-  INDIVIDUAL: 'Individual',
-  COUPLE: 'Pareja',
-  FAMILY: 'Familiar',
-  GROUP: 'Grupal',
-  FOLLOW_UP: 'Seguimiento',
-  ASSESSMENT: 'Evaluación',
 };
 const OPEN_INVOICE = new Set(['ISSUED', 'PARTIALLY_PAID', 'OVERDUE']);
 // Avisos que no son administrativos (tareas terapéuticas): no se enseñan aquí.
@@ -121,7 +115,7 @@ export default function AdminDayView({ viewer }: { viewer: Viewer }) {
   const unreadNotices = (notices.data ?? []).filter((x) => !NON_ADMIN_NOTICES.has(x.type));
   const adminNotices = unreadNotices.filter((x) => !x.appointmentChange).slice(0, 5);
   const billingHidden = summary.state === 'forbidden' && invoices.state === 'forbidden';
-  const greeting = viewer.firstName ? `Buenos días, ${viewer.firstName}` : 'Buenos días';
+  const greeting = greetingFor(viewer.firstName, new Date());
   const roleLabel = viewer.role ? ROLE_LABEL[viewer.role] : null;
 
   return (
@@ -199,7 +193,7 @@ export default function AdminDayView({ viewer }: { viewer: Viewer }) {
                 <div className="session-copy">
                   <div className="session-name">
                     <strong>{fullName(session.patient)}</strong>
-                    <span>{TYPE_LABEL[session.type] ?? 'Cita'}</span>
+                    <span>{sessionTypeLabel(session.type)}</span>
                   </div>
                   <p>{session.therapist ? `Con ${fullName(session.therapist)}` : 'Profesional sin asignar'}</p>
                   <small className={`session-status ui-chip ${session.status === 'SCHEDULED' ? 'chip-violet' : session.status === 'COMPLETED' ? 'chip-green' : 'chip-neutral'}`}>{STATUS_LABEL[session.status] ?? session.status}</small>
